@@ -4,7 +4,7 @@
 
 <p align="center">⚠️ <strong>Translators needed for Android app! Check <a href="https://github.com/AferilVT/neuro-karaoke-wrapper/blob/main/Android/TRANSLATING.md">TRANSLATING.md</a> for more details</strong> ⚠️</p>
 
-A cross-platform karaoke player for [neurokaraoke.com](https://neurokaraoke.com) — available as a desktop app (Electron) and an Android app (Jetpack Compose).
+A cross-platform karaoke player for [neurokaraoke.com](https://neurokaraoke.com) — available as a desktop app and an Android app (Jetpack Compose).
 All credits go to the website creator "Soul". These are companion apps for the website with extra features.
 
 Check [wiki](https://github.com/AferilVT/neuro-karaoke-wrapper/wiki) for API documentation
@@ -151,56 +151,6 @@ If you use the overlay, `pkgs.neuro-karaoke-wrapper.override { proxy = "..."; }`
 Download `Neuro.Karaoke.Player.apk` from the [latest release](../../releases/latest) and install it on your device.
 
 ## Development
-### Desktop (`./Desktop/`)
-#### Prerequisites
-- Node.js 18+
-- yarn
-#### Setup
-```bash
-# install dependencies
-yarn install
-```
-### Building & Running
-```bash
-# build unpackaged
-yarn build:pre
-
-# start unpackaged
-yarn start
-
-# build
-yarn build
-
-# build for specific target
-yarn build:win
-yarn build:linux
-yarn build:mac
-```
-### Structure
-#### Code
-| File | Description |
-|-|-|
-| `assets/` | Application icons/resources/scripts |
-| `src/` | TypeScript source code |
-| `src/main.ts` | Main Electron process (window management, IPC handling) |
-| `assets/preload.js` | Bridge script for secure renderer communication |
-| `src/tray-manager.ts` | System tray icon and menu logic |
-| `src/discord-manager.ts` | Discord Rich Presence integration |
-| `src/neurokaraoke-api.ts` | NeuroKaraoke Playback API client |
-| `src/config.ts` | Static Application configuration |
-#### Environment Variables
-| Environment Variable | Usage |
-|-|-|
-| `DEVTOOLS` | if set, enables chromium DevTools |
-| `DISABLE_CUSTOM_TITLEBAR` | if set, disables the custom titlebar (useful where you may not want a titlebar, like some compositors on linux like hyprland) |
-| `TEST_SITE_LINK` | if set, allows accessing the test site with the provided link (its a secret) |
-| `DISABLE_AUTOUPDATE` | if set, disables the automatic updater |
-#### Tech Stack
-- **TypeScript** - Language
-- **Electron** - Desktop app framework
-- **Node.js** - Runtime
-- **discord-rpc** - Discord Rich Presence integration
-
 ### Android (`./Android/`)
 #### Prerequisites
 - Android Studio

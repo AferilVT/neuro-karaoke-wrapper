@@ -1,11 +1,8 @@
 name: build
 
+# Turned off: the Electron desktop app is gone and this pipeline is being rewritten.
+# Until then it only runs when started by hand from the Actions tab.
 on:
-  push:
-    branches:
-      - "**"
-    tags:
-      - "v*"
   workflow_dispatch:
     inputs:
       version:
@@ -14,99 +11,6 @@ on:
         type: string
 
 jobs:
-  build:
-    runs-on: ${{ matrix.os }}
-    strategy:
-      fail-fast: false
-      matrix:
-        include:
-          - os: ubuntu-latest
-            platform: linux
-            arch: x64
-          - os: ubuntu-24.04-arm
-            platform: linux
-            arch: arm64
-          - os: windows-2022
-            platform: win
-            arch: x64
-          - os: macos-latest
-            platform: mac
-            arch: arm64
-    permissions:
-      contents: read
-
-    defaults:
-      run:
-        working-directory: ./Desktop
-
-    steps:
-      - name: Checkout
-        uses: actions/checkout@v6
-
-      - name: Setup MSVC Build Tools
-        if: runner.os == 'Windows'
-        uses: ilammy/msvc-dev-cmd@v1
-      
-      - name: Setup Node
-        uses: actions/setup-node@v6
-        with:
-          node-version: 22
-          cache: yarn
-          cache-dependency-path: Desktop/yarn.lock
-
-      - name: Install Linux build deps
-        if: runner.os == 'Linux'
-        run: |
-          sudo apt-get update && sudo apt-get install -y rpm flatpak flatpak-builder elfutils
-          sudo flatpak remote-add --if-not-exists flathub https://flathub.org/repo/flathub.flatpakrepo
-          sudo flatpak install -y flathub org.freedesktop.Platform//26.08 org.freedesktop.Sdk//26.08 org.electronjs.Electron2.BaseApp//26.08
-
-      - name: Install dependencies
-        run: yarn install --frozen-lockfile
-
-      - name: Build
-        run: yarn build:${{ matrix.platform }} --publish=never
-
-      - name: Zip macOS .app bundles
-        if: runner.os == 'macOS'
-        run: |
-          for app in dist/mac-*/*.app; do
-            [ -d "$app" ] || continue
-            name=$(basename "$app")
-            zip -r "dist/${name}.zip" "$app"
-          done
-
-      # Upload artifacts
-      - name: Upload Linux artifacts
-        if: runner.os == 'Linux'
-        uses: actions/upload-artifact@v7
-        with:
-          name: dist-Linux-${{ matrix.arch }}
-          path: |
-            Desktop/dist/*.deb
-            Desktop/dist/*.AppImage
-            Desktop/dist/*.rpm
-            Desktop/dist/*.flatpak
-          if-no-files-found: error
-
-      - name: Upload macOS artifacts
-        if: runner.os == 'macOS'
-        uses: actions/upload-artifact@v7
-        with:
-          name: dist-macOS-${{ matrix.arch }}
-          path: |
-            Desktop/dist/*.dmg
-            Desktop/dist/**/*.zip
-          if-no-files-found: error
-
-      - name: Upload Windows artifacts
-        if: runner.os == 'Windows'
-        uses: actions/upload-artifact@v7
-        with:
-          name: dist-Windows-${{ matrix.arch }}
-          path: Desktop/dist/*.exe
-          if-no-files-found: error
-
   build-android:
     runs-on: ubuntu-latest
     permissions:
@@ -156,9 +60,9 @@ jobs:
           if-no-files-found: error
 
   draft-release:
-    needs: [build, build-android]
-    # Require a tag push or a workflow dispatch w/version input
-    if: startsWith(github.ref, 'refs/tags/v') || (github.event_name == 'workflow_dispatch' && inputs.version != '')
+    needs: [build-android]
+    # Require a workflow dispatch w/version input
+    if: github.event_name == 'workflow_dispatch' && inputs.version != ''
     runs-on: ubuntu-latest
     permissions:
       id-token: write
@@ -178,25 +82,6 @@ jobs:
         run: |
           set -e
           mkdir -p renamed
-
-          # Windows
-          find release/ -type f -name '*.exe' | head -1 | xargs -I{} cp {} renamed/Neuro.Karaoke.Setup.exe
-
-          # macOS
-          find release/ -type f -name '*.dmg' | head -1 | xargs -I{} cp {} renamed/Neuro.Karaoke.Player.Setup.dmg
-          find release/ -type f \( -name '*.app.zip' -o -name '*arm64*.zip' \) | head -1 | xargs -I{} cp {} renamed/Neuro.Karaoke.Player.Setup.Apple.Silicon.zip
-
-          # Linux x86_64
-          for ext in deb rpm AppImage flatpak; do
-            f=$(find release/ -type f \( -name "*x86_64*.$ext" -o -name "*amd64*.$ext" -o -name "*x64*.$ext" \) | head -1)
-            [ -n "$f" ] && cp "$f" "renamed/Neuro.Karaoke.Player-x86_64.$ext"
-          done
-
-          # Linux arm64
-          for ext in deb rpm AppImage flatpak; do
-            f=$(find release/ -type f \( -name "*arm64*.$ext" -o -name "*aarch64*.$ext" \) | head -1)
-            [ -n "$f" ] && cp "$f" "renamed/Neuro.Karaoke.Player-arm64.$ext"
-          done
 
           # Android — single APK (phone + AAOS auto-detected at runtime)
           find release/ -type f -name '*.apk' | head -1 | xargs -I{} cp {} renamed/Neuro.Karaoke.Player.apk

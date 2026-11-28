@@ -1,52 +1,11 @@
+# Turned off: the Electron desktop app is gone and this pipeline is being rewritten.
 stages:
-  - build
   - build-android
   - release
 
 workflow:
   rules:
-    - if: $CI_PIPELINE_SOURCE == "push"
-    - if: $CI_PIPELINE_SOURCE == "web"
-
-build-linux-x64:
-  stage: build
-  image: electronuserland/builder:20
-  script:
-    - yarn install --frozen-lockfile
-    - yarn build:linux --publish=never
-  artifacts:
-    paths:
-      - dist/*.deb
-      - dist/*.AppImage
-      - dist/*.rpm
-      - dist/*.flatpak
-      - dist/linux-unpacked/resources/app.asar
-    expire_in: 1 day
-
-build-linux-arm64:
-  stage: build
-  image: electronuserland/builder:20
-  script:
-    - yarn install --frozen-lockfile
-    - yarn build:linux --arm64 -c.linux.target="AppImage deb rpm" --publish=never
-  artifacts:
-    paths:
-      - dist/*.deb
-      - dist/*.AppImage
-      - dist/*.rpm
-      - dist/linux-arm64-unpacked/resources/app.asar
-    expire_in: 1 day
-
-build-windows:
-  stage: build
-  image: electronuserland/builder:wine
-  script:
-    - yarn install --frozen-lockfile
-    - yarn build:win --publish=never
-  artifacts:
-    paths:
-      - dist/*.exe
-    expire_in: 1 day
+    - when: never
 
 build-android:
   stage: build-android
@@ -77,9 +36,6 @@ draft-release:
   stage: release
   image: registry.gitlab.com/gitlab-org/release-cli:latest
   needs:
-    - build-linux-x64
-    - build-linux-arm64
-    - build-windows
     - build-android
   rules:
     - if: $CI_COMMIT_TAG =~ /^v/
@@ -92,30 +48,11 @@ draft-release:
       TAG="${VERSION:-$CI_COMMIT_TAG}"
       mkdir -p renamed
 
-      # Windows
-      find dist/ -type f -name '*.exe' | head -1 | xargs -I{} cp {} renamed/Neuro.Karaoke.Setup.exe
-
-      # Linux x86_64
-      for ext in deb rpm AppImage flatpak; do
-        f=$(find dist/ -type f \( -name "*x86_64*.$ext" -o -name "*amd64*.$ext" -o -name "*x64*.$ext" \) | head -1)
-        [ -n "$f" ] && cp "$f" "renamed/Neuro.Karaoke.Player-x86_64.$ext"
-      done
-
-      # Linux arm64
-      for ext in deb rpm AppImage; do
-        f=$(find dist/ -type f \( -name "*arm64*.$ext" -o -name "*aarch64*.$ext" \) | head -1)
-        [ -n "$f" ] && cp "$f" "renamed/Neuro.Karaoke.Player-arm64.$ext"
-      done
-
       # Android
       cp releases/Neuro.Karaoke.Player.apk renamed/Neuro.Karaoke.Player.apk
 
-      # asar files
-      [ -f dist/linux-unpacked/resources/app.asar ] && cp dist/linux-unpacked/resources/app.asar renamed/Neuro.Karaoke.Player-x86_64.asar
-      [ -f dist/linux-arm64-unpacked/resources/app.asar ] && cp dist/linux-arm64-unpacked/resources/app.asar renamed/Neuro.Karaoke.Player-arm64.asar
-
       # Verify critical assets exist
-      for required in "Neuro.Karaoke.Setup.exe" "Neuro.Karaoke.Player.apk"; do
+      for required in "Neuro.Karaoke.Player.apk"; do
         [ -f "renamed/$required" ] || { echo "ERROR: missing $required"; exit 1; }
       done
 

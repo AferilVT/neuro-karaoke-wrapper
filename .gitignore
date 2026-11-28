@@ -33,9 +33,6 @@ bun.lock
 .env
 .env.local
 
-# Electron
-out/
-
 # Android
 Android/.gradle/
 Android/build/

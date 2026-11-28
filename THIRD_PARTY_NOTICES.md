@@ -93,12 +93,6 @@ the project.
 - Kotlin / kotlinx-coroutines — Apache-2.0
 - org.json (unit tests) — JSON License / Apache-2.0
 
-**Desktop (Electron wrapper)**
-- Electron — MIT
-- electron-updater / electron-builder — MIT
-- discord-rpc — MIT
-- lodash — MIT
-
 ---
 
 ## Notes
