@@ -154,6 +154,7 @@ jobs:
             Desktop/dist/*.rpm
             Desktop/dist/*.AppImage
             Desktop/dist/*.pkg.tar.zst
+            Desktop/dist/neurokaraoke-*-linux-x86_64
           if-no-files-found: error
 
   build-macos:
