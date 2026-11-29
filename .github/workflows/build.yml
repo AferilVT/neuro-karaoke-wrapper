@@ -148,7 +148,12 @@ jobs:
         run: bash packaging/linux/package.sh
 
       - name: Build Flatpak
-        run: bash packaging/flatpak/build.sh
+        run: |
+          set -o pipefail
+          bash packaging/flatpak/build.sh 2>&1 | tee /tmp/step.log || {
+            echo "::error::$(tail -n 30 /tmp/step.log | sed 's/%/%25/g' | awk '{printf "%s%%0A", $0}')"
+            exit 1
+          }
 
       - name: Upload Linux artifacts
         uses: actions/upload-artifact@v7
@@ -219,7 +224,12 @@ jobs:
         uses: cachix/install-nix-action@v31
 
       - name: Build the flake
-        run: nix build .#default --print-build-logs
+        run: |
+          set -o pipefail
+          nix build .#default --print-build-logs 2>&1 | tee /tmp/step.log || {
+            echo "::error::$(tail -n 30 /tmp/step.log | sed 's/%/%25/g' | awk '{printf "%s%%0A", $0}')"
+            exit 1
+          }
 
   # ---- Android ------------------------------------------------------------------------------
   build-android:
