@@ -1,0 +1,140 @@
+import { ListView } from "std-widgets.slint";
+import { Theme, Icons, Icon } from "../theme.slint";
+import { Cover } from "cover.slint";
+import { IconButton } from "player_bar.slint";
+
+// Hover actions on any song row; the app resolves `row` against the list on screen.
+export global QueueActions {
+    callback enqueue(int, int, bool); // list (a screen's own number), row, play next (false = end)
+    // The row's "⋯" menu, opened at window position (x, y). List -1 is the playing song.
+    callback menu(int, int, length, length);
+}
+
+export struct SongRow {
+    title: string,
+    artist: string,
+    duration: string,
+    cover: image,
+    playing: bool,
+}
+
+export component SongItem inherits Rectangle {
+    in property <SongRow> song;
+    in property <int> index;
+    // Which of the screen's lists this row is in (Home has two).
+    in property <int> list;
+    callback activated();
+    height: 58px;
+    border-radius: 10px;
+    // Under the row's content, so the hover buttons get their own clicks.
+    touch := TouchArea {
+        mouse-cursor: pointer;
+        // The app keeps the playing song going instead of restarting it (App::start_from_row).
+        clicked => { root.activated(); }
+        pointer-event(e) => {
+            if e.button == PointerEventButton.right && e.kind == PointerEventKind.up {
+                QueueActions.menu(root.list, root.index, self.absolute-position.x + self.mouse-x + 272px, self.absolute-position.y + self.mouse-y);
+            }
+        }
+    }
+    // Still hovered while the pointer is on one of the row's buttons.
+    property <bool> hovered: touch.has-hover || next-btn.hovered || add-btn.hovered || more-btn.hovered;
+    background: song.playing ? Theme.primary-softer
+        : root.hovered ? Theme.surface-subtle : transparent;
+    animate background { duration: 100ms; }
+    HorizontalLayout {
+        padding-left: 12px;
+        padding-right: 16px;
+        spacing: 14px;
+        Rectangle {
+            width: 28px;
+            if root.song.playing: Icon {
+                width: 18px;
+                height: 18px;
+                d: Icons.equalizer;
+                color: Theme.primary;
+            }
+            if !root.song.playing && root.hovered: Icon {
+                width: 18px;
+                height: 18px;
+                d: Icons.play;
+                color: Theme.primary;
+            }
+            if !root.song.playing && !root.hovered: Text {
+                width: 100%;
+                horizontal-alignment: right;
+                vertical-alignment: center;
+                text: root.index + 1;
+                font-size: Theme.text-sm;
+                color: Theme.text-muted;
+            }
+        }
+        Cover {
+            y: (parent.height - self.height) / 2;
+            size: 46px;
+            source: root.song.cover;
+        }
+        VerticalLayout {
+            horizontal-stretch: 1;
+            alignment: center;
+            spacing: 2px;
+            Text {
+                text: root.song.title;
+                font-size: Theme.text-sm;
+                font-weight: 600;
+                color: root.song.playing ? Theme.primary : Theme.text-primary;
+                overflow: elide;
+            }
+            if root.song.artist != "": Text {
+                text: root.song.artist;
+                font-size: Theme.text-xs;
+                color: Theme.text-secondary;
+                overflow: elide;
+            }
+        }
+        HorizontalLayout {
+            visible: root.hovered;
+            width: root.hovered ? 112px : 0px;
+            spacing: 2px;
+            next-btn := IconButton {
+                y: (parent.height - self.height) / 2;
+                icon: Icons.play-next;
+                icon-size: 20px;
+                clicked => { QueueActions.enqueue(root.list, root.index, true); }
+            }
+            add-btn := IconButton {
+                y: (parent.height - self.height) / 2;
+                icon: Icons.queue-add;
+                icon-size: 20px;
+                clicked => { QueueActions.enqueue(root.list, root.index, false); }
+            }
+            more-btn := IconButton {
+                y: (parent.height - self.height) / 2;
+                icon: Icons.more;
+                icon-size: 20px;
+                clicked => {
+                    QueueActions.menu(root.list, root.index, self.absolute-position.x + self.width, self.absolute-position.y + self.height);
+                }
+            }
+        }
+        Text {
+            width: 48px;
+            horizontal-alignment: right;
+            vertical-alignment: center;
+            text: root.song.duration;
+            font-size: Theme.text-xs;
+            color: root.song.playing ? Theme.primary : Theme.text-muted;
+        }
+    }
+}
+
+// A virtualised song list; a click plays from that row.
+export component SongList inherits ListView {
+    in property <[SongRow]> songs;
+    callback play(int);
+    for song[i] in root.songs: SongItem {
+        song: song;
+        index: i;
+        activated => { root.play(i); }
+    }
+}

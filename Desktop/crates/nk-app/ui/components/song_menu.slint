@@ -1,0 +1,203 @@
+import { Theme, Icons, Icon } from "../theme.slint";
+
+// Which items the menu shows (see nk_app::song_menu::MenuItems).
+export struct MenuFlags {
+    queue: bool,
+    favourite: bool,
+    add-to-playlist: bool,
+    info: bool,
+    link: bool,
+    move-up: bool,
+    move-down: bool,
+    remove: bool,
+}
+
+component MenuItem inherits Rectangle {
+    in property <string> icon;
+    in property <string> text;
+    in property <bool> submenu;
+    in property <bool> danger;
+    callback clicked();
+    height: 36px;
+    border-radius: 8px;
+    background: touch.has-hover ? Theme.bg-hover : transparent;
+    HorizontalLayout {
+        padding-left: 10px;
+        padding-right: 8px;
+        spacing: 12px;
+        Icon {
+            y: (parent.height - self.height) / 2;
+            width: 20px;
+            height: 20px;
+            d: root.icon;
+            color: root.danger ? Theme.accent : Theme.text-secondary;
+        }
+        Text {
+            horizontal-stretch: 1;
+            vertical-alignment: center;
+            text: root.text;
+            font-size: Theme.text-sm;
+            color: root.danger ? Theme.accent : Theme.text-primary;
+            overflow: elide;
+        }
+        if root.submenu: Icon {
+            y: (parent.height - self.height) / 2;
+            width: 18px;
+            height: 18px;
+            d: Icons.chevron-right;
+            color: Theme.text-muted;
+        }
+    }
+    touch := TouchArea {
+        mouse-cursor: pointer;
+        clicked => { root.clicked(); }
+    }
+}
+
+component Separator inherits Rectangle {
+    height: 9px;
+    Rectangle {
+        y: 4px;
+        height: 1px;
+        background: Theme.text-muted.transparentize(0.75);
+    }
+}
+
+// The "⋯" menu of one song. Fills the window; a click outside the card closes it.
+export component SongMenu inherits Rectangle {
+    // Where it was opened (window coordinates); the card stays inside the window.
+    in property <length> at-x;
+    in property <length> at-y;
+    in property <string> song-title;
+    in property <string> song-artist;
+    in property <MenuFlags> flags;
+    in property <bool> fav-on;
+    in property <[string]> playlists;
+    // 0 main list, 1 choosing a playlist.
+    in-out property <int> page;
+    // 0 play next, 1 add to queue, 2 favourite, 4 info, 5 copy link, 6 website, 7 up, 8 down, 9 remove
+    callback action(int);
+    callback add-to(int);
+    callback new-playlist();
+    callback close();
+
+    TouchArea {
+        clicked => { root.close(); }
+    }
+    card := Rectangle {
+        width: 272px;
+        height: Math.min(list.preferred-height, root.height - 16px);
+        x: Math.max(8px, Math.min(root.at-x - self.width, root.width - self.width - 8px));
+        y: Math.max(8px, Math.min(root.at-y, root.height - self.height - 8px));
+        border-radius: 12px;
+        background: Theme.bg-elevated;
+        border-width: 1px;
+        border-color: Theme.border-default;
+        drop-shadow-blur: 14px;
+        drop-shadow-color: #00000080;
+        clip: true;
+        // Clicks on the card's own padding don't close it.
+        TouchArea { }
+        list := VerticalLayout {
+            padding: 6px;
+            VerticalLayout {
+                padding: 8px;
+                padding-bottom: 6px;
+                spacing: 2px;
+                Text {
+                    text: root.song-title;
+                    font-size: Theme.text-sm;
+                    font-weight: 700;
+                    color: Theme.text-primary;
+                    overflow: elide;
+                }
+                if root.song-artist != "": Text {
+                    text: root.song-artist;
+                    font-size: Theme.text-xs;
+                    color: Theme.text-muted;
+                    overflow: elide;
+                }
+            }
+            Separator { }
+            if root.page == 0: VerticalLayout {
+                if root.flags.queue: MenuItem {
+                    icon: Icons.play-next;
+                    text: "Play next";
+                    clicked => { root.action(0); }
+                }
+                if root.flags.queue: MenuItem {
+                    icon: Icons.queue-add;
+                    text: "Add to queue";
+                    clicked => { root.action(1); }
+                }
+                if root.flags.favourite: MenuItem {
+                    icon: root.fav-on ? Icons.heart : Icons.heart-outline;
+                    text: root.fav-on ? "Remove from favourites" : "Add to favourites";
+                    clicked => { root.action(2); }
+                }
+                if root.flags.add-to-playlist: MenuItem {
+                    icon: Icons.playlist-add;
+                    text: "Add to playlist";
+                    submenu: true;
+                    clicked => { root.page = 1; }
+                }
+                if root.flags.info: MenuItem {
+                    icon: Icons.info;
+                    text: "Song info";
+                    clicked => { root.action(4); }
+                }
+                if root.flags.link: MenuItem {
+                    icon: Icons.link;
+                    text: "Copy link";
+                    clicked => { root.action(5); }
+                }
+                if root.flags.link: MenuItem {
+                    icon: Icons.open-in-new;
+                    text: "Open on website";
+                    clicked => { root.action(6); }
+                }
+                if root.flags.remove: Separator { }
+                if root.flags.move-up: MenuItem {
+                    icon: Icons.arrow-up;
+                    text: "Move up";
+                    clicked => { root.action(7); }
+                }
+                if root.flags.move-down: MenuItem {
+                    icon: Icons.arrow-down;
+                    text: "Move down";
+                    clicked => { root.action(8); }
+                }
+                if root.flags.remove: MenuItem {
+                    icon: Icons.delete;
+                    text: "Remove from this playlist";
+                    danger: true;
+                    clicked => { root.action(9); }
+                }
+            }
+            if root.page == 1: VerticalLayout {
+                MenuItem {
+                    icon: Icons.back;
+                    text: "Back";
+                    clicked => { root.page = 0; }
+                }
+                MenuItem {
+                    icon: Icons.add;
+                    text: "New playlist…";
+                    clicked => { root.new-playlist(); }
+                }
+                // Scrolls when there are many playlists.
+                Flickable {
+                    height: Math.min(root.playlists.length * 36px, 288px);
+                    content-height: root.playlists.length * 36px;
+                    VerticalLayout {
+                        for name[i] in root.playlists: MenuItem {
+                            icon: Icons.library;
+                            text: name;
+                            clicked => { root.add-to(i); }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}

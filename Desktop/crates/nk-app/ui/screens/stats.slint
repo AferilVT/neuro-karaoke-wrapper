@@ -1,0 +1,333 @@
+import { Theme, Icons, Icon } from "../theme.slint";
+import { Chip, LoadingFill, MessageFill } from "../components/controls.slint";
+
+export struct StatTile {
+    label: string,
+    value: string,
+    note: string,
+    trend: int, // -1 down, 0 none, 1 up
+}
+
+export struct BarRow {
+    label: string,
+    value: string,
+    fraction: float,
+    playable: bool, // top songs only: in the catalog, so a click plays it
+}
+
+// Surface contrast instead of an outline.
+component Card inherits Rectangle {
+    border-radius: Theme.panel-radius;
+    background: Theme.bg-secondary.with-alpha(0.7);
+}
+
+component CardTitle inherits Text {
+    font-size: Theme.text-lg;
+    font-weight: 700;
+    color: Theme.text-primary;
+}
+
+// A ranked list of labelled bars.
+component Bars inherits VerticalLayout {
+    in property <[BarRow]> rows;
+    in property <bool> ranked;
+    in property <string> empty: "Nothing yet.";
+    callback clicked(int);
+    spacing: 8px;
+    if root.rows.length == 0: Text {
+        text: root.empty;
+        font-size: Theme.text-sm;
+        color: Theme.text-muted;
+    }
+    for row[i] in root.rows: Rectangle {
+        border-radius: 8px;
+        background: row.playable && touch.has-hover ? Theme.bg-elevated : transparent;
+        touch := TouchArea {
+            enabled: row.playable;
+            mouse-cursor: row.playable ? pointer : default;
+            clicked => { root.clicked(i); }
+        }
+        VerticalLayout {
+            padding-left: 6px;
+            padding-right: 6px;
+            padding-top: 3px;
+            padding-bottom: 3px;
+            spacing: 4px;
+            HorizontalLayout {
+                spacing: 10px;
+                if root.ranked: Text {
+                    width: 22px;
+                    horizontal-alignment: right;
+                    text: i + 1;
+                    font-size: Theme.text-sm;
+                    font-weight: 700;
+                    color: i < 3 ? Theme.primary : Theme.text-muted;
+                }
+                Text {
+                    horizontal-stretch: 1;
+                    text: row.label;
+                    font-size: Theme.text-sm;
+                    color: Theme.text-primary;
+                    overflow: elide;
+                }
+                if row.playable && touch.has-hover: Icon {
+                    y: (parent.height - self.height) / 2;
+                    width: 16px;
+                    height: 16px;
+                    d: Icons.play;
+                    color: Theme.primary;
+                }
+                Text {
+                    text: row.value;
+                    font-size: Theme.text-sm;
+                    color: Theme.text-secondary;
+                }
+            }
+            Rectangle {
+                height: 6px;
+                border-radius: 3px;
+                background: Theme.bg-elevated;
+                Rectangle {
+                    x: 0;
+                    width: parent.width * row.fraction;
+                    border-radius: 3px;
+                    background: @linear-gradient(90deg, Theme.primary 0%, Theme.accent 100%);
+                }
+            }
+        }
+    }
+}
+
+// Stats (the website's /dashboard): listening on NeuroKaraoke for a chosen range.
+export component StatsScreen inherits Rectangle {
+    in property <int> range; // 0 today, 1 7 days, 2 30 days, 3 all time
+    in property <int> load-state; // 0 loading, 1 ready, 2 error (Retry)
+    in property <string> message;
+    in property <[StatTile]> tiles;
+    in property <[BarRow]> over-time; // label = axis label (may be blank), value = plays
+    in property <string> over-time-title;
+    in property <[BarRow]> top-songs;
+    in property <[BarRow]> top-artists;
+    in property <[BarRow]> cover-artists;
+    in property <[BarRow]> genres;
+    callback set-range(int);
+    callback play-top(int);
+    callback retry();
+
+    VerticalLayout {
+        padding-left: Theme.spacing-md;
+        padding-right: Theme.spacing-md;
+        padding-top: Theme.spacing-md;
+        spacing: 14px;
+        HorizontalLayout {
+            spacing: 10px;
+            VerticalLayout {
+                horizontal-stretch: 1;
+                Text {
+                    text: "Stats";
+                    font-size: Theme.text-2xl;
+                    font-weight: 700;
+                    color: Theme.text-primary;
+                }
+                Text {
+                    text: "What everyone is listening to on NeuroKaraoke";
+                    font-size: Theme.text-sm;
+                    color: Theme.text-muted;
+                }
+            }
+            for label[i] in ["Today", "7 days", "30 days", "All time"]: Chip {
+                y: (parent.height - self.height) / 2;
+                text: label;
+                active: root.range == i;
+                clicked => { root.set-range(i); }
+            }
+        }
+        if root.load-state == 0: LoadingFill { }
+        if root.load-state == 2: MessageFill {
+            text: root.message;
+            retry: true;
+            retry-clicked => { root.retry(); }
+        }
+        if root.load-state == 1: Flickable {
+            vertical-stretch: 1;
+            content-height: page.preferred-height;
+            page := VerticalLayout {
+                width: parent.width;
+                padding-bottom: Theme.spacing-md;
+                spacing: Theme.spacing-md;
+                alignment: start;
+                // ---- Tiles ----
+                HorizontalLayout {
+                    spacing: 12px;
+                    for tile in root.tiles: Card {
+                        horizontal-stretch: 1;
+                        min-width: 0px;
+                        preferred-width: 0px;
+                        VerticalLayout {
+                            padding: 14px;
+                            spacing: 4px;
+                            Text {
+                                text: tile.label;
+                                font-size: Theme.text-xs;
+                                color: Theme.text-muted;
+                                overflow: elide;
+                            }
+                            Text {
+                                text: tile.value;
+                                // Five tiles share the row; smaller in narrow windows.
+                                font-size: root.width < 900px ? Theme.text-lg : Theme.text-xl;
+                                font-weight: 700;
+                                color: Theme.text-primary;
+                                overflow: elide;
+                            }
+                            Text {
+                                text: tile.note;
+                                font-size: Theme.text-xs;
+                                color: tile.trend > 0 ? #4ADE80 : tile.trend < 0 ? #F87171 : Theme.text-muted;
+                                wrap: word-wrap;
+                            }
+                        }
+                    }
+                }
+                // ---- Plays over time ----
+                if root.over-time.length > 0: Card {
+                    VerticalLayout {
+                        padding: 18px;
+                        spacing: 10px;
+                        CardTitle {
+                            text: root.over-time-title;
+                        }
+                        HorizontalLayout {
+                            height: 150px;
+                            spacing: 6px;
+                            for bar in root.over-time: Rectangle {
+                                horizontal-stretch: 1;
+                                min-width: 0px;
+                                preferred-width: 0px;
+                                bar-touch := TouchArea { }
+                                Rectangle {
+                                    y: parent.height - self.height;
+                                    height: Math.max(2px, parent.height * bar.fraction);
+                                    border-top-left-radius: 6px;
+                                    border-top-right-radius: 6px;
+                                    background: bar-touch.has-hover ? Theme.accent
+                                        : @linear-gradient(180deg, Theme.primary 0%, Theme.primary.with-alpha(0.35) 100%);
+                                }
+                                if bar-touch.has-hover: Rectangle {
+                                    y: Math.max(0px, parent.height - parent.height * bar.fraction - 24px);
+                                    width: tip.preferred-width + 12px;
+                                    height: 20px;
+                                    border-radius: 6px;
+                                    background: Theme.bg-hover;
+                                    tip := Text {
+                                        text: bar.value;
+                                        font-size: 11px;
+                                        color: Theme.text-primary;
+                                    }
+                                }
+                            }
+                        }
+                        HorizontalLayout {
+                            spacing: 3px;
+                            // Labels are thinned out in Rust, so each may run past its own bar.
+                            for bar in root.over-time: Rectangle {
+                                horizontal-stretch: 1;
+                                min-width: 0px;
+                                preferred-width: 0px;
+                                height: 16px;
+                                Text {
+                                    x: 0;
+                                    width: 80px;
+                                    text: bar.label;
+                                    font-size: 11px;
+                                    color: Theme.text-muted;
+                                }
+                            }
+                        }
+                    }
+                }
+                // ---- Songs and artists ----
+                HorizontalLayout {
+                    spacing: Theme.spacing-md;
+                    Card {
+                        horizontal-stretch: 1;
+                        min-width: 0px;
+                        preferred-width: 0px;
+                        VerticalLayout {
+                            padding: 18px;
+                            spacing: 10px;
+                            alignment: start;
+                            CardTitle {
+                                text: "Most listened songs";
+                            }
+                            Bars {
+                                rows: root.top-songs;
+                                ranked: true;
+                                clicked(i) => { root.play-top(i); }
+                            }
+                        }
+                    }
+                    Card {
+                        horizontal-stretch: 1;
+                        min-width: 0px;
+                        preferred-width: 0px;
+                        VerticalLayout {
+                            padding: 18px;
+                            spacing: 10px;
+                            alignment: start;
+                            CardTitle {
+                                text: "Most listened artists";
+                            }
+                            Bars {
+                                rows: root.top-artists;
+                                ranked: true;
+                            }
+                        }
+                    }
+                }
+                // ---- Cover artists and genres ----
+                HorizontalLayout {
+                    spacing: Theme.spacing-md;
+                    Card {
+                        horizontal-stretch: 1;
+                        min-width: 0px;
+                        preferred-width: 0px;
+                        VerticalLayout {
+                            padding: 18px;
+                            spacing: 10px;
+                            alignment: start;
+                            CardTitle {
+                                text: "Songs by cover artist";
+                            }
+                            Bars {
+                                rows: root.cover-artists;
+                            }
+                        }
+                    }
+                    Card {
+                        horizontal-stretch: 1;
+                        min-width: 0px;
+                        preferred-width: 0px;
+                        VerticalLayout {
+                            padding: 18px;
+                            spacing: 10px;
+                            alignment: start;
+                            CardTitle {
+                                text: "Plays by genre";
+                            }
+                            Bars {
+                                rows: root.genres;
+                            }
+                        }
+                    }
+                }
+                Text {
+                    text: "Click a song to play it. Stats come from NeuroKaraoke and refresh every 10 minutes.";
+                    font-size: Theme.text-xs;
+                    color: Theme.text-muted;
+                    wrap: word-wrap;
+                }
+            }
+        }
+    }
+}

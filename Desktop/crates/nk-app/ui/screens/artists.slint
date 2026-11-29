@@ -1,0 +1,168 @@
+import { ListView } from "std-widgets.slint";
+import { Theme, Icons, Icon } from "../theme.slint";
+import { Cover } from "../components/cover.slint";
+import { SongList, SongRow } from "../components/song_list.slint";
+
+export struct ArtistRow {
+    name: string,
+    count: string,
+    image: image,
+}
+
+component ArtistItem inherits Rectangle {
+    in property <ArtistRow> artist;
+    in property <bool> selected;
+    callback clicked();
+    height: 62px;
+    border-radius: 10px;
+    background: selected ? Theme.primary-soft : touch.has-hover ? Theme.surface-subtle : transparent;
+    animate background { duration: 100ms; }
+    HorizontalLayout {
+        padding-left: 8px;
+        padding-right: 12px;
+        spacing: 12px;
+        Cover {
+            y: (parent.height - self.height) / 2;
+            size: 48px;
+            radius: 24px;
+            source: root.artist.image;
+        }
+        VerticalLayout {
+            alignment: center;
+            spacing: 2px;
+            Text {
+                text: root.artist.name;
+                font-size: Theme.text-sm;
+                font-weight: 600;
+                color: root.selected ? Theme.primary : Theme.text-primary;
+                overflow: elide;
+            }
+            Text {
+                text: root.artist.count;
+                font-size: Theme.text-xs;
+                color: Theme.text-muted;
+            }
+        }
+    }
+    touch := TouchArea {
+        mouse-cursor: pointer;
+        clicked => { root.clicked(); }
+    }
+}
+
+export component ArtistsScreen inherits Rectangle {
+    in property <bool> ready;
+    in property <string> summary;
+    in property <[ArtistRow]> artists;
+    in property <int> selected;
+    in property <string> name;
+    in property <string> count;
+    in property <string> bio;
+    in property <image> image;
+    in property <[SongRow]> songs;
+    callback select(int);
+    callback play(int);
+
+    if !root.ready: Text {
+        text: "Loading artists…";
+        horizontal-alignment: center;
+        vertical-alignment: center;
+        color: Theme.text-secondary;
+    }
+
+    if root.ready: VerticalLayout {
+        padding-left: Theme.spacing-md;
+        padding-right: Theme.spacing-md;
+        padding-top: Theme.spacing-md;
+        spacing: 12px;
+        Text {
+            text: "Artists";
+            font-size: Theme.text-2xl;
+            font-weight: 700;
+            color: Theme.text-primary;
+        }
+        Text {
+            text: root.summary;
+            font-size: Theme.text-xs;
+            color: Theme.text-muted;
+        }
+        HorizontalLayout {
+            spacing: 20px;
+            Rectangle {
+                width: 308px;
+                border-radius: Theme.panel-radius;
+                background: Theme.bg-secondary.with-alpha(0.7);
+                clip: true;
+                ListView {
+                    x: 6px;
+                    y: 6px;
+                    width: parent.width - 12px;
+                    height: parent.height - 12px;
+                    for a[i] in root.artists: ArtistItem {
+                        artist: a;
+                        selected: i == root.selected;
+                        clicked => { root.select(i); }
+                    }
+                }
+            }
+            VerticalLayout {
+                spacing: 14px;
+                Rectangle {
+                    border-radius: Theme.panel-radius;
+                    background: Theme.bg-secondary.with-alpha(0.7);
+                    VerticalLayout {
+                        padding: 18px;
+                        spacing: 12px;
+                        HorizontalLayout {
+                            spacing: 20px;
+                            alignment: start;
+                            Rectangle {
+                                width: 132px;
+                                height: 132px;
+                                border-radius: 66px;
+                                background: @linear-gradient(135deg, Theme.primary 0%, Theme.accent 100%);
+                                Cover {
+                                    x: 3px;
+                                    y: 3px;
+                                    size: 126px;
+                                    radius: 63px;
+                                    source: root.image;
+                                }
+                            }
+                            VerticalLayout {
+                                horizontal-stretch: 1;
+                                alignment: center;
+                                spacing: 6px;
+                                Text {
+                                    text: root.name;
+                                    font-size: Theme.text-2xl;
+                                    font-weight: 700;
+                                    color: Theme.text-primary;
+                                    overflow: elide;
+                                }
+                                Text {
+                                    text: root.count;
+                                    font-size: Theme.text-sm;
+                                    font-weight: 600;
+                                    color: Theme.primary;
+                                }
+                            }
+                        }
+                        if root.bio != "": Text {
+                            text: root.bio;
+                            font-size: Theme.text-sm;
+                            color: Theme.text-secondary;
+                            wrap: word-wrap;
+                            max-height: 120px;
+                            overflow: elide;
+                        }
+                    }
+                }
+                SongList {
+                    songs: root.songs;
+                    play(i) => { root.play(i); }
+                }
+            }
+        }
+    }
+}

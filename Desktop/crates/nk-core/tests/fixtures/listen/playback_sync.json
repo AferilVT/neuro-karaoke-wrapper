@@ -1,0 +1,17 @@
+{
+  "type": "PlaybackSync",
+  "payload": {
+    "queueItemId": "qi-1",
+    "songId": "song-101",
+    "title": "Sample Track One",
+    "audioUrl": "https://storage.neurokaraoke.com/audio/sample-one.m4a",
+    "hlsUrl": null,
+    "coverUrl": "https://images.neurokaraoke.com/cover/sample-one.webp",
+    "coverMedia": null,
+    "artists": ["Neuro-sama"],
+    "positionSeconds": 126.25,
+    "durationSeconds": 655,
+    "isPlaying": true,
+    "serverTimestampMs": 1764072010250
+  }
+}

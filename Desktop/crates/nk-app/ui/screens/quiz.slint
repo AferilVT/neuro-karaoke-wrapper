@@ -1,0 +1,993 @@
+import { Theme, Icons, Icon } from "../theme.slint";
+import { Chip, LoadingFill, MessageFill } from "../components/controls.slint";
+import { PrimaryButton } from "../components/primary_button.slint";
+import { BarRow } from "stats.slint";
+import { AvatarCircle } from "listen.slint";
+
+export struct QuizAttempt {
+    number: int,
+    status: int, // 0 correct, 1 wrong, 2 skipped
+    text: string,
+}
+
+// One of the six clip lengths over the game: 0 still to come, 1 guessed right, 2 wrong,
+// 3 skipped, 4 being played.
+export struct QuizTile {
+    label: string,
+    state: int,
+}
+
+export struct QuizBoardRow {
+    rank: int,
+    name: string,
+    initial: string,
+    avatar: image,
+    perfect: bool,
+    score: string,
+    middle: string,
+    last: string,
+}
+
+// A figure over the leaderboard; good: 0 plain, 1 a green rate, 2 a red one.
+export struct QuizBoardStat {
+    label: string,
+    value: string,
+    rate: string,
+    good: int,
+}
+
+// Surface contrast instead of an outline.
+component Card inherits Rectangle {
+    border-radius: Theme.panel-radius;
+    background: Theme.bg-secondary.with-alpha(0.7);
+}
+
+component OutlineButton inherits Rectangle {
+    in property <string> text;
+    in property <string> icon;
+    in property <bool> enabled: true;
+    callback clicked();
+    height: 40px;
+    border-radius: 10px;
+    border-width: 1px;
+    border-color: root.enabled ? Theme.primary : Theme.text-muted;
+    background: touch.has-hover && root.enabled ? Theme.primary.transparentize(0.85) : transparent;
+    HorizontalLayout {
+        alignment: center;
+        spacing: 8px;
+        padding-left: 16px;
+        padding-right: 16px;
+        if root.icon != "": Icon {
+            y: (parent.height - self.height) / 2;
+            width: 18px;
+            height: 18px;
+            d: root.icon;
+            color: root.enabled ? Theme.primary : Theme.text-muted;
+        }
+        Text {
+            vertical-alignment: center;
+            text: root.text;
+            font-size: Theme.text-sm;
+            font-weight: 600;
+            color: root.enabled ? Theme.primary : Theme.text-muted;
+        }
+    }
+    touch := TouchArea {
+        enabled: root.enabled;
+        mouse-cursor: root.enabled ? pointer : default;
+        clicked => { root.clicked(); }
+    }
+}
+
+// Back arrow + title, shared by the game, results and leaderboard views.
+component SubHeader inherits HorizontalLayout {
+    in property <string> title;
+    in property <string> note;
+    callback back();
+    spacing: 12px;
+    Rectangle {
+        width: 36px;
+        height: 36px;
+        border-radius: 18px;
+        background: back-touch.has-hover ? Theme.bg-hover : transparent;
+        Icon {
+            width: 20px;
+            height: 20px;
+            d: Icons.back;
+            color: Theme.text-primary;
+        }
+        back-touch := TouchArea {
+            mouse-cursor: pointer;
+            clicked => { root.back(); }
+        }
+    }
+    Text {
+        vertical-alignment: center;
+        text: root.title;
+        font-size: Theme.text-xl;
+        font-weight: 700;
+        color: Theme.text-primary;
+    }
+    Text {
+        horizontal-stretch: 1;
+        vertical-alignment: center;
+        horizontal-alignment: right;
+        text: root.note;
+        font-size: Theme.text-sm;
+        color: Theme.text-muted;
+    }
+}
+
+// A big figure over a small label (Streak, Played, Win %).
+component StatFigure inherits VerticalLayout {
+    in property <string> label;
+    in property <string> value;
+    horizontal-stretch: 1;
+    spacing: 4px;
+    Text {
+        horizontal-alignment: center;
+        text: root.label;
+        font-size: Theme.text-sm;
+        color: Theme.text-secondary;
+    }
+    Text {
+        horizontal-alignment: center;
+        text: root.value;
+        font-size: Theme.text-2xl;
+        font-weight: 700;
+        color: Theme.primary;
+    }
+}
+
+// A clip length, coloured by how that attempt went; the one being played glows.
+component ClipTile inherits Rectangle {
+    in property <string> label;
+    in property <int> state;
+    // Equal widths whatever the label.
+    horizontal-stretch: 1;
+    min-width: 0px;
+    preferred-width: 0px;
+    height: 64px;
+    border-radius: 10px;
+    border-width: root.state == 4 ? 2px : root.state == 1 || root.state == 2 ? 0px : 1px;
+    border-color: root.state == 4 ? Theme.primary : root.state == 3 ? Theme.text-muted : Theme.primary.transparentize(0.5);
+    background: root.state == 1 ? Theme.quiz-correct : root.state == 2 ? Theme.quiz-wrong : root.state == 3 ? Theme.bg-hover : root.state == 4 ? Theme.primary.transparentize(0.85) : transparent;
+    drop-shadow-blur: root.state == 4 ? 12px : 0px;
+    drop-shadow-color: Theme.primary.transparentize(0.5);
+    Text {
+        text: root.label;
+        font-size: Theme.text-sm;
+        font-weight: 700;
+        color: root.state == 1 || root.state == 2 ? #ffffff : root.state == 3 ? Theme.text-secondary : Theme.text-primary;
+    }
+}
+
+// One line of the leaderboard table (or its header): rank, player, three figure columns.
+component BoardLine inherits Rectangle {
+    in property <bool> header;
+    in property <int> rank;
+    in property <string> rank-cell;
+    in property <string> player;
+    in property <string> initial;
+    in property <image> avatar;
+    in property <bool> perfect;
+    in property <string> c1;
+    in property <string> c2;
+    in property <string> c3;
+    background: !root.header && touch.has-hover ? Theme.bg-hover.transparentize(0.6) : transparent;
+    touch := TouchArea { }
+    HorizontalLayout {
+        padding-left: 14px;
+        padding-right: 18px;
+        spacing: 12px;
+        HorizontalLayout {
+            width: 64px;
+            spacing: 6px;
+            // A medal for the top three.
+            if !root.header && root.rank >= 1 && root.rank <= 3: Rectangle {
+                y: (parent.height - self.height) / 2;
+                width: 18px;
+                height: 18px;
+                border-radius: 9px;
+                background: root.rank == 1 ? #F5B700 : root.rank == 2 ? #C0C7D1 : #CD7F32;
+                Text {
+                    text: root.rank;
+                    font-size: 10px;
+                    font-weight: 700;
+                    color: #1A1A1A;
+                }
+            }
+            Text {
+                vertical-alignment: center;
+                text: root.rank-cell;
+                font-size: root.header ? Theme.text-xs : Theme.text-sm;
+                font-weight: root.header ? 600 : 400;
+                color: root.header ? Theme.text-secondary : Theme.text-muted;
+            }
+        }
+        HorizontalLayout {
+            horizontal-stretch: 1;
+            spacing: 10px;
+            if !root.header: AvatarCircle {
+                y: (parent.height - self.height) / 2;
+                size: 28px;
+                source: root.avatar;
+                initials: root.initial;
+            }
+            Text {
+                vertical-alignment: center;
+                text: root.player;
+                font-size: root.header ? Theme.text-xs : Theme.text-sm;
+                font-weight: root.header ? 600 : 500;
+                color: root.header ? Theme.text-secondary : Theme.text-primary;
+                overflow: elide;
+            }
+            if root.perfect: Icon {
+                y: (parent.height - self.height) / 2;
+                width: 16px;
+                height: 16px;
+                d: Icons.star;
+                color: #F5B700;
+            }
+            Rectangle { horizontal-stretch: 1; }
+        }
+        Text {
+            width: 90px;
+            vertical-alignment: center;
+            horizontal-alignment: right;
+            text: root.c1;
+            font-size: root.header ? Theme.text-xs : Theme.text-sm;
+            font-weight: root.header ? 600 : 700;
+            color: root.header ? Theme.text-secondary : Theme.text-primary;
+        }
+        Text {
+            width: 76px;
+            vertical-alignment: center;
+            horizontal-alignment: center;
+            text: root.c2;
+            font-size: root.header ? Theme.text-xs : Theme.text-sm;
+            font-weight: root.header ? 600 : 400;
+            color: root.header ? Theme.text-secondary : Theme.primary;
+        }
+        Text {
+            width: 64px;
+            vertical-alignment: center;
+            horizontal-alignment: right;
+            text: root.c3;
+            font-size: root.header ? Theme.text-xs : Theme.text-sm;
+            font-weight: root.header ? 600 : 400;
+            color: root.header ? Theme.text-secondary : Theme.text-secondary;
+        }
+    }
+}
+
+// A greyed-out card for the quiz modes that aren't in the app yet.
+component LaterCard inherits Card {
+    in property <string> title;
+    in property <string> blurb;
+    horizontal-stretch: 1;
+    min-width: 0px;
+    VerticalLayout {
+        padding: 18px;
+        spacing: 6px;
+        Text {
+            text: root.title;
+            font-size: Theme.text-lg;
+            font-weight: 700;
+            color: Theme.text-secondary;
+        }
+        Text {
+            text: root.blurb;
+            font-size: Theme.text-sm;
+            color: Theme.text-muted;
+            wrap: word-wrap;
+        }
+        Text {
+            text: "Coming later";
+            font-size: Theme.text-xs;
+            font-weight: 600;
+            color: Theme.text-muted;
+        }
+    }
+}
+
+// The Quiz page (the website's /quiz): the Daily Bandle Challenge, and the other modes to come.
+export component QuizScreen inherits Rectangle {
+    in property <int> view; // 0 cards, 1 game, 2 results, 3 leaderboard
+    in property <int> load-state; // 0 loading, 1 ready, 2 error (Retry)
+    in property <string> message;
+    // Card
+    in property <string> countdown;
+    in property <int> streak;
+    in property <string> play-label;
+    in property <string> invalid; // today's challenge can't be played: why
+    // Game
+    in property <int> attempt; // the attempt being played, 1..6
+    in property <int> played;
+    in property <int> win-pct;
+    in property <[QuizTile]> tiles; // 6 entries
+    in property <[QuizAttempt]> history;
+    in property <bool> clip-ready;
+    in property <bool> clip-playing;
+    in property <float> clip-progress;
+    in property <string> clip-label;
+    in property <string> clip-time;
+    in property <string> effect;
+    in-out property <string> guess-text;
+    in property <[string]> suggestions;
+    in property <bool> has-pick;
+    in property <bool> busy;
+    in property <string> skip-label;
+    in property <string> game-error;
+    // Results
+    in property <bool> won;
+    in property <string> result-title;
+    in property <string> answer-title;
+    in property <string> answer-artist;
+    in property <bool> answer-playable;
+    in property <string> my-stats;
+    in property <[BarRow]> distribution;
+    in property <string> everyone;
+    // Leaderboard
+    in property <int> board-tab;
+    in property <int> board-state; // 0 loading, 1 ready, 2 error
+    in property <[QuizBoardRow]> board-rows;
+    in property <string> board-title;
+    in property <[QuizBoardStat]> board-stats;
+    in property <[string]> board-columns: ["Score", "Attempt", "Time"];
+    in property <string> my-ranks;
+
+    callback play();
+    callback back();
+    callback show-board();
+    callback board-tab-clicked(int);
+    callback clip-toggle();
+    callback guess-edited(string);
+    callback pick(int);
+    callback guess();
+    callback skip();
+    callback play-answer();
+    callback retry();
+
+    VerticalLayout {
+        padding-left: Theme.spacing-md;
+        padding-right: Theme.spacing-md;
+        padding-top: Theme.spacing-md;
+        spacing: 16px;
+
+        if root.view == 0: VerticalLayout {
+            spacing: 6px;
+            Text {
+                horizontal-alignment: center;
+                text: "Neuro & Evil Karaoke Song Quiz";
+                font-size: Theme.text-3xl;
+                font-weight: 700;
+                color: @linear-gradient(90deg, Theme.primary 0%, Theme.accent 100%);
+                wrap: word-wrap;
+            }
+        }
+
+        if root.load-state == 0: LoadingFill { }
+        if root.load-state == 2: MessageFill {
+            text: root.message;
+            retry: true;
+            retry-clicked => { root.retry(); }
+        }
+
+        // ---- Cards -----------------------------------------------------------------------------
+        if root.load-state == 1 && root.view == 0: Flickable {
+            vertical-stretch: 1;
+            content-height: cards.preferred-height;
+            cards := VerticalLayout {
+                width: parent.width;
+                padding-bottom: Theme.spacing-md;
+                spacing: 16px;
+                alignment: start;
+                Card {
+                    VerticalLayout {
+                        padding: 28px;
+                        spacing: 14px;
+                        alignment: center;
+                        Rectangle {
+                            height: 64px;
+                            Rectangle {
+                                width: 64px;
+                                height: 64px;
+                                border-radius: 32px;
+                                background: Theme.primary;
+                                Icon {
+                                    width: 32px;
+                                    height: 32px;
+                                    d: Icons.timer;
+                                    color: Theme.bg-primary;
+                                }
+                            }
+                        }
+                        Text {
+                            horizontal-alignment: center;
+                            text: "Daily Bandle Challenge";
+                            font-size: Theme.text-2xl;
+                            font-weight: 700;
+                            color: Theme.text-primary;
+                        }
+                        Text {
+                            horizontal-alignment: center;
+                            text: "Guess today's song in 6 tries with progressively longer clips";
+                            font-size: Theme.text-sm;
+                            color: Theme.text-secondary;
+                            wrap: word-wrap;
+                        }
+                        HorizontalLayout {
+                            alignment: center;
+                            Rectangle {
+                                width: timer-row.preferred-width + 28px;
+                                height: 40px;
+                                border-radius: 8px;
+                                background: Theme.bg-primary;
+                                timer-row := HorizontalLayout {
+                                    alignment: center;
+                                    spacing: 8px;
+                                    Text {
+                                        vertical-alignment: center;
+                                        text: "Time remaining:";
+                                        font-size: Theme.text-xs;
+                                        color: Theme.text-secondary;
+                                    }
+                                    Text {
+                                        vertical-alignment: center;
+                                        text: root.countdown;
+                                        font-size: Theme.text-lg;
+                                        font-weight: 700;
+                                        color: Theme.primary;
+                                    }
+                                }
+                            }
+                        }
+                        if root.invalid != "": Text {
+                            horizontal-alignment: center;
+                            text: root.invalid;
+                            font-size: Theme.text-sm;
+                            color: Theme.accent;
+                            wrap: word-wrap;
+                        }
+                        if root.invalid == "": HorizontalLayout {
+                            alignment: center;
+                            PrimaryButton {
+                                width: 360px;
+                                text: root.play-label;
+                                clicked => { root.play(); }
+                            }
+                        }
+                        HorizontalLayout {
+                            alignment: center;
+                            OutlineButton {
+                                width: 360px;
+                                text: "Leaderboard";
+                                icon: Icons.stats;
+                                clicked => { root.show-board(); }
+                            }
+                        }
+                        Text {
+                            horizontal-alignment: center;
+                            text: "Current Streak: " + root.streak + (root.streak == 1 ? " day" : " days");
+                            font-size: Theme.text-sm;
+                            font-weight: 600;
+                            color: Theme.text-secondary;
+                        }
+                    }
+                }
+                HorizontalLayout {
+                    spacing: 16px;
+                    LaterCard {
+                        title: "Practice Mode";
+                        blurb: "Play solo";
+                    }
+                    LaterCard {
+                        title: "Multiplayer Mode";
+                        blurb: "Play with other people in real time";
+                    }
+                    LaterCard {
+                        title: "Battle Royale";
+                        blurb: "Last one standing wins! One wrong answer and you're eliminated.";
+                    }
+                }
+            }
+        }
+
+        // ---- Game ------------------------------------------------------------------------------
+        // Laid out like the website's game: stats and the six clip lengths, the clip player, the
+        // guess box and Skip, then what was tried so far.
+        if root.load-state == 1 && root.view == 1: VerticalLayout {
+            vertical-stretch: 1;
+            spacing: 16px;
+            SubHeader {
+                title: "Daily Bandle Challenge";
+                note: "Attempt " + root.attempt + " of 6";
+                back => { root.back(); }
+            }
+            Flickable {
+                vertical-stretch: 1;
+                content-height: game.preferred-height;
+                game := VerticalLayout {
+                    width: parent.width;
+                    padding-bottom: Theme.spacing-md;
+                    spacing: 16px;
+                    alignment: start;
+                    Card {
+                        VerticalLayout {
+                            padding: 20px;
+                            spacing: 18px;
+                            HorizontalLayout {
+                                StatFigure {
+                                    label: "Streak";
+                                    value: root.streak;
+                                }
+                                StatFigure {
+                                    label: "Played";
+                                    value: root.played;
+                                }
+                                StatFigure {
+                                    label: "Win %";
+                                    value: root.win-pct + "%";
+                                }
+                            }
+                            HorizontalLayout {
+                                spacing: 10px;
+                                for t in root.tiles: ClipTile {
+                                    label: t.label;
+                                    state: t.state;
+                                }
+                            }
+                        }
+                    }
+                    Card {
+                        VerticalLayout {
+                            padding: 18px;
+                            spacing: 12px;
+                            HorizontalLayout {
+                                spacing: 16px;
+                                Rectangle {
+                                    width: 52px;
+                                    height: 52px;
+                                    border-radius: 26px;
+                                    background: !root.clip-ready ? Theme.bg-elevated : clip-touch.has-hover ? Theme.primary-light : Theme.primary;
+                                    Icon {
+                                        width: 28px;
+                                        height: 28px;
+                                        d: root.clip-playing ? Icons.pause : Icons.play;
+                                        color: Theme.bg-primary;
+                                    }
+                                    clip-touch := TouchArea {
+                                        enabled: root.clip-ready;
+                                        mouse-cursor: root.clip-ready ? pointer : default;
+                                        clicked => { root.clip-toggle(); }
+                                    }
+                                }
+                                VerticalLayout {
+                                    alignment: center;
+                                    spacing: 8px;
+                                    Rectangle {
+                                        height: 6px;
+                                        border-radius: 3px;
+                                        background: Theme.bg-elevated;
+                                        Rectangle {
+                                            x: 0;
+                                            width: parent.width * Math.clamp(root.clip-progress, 0, 1);
+                                            border-radius: 3px;
+                                            background: @linear-gradient(90deg, Theme.primary 0%, Theme.accent 100%);
+                                        }
+                                    }
+                                    Text {
+                                        text: root.clip-time;
+                                        font-size: Theme.text-xs;
+                                        font-weight: 600;
+                                        color: Theme.text-secondary;
+                                    }
+                                }
+                            }
+                            Rectangle {
+                                height: 1px;
+                                background: Theme.bg-elevated;
+                            }
+                            HorizontalLayout {
+                                alignment: center;
+                                spacing: 12px;
+                                Text {
+                                    text: root.clip-label;
+                                    font-size: Theme.text-sm;
+                                    font-weight: 600;
+                                    color: Theme.text-secondary;
+                                }
+                                if root.effect != "": Text {
+                                    text: "Effect: " + root.effect;
+                                    font-size: Theme.text-sm;
+                                    color: Theme.accent;
+                                }
+                            }
+                        }
+                    }
+                    HorizontalLayout {
+                        spacing: 10px;
+                        Rectangle {
+                            horizontal-stretch: 1;
+                            height: 44px;
+                            border-radius: 10px;
+                            background: Theme.bg-elevated;
+                            border-width: 1px;
+                            border-color: input.has-focus ? Theme.primary : Theme.primary.transparentize(0.6);
+                            Icon {
+                                x: 14px;
+                                width: 18px;
+                                height: 18px;
+                                d: Icons.search;
+                                color: Theme.text-muted;
+                            }
+                            input := TextInput {
+                                x: 42px;
+                                width: parent.width - 56px;
+                                height: 100%;
+                                vertical-alignment: center;
+                                single-line: true;
+                                enabled: !root.busy;
+                                text <=> root.guess-text;
+                                font-size: Theme.text-sm;
+                                color: Theme.text-primary;
+                                edited => { root.guess-edited(self.text); }
+                                accepted => { root.guess(); }
+                            }
+                            if root.guess-text == "": Text {
+                                x: 42px;
+                                text: "Search for a song and pick it from the list…";
+                                font-size: Theme.text-sm;
+                                color: Theme.text-muted;
+                            }
+                        }
+                        PrimaryButton {
+                            text: "Guess";
+                            opacity: root.has-pick && !root.busy ? 1 : 0.4;
+                            clicked => {
+                                if root.has-pick && !root.busy {
+                                    root.guess();
+                                }
+                            }
+                        }
+                    }
+                    if root.suggestions.length > 0: Card {
+                        VerticalLayout {
+                            padding: 6px;
+                            for s[i] in root.suggestions: Rectangle {
+                                height: 34px;
+                                border-radius: 8px;
+                                background: sug-touch.has-hover ? Theme.bg-hover : transparent;
+                                Text {
+                                    x: 12px;
+                                    width: parent.width - 24px;
+                                    vertical-alignment: center;
+                                    text: s;
+                                    font-size: Theme.text-sm;
+                                    color: Theme.text-primary;
+                                    overflow: elide;
+                                }
+                                sug-touch := TouchArea {
+                                    mouse-cursor: pointer;
+                                    clicked => { root.pick(i); }
+                                }
+                            }
+                        }
+                    }
+                    OutlineButton {
+                        height: 48px;
+                        text: root.skip-label;
+                        icon: Icons.next;
+                        enabled: !root.busy;
+                        clicked => { root.skip(); }
+                    }
+                    if root.game-error != "": Text {
+                        text: root.game-error;
+                        font-size: Theme.text-sm;
+                        color: Theme.accent;
+                        wrap: word-wrap;
+                    }
+                    VerticalLayout {
+                        spacing: 6px;
+                        for a in root.history: HorizontalLayout {
+                            spacing: 10px;
+                            Text {
+                                width: 18px;
+                                horizontal-alignment: right;
+                                text: a.number;
+                                font-size: Theme.text-sm;
+                                color: Theme.text-muted;
+                            }
+                            Icon {
+                                width: 18px;
+                                height: 18px;
+                                d: a.status == 0 ? Icons.check : a.status == 1 ? Icons.close : Icons.next;
+                                color: a.status == 0 ? Theme.quiz-correct : a.status == 1 ? Theme.quiz-wrong : Theme.text-muted;
+                            }
+                            Text {
+                                horizontal-stretch: 1;
+                                text: a.text;
+                                font-size: Theme.text-sm;
+                                color: Theme.text-secondary;
+                                overflow: elide;
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
+        // ---- Results ---------------------------------------------------------------------------
+        if root.load-state == 1 && root.view == 2: Flickable {
+            vertical-stretch: 1;
+            content-height: results.preferred-height;
+            results := VerticalLayout {
+                width: parent.width;
+                padding-bottom: Theme.spacing-md;
+                spacing: 16px;
+                alignment: start;
+                SubHeader {
+                    title: "Daily Bandle Challenge";
+                    note: "Next song in " + root.countdown;
+                    back => { root.back(); }
+                }
+                Card {
+                    VerticalLayout {
+                        padding: 24px;
+                        spacing: 10px;
+                        Text {
+                            horizontal-alignment: center;
+                            text: root.result-title;
+                            font-size: Theme.text-2xl;
+                            font-weight: 700;
+                            color: root.won ? Theme.primary : Theme.accent;
+                        }
+                        Text {
+                            horizontal-alignment: center;
+                            text: root.answer-title;
+                            font-size: Theme.text-lg;
+                            font-weight: 600;
+                            color: Theme.text-primary;
+                            wrap: word-wrap;
+                        }
+                        if root.answer-artist != "": Text {
+                            horizontal-alignment: center;
+                            text: root.answer-artist;
+                            font-size: Theme.text-sm;
+                            color: Theme.text-secondary;
+                        }
+                        if root.answer-playable: HorizontalLayout {
+                            alignment: center;
+                            PrimaryButton {
+                                text: "Play this song";
+                                clicked => { root.play-answer(); }
+                            }
+                        }
+                    }
+                }
+                Card {
+                    VerticalLayout {
+                        padding: 20px;
+                        spacing: 10px;
+                        Text {
+                            text: "Your stats";
+                            font-size: Theme.text-lg;
+                            font-weight: 700;
+                            color: Theme.text-primary;
+                        }
+                        Text {
+                            text: root.my-stats;
+                            font-size: Theme.text-sm;
+                            color: Theme.text-secondary;
+                            wrap: word-wrap;
+                        }
+                        for row in root.distribution: HorizontalLayout {
+                            spacing: 10px;
+                            Text {
+                                width: 18px;
+                                horizontal-alignment: right;
+                                text: row.label;
+                                font-size: Theme.text-sm;
+                                color: Theme.text-muted;
+                            }
+                            Rectangle {
+                                horizontal-stretch: 1;
+                                height: 18px;
+                                Rectangle {
+                                    x: 0;
+                                    width: Math.max(4px, parent.width * row.fraction);
+                                    border-radius: 4px;
+                                    background: row.playable ? Theme.primary : Theme.bg-hover;
+                                }
+                            }
+                            Text {
+                                width: 32px;
+                                text: row.value;
+                                font-size: Theme.text-sm;
+                                color: Theme.text-secondary;
+                            }
+                        }
+                    }
+                }
+                if root.everyone != "": Card {
+                    VerticalLayout {
+                        padding: 20px;
+                        spacing: 6px;
+                        Text {
+                            text: "Today, everyone";
+                            font-size: Theme.text-lg;
+                            font-weight: 700;
+                            color: Theme.text-primary;
+                        }
+                        Text {
+                            text: root.everyone;
+                            font-size: Theme.text-sm;
+                            color: Theme.text-secondary;
+                        }
+                    }
+                }
+                HorizontalLayout {
+                    alignment: center;
+                    OutlineButton {
+                        width: 300px;
+                        text: "Leaderboard";
+                        icon: Icons.stats;
+                        clicked => { root.show-board(); }
+                    }
+                }
+            }
+        }
+
+        // ---- Leaderboard -----------------------------------------------------------------------
+        // Laid out like the website's: tabs, what the board covers, the day's figures, then a table.
+        if root.load-state == 1 && root.view == 3: VerticalLayout {
+            vertical-stretch: 1;
+            spacing: 14px;
+            SubHeader {
+                title: "Bandle Challenge Leaderboard";
+                back => { root.back(); }
+            }
+            VerticalLayout {
+                HorizontalLayout {
+                    alignment: start;
+                    spacing: 4px;
+                    for label[i] in ["Daily", "Weekly", "Monthly", "All Time"]: Rectangle {
+                        width: tab-text.preferred-width + 36px;
+                        height: 40px;
+                        tab-text := Text {
+                            text: label;
+                            font-size: Theme.text-sm;
+                            font-weight: root.board-tab == i ? 600 : 400;
+                            color: root.board-tab == i ? Theme.primary : tab-touch.has-hover ? Theme.text-primary : Theme.text-secondary;
+                        }
+                        if root.board-tab == i: Rectangle {
+                            y: parent.height - 2px;
+                            height: 2px;
+                            background: Theme.primary;
+                        }
+                        tab-touch := TouchArea {
+                            mouse-cursor: pointer;
+                            clicked => { root.board-tab-clicked(i); }
+                        }
+                    }
+                }
+                Rectangle {
+                    height: 1px;
+                    background: Theme.border-subtle;
+                }
+            }
+            if root.board-state == 0: LoadingFill { }
+            if root.board-state == 2: MessageFill {
+                text: "Couldn't load the leaderboard.";
+                retry: true;
+                retry-clicked => { root.board-tab-clicked(root.board-tab); }
+            }
+            if root.board-state == 1: Flickable {
+                vertical-stretch: 1;
+                content-height: board.preferred-height;
+                board := VerticalLayout {
+                    width: parent.width;
+                    padding-bottom: Theme.spacing-md;
+                    spacing: 14px;
+                    alignment: start;
+                    if root.board-title != "": Text {
+                        horizontal-alignment: center;
+                        text: root.board-title;
+                        font-size: Theme.text-sm;
+                        font-weight: 600;
+                        color: Theme.text-primary;
+                    }
+                    Card {
+                        HorizontalLayout {
+                            padding-top: 16px;
+                            padding-bottom: 16px;
+                            for st in root.board-stats: VerticalLayout {
+                                horizontal-stretch: 1;
+                                spacing: 4px;
+                                Text {
+                                    horizontal-alignment: center;
+                                    text: st.label;
+                                    font-size: Theme.text-xs;
+                                    color: Theme.text-secondary;
+                                }
+                                HorizontalLayout {
+                                    alignment: center;
+                                    spacing: 6px;
+                                    Text {
+                                        vertical-alignment: center;
+                                        text: st.value;
+                                        font-size: Theme.text-xl;
+                                        font-weight: 700;
+                                        color: Theme.primary;
+                                    }
+                                    if st.rate != "": Rectangle {
+                                        y: (parent.height - self.height) / 2;
+                                        width: rate-text.preferred-width + 10px;
+                                        height: 18px;
+                                        border-radius: 4px;
+                                        background: (st.good == 1 ? Theme.quiz-correct : Theme.quiz-wrong).transparentize(0.8);
+                                        rate-text := Text {
+                                            text: st.rate;
+                                            font-size: Theme.text-xs;
+                                            font-weight: 600;
+                                            color: st.good == 1 ? Theme.quiz-correct : Theme.quiz-wrong;
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                    if root.my-ranks != "": Text {
+                        text: root.my-ranks;
+                        font-size: Theme.text-sm;
+                        font-weight: 600;
+                        color: Theme.primary;
+                        wrap: word-wrap;
+                    }
+                    if root.board-rows.length == 0: Text {
+                        text: "Nobody has played yet.";
+                        font-size: Theme.text-sm;
+                        color: Theme.text-muted;
+                    }
+                    if root.board-rows.length > 0: Card {
+                        clip: true;
+                        VerticalLayout {
+                            BoardLine {
+                                height: 44px;
+                                rank-cell: "Rank";
+                                player: "Player";
+                                c1: root.board-columns[0];
+                                c2: root.board-columns[1];
+                                c3: root.board-columns[2];
+                                header: true;
+                            }
+                            Rectangle {
+                                height: 1px;
+                                background: Theme.primary;
+                            }
+                            for r in root.board-rows: VerticalLayout {
+                                BoardLine {
+                                    height: 52px;
+                                    rank: r.rank;
+                                    rank-cell: "#" + r.rank;
+                                    player: r.name;
+                                    initial: r.initial;
+                                    avatar: r.avatar;
+                                    perfect: r.perfect;
+                                    c1: r.score;
+                                    c2: r.middle;
+                                    c3: r.last;
+                                }
+                                Rectangle {
+                                    height: 1px;
+                                    background: Theme.border-subtle;
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}

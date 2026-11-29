@@ -1,0 +1,274 @@
+import { Spinner } from "std-widgets.slint";
+import { Theme, Icons, Icon } from "../theme.slint";
+import { Cover } from "../components/cover.slint";
+import { PrimaryButton } from "../components/primary_button.slint";
+import { SongRow } from "../components/song_list.slint";
+
+component OutlineButton inherits Rectangle {
+    in property <string> text;
+    callback clicked();
+    height: 40px;
+    width: label.preferred-width + 40px;
+    border-radius: 20px;
+    border-width: 1px;
+    border-color: Theme.primary;
+    background: touch.has-hover ? Theme.bg-hover : transparent;
+    label := Text {
+        text: root.text;
+        font-weight: 600;
+        color: Theme.primary;
+    }
+    touch := TouchArea {
+        mouse-cursor: pointer;
+        clicked => { root.clicked(); }
+    }
+}
+
+component LiveTag inherits Rectangle {
+    width: tag.preferred-width + 18px;
+    height: 22px;
+    border-radius: 11px;
+    background: Theme.accent;
+    tag := Text {
+        text: "● LIVE";
+        font-size: Theme.text-xs;
+        font-weight: 700;
+        color: Theme.text-primary;
+    }
+}
+
+// A small song line (radio lists are a handful of rows, so no virtualisation).
+component RadioItem inherits Rectangle {
+    in property <SongRow> song;
+    height: 60px;
+    HorizontalLayout {
+        spacing: 12px;
+        Cover {
+            y: (parent.height - self.height) / 2;
+            size: 48px;
+            source: root.song.cover;
+        }
+        VerticalLayout {
+            alignment: center;
+            spacing: 2px;
+            Text {
+                text: root.song.title;
+                font-size: Theme.text-sm;
+                font-weight: 600;
+                color: Theme.text-primary;
+                overflow: elide;
+            }
+            if root.song.artist != "": Text {
+                text: root.song.artist;
+                font-size: Theme.text-xs;
+                color: Theme.text-secondary;
+                overflow: elide;
+            }
+        }
+    }
+}
+
+component RadioList inherits VerticalLayout {
+    in property <string> heading;
+    in property <[SongRow]> songs;
+    spacing: 4px;
+    alignment: start;
+    Text {
+        text: root.heading;
+        font-size: Theme.text-lg;
+        font-weight: 700;
+        color: Theme.text-primary;
+    }
+    if root.songs.length == 0: Text {
+        text: "—";
+        color: Theme.text-muted;
+    }
+    for s in root.songs: RadioItem { song: s; }
+}
+
+export component RadioScreen inherits Rectangle {
+    in property <int> load-state; // 0 loading, 1 ready, 2 failed with nothing to show
+    in property <string> title;
+    in property <string> artist;
+    in property <string> cover-artist;
+    in property <string> credit;
+    in property <string> playlist;
+    in property <string> listeners;
+    in property <string> message;
+    in property <image> cover;
+    in property <bool> live;
+    in property <bool> offline;
+    in property <[SongRow]> upcoming;
+    in property <[SongRow]> history;
+    callback listen();
+    callback stop();
+    callback retry();
+
+    if root.load-state == 0: VerticalLayout {
+        alignment: center;
+        HorizontalLayout {
+            alignment: center;
+            Spinner { indeterminate: true; width: 40px; height: 40px; }
+        }
+    }
+
+    if root.load-state == 2: VerticalLayout {
+        alignment: center;
+        spacing: 16px;
+        Text {
+            horizontal-alignment: center;
+            text: root.message;
+            color: Theme.text-secondary;
+            wrap: word-wrap;
+        }
+        HorizontalLayout {
+            alignment: center;
+            PrimaryButton {
+                text: "Retry";
+                clicked => { root.retry(); }
+            }
+        }
+    }
+
+    // Fixed frame for the Flickable (see the Plan 3 notes on Flickable sizing).
+    if root.load-state == 1: Rectangle {
+        x: 0;
+        y: 0;
+        width: parent.width;
+        height: parent.height;
+        Flickable {
+            x: 0;
+            y: 0;
+            width: parent.width;
+            height: parent.height;
+            content-height: max(self.height, content.preferred-height);
+            content := VerticalLayout {
+                width: root.width;
+                padding: Theme.spacing-md;
+                spacing: 32px;
+                alignment: start;
+
+                Rectangle {
+                    border-radius: 18px;
+                    background: @linear-gradient(120deg, Theme.primary-softer 0%, Theme.bg-secondary 60%, Theme.accent-soft 100%);
+                    border-width: 1px;
+                    border-color: root.live ? Theme.border-accent : Theme.border-subtle;
+                    HorizontalLayout {
+                        padding: 24px;
+                        spacing: 32px;
+                        alignment: start;
+                        Rectangle {
+                            width: 240px;
+                            height: 240px;
+                            border-radius: 16px;
+                            clip: true;
+                            background: Theme.bg-elevated;
+                            border-width: 1px;
+                            border-color: Theme.border-default;
+                            if root.cover.width == 0: Icon {
+                                width: 88px;
+                                height: 88px;
+                                d: Icons.radio;
+                                color: Theme.text-muted;
+                            }
+                            Image {
+                                width: 100%;
+                                height: 100%;
+                                source: root.cover;
+                                image-fit: ImageFit.cover;
+                            }
+                            if root.live: LiveTag {
+                                x: 12px;
+                                y: 12px;
+                            }
+                        }
+                        VerticalLayout {
+                            horizontal-stretch: 1;
+                            alignment: center;
+                            spacing: 8px;
+                            if root.playlist != "": Text {
+                                text: root.playlist;
+                                font-size: Theme.text-sm;
+                                color: Theme.text-secondary;
+                                wrap: word-wrap;
+                            }
+                            Text {
+                                text: root.title;
+                                font-size: Theme.text-3xl;
+                                font-weight: 700;
+                                color: Theme.text-primary;
+                                wrap: word-wrap;
+                            }
+                            if root.artist != "": Text {
+                                text: root.artist;
+                                font-size: Theme.text-lg;
+                                color: Theme.text-secondary;
+                                wrap: word-wrap;
+                            }
+                            if root.cover-artist != "": Text {
+                                text: "Cover by " + root.cover-artist;
+                                font-size: Theme.text-base;
+                                color: Theme.text-secondary;
+                                wrap: word-wrap;
+                            }
+                            if root.credit != "": Text {
+                                text: root.credit;
+                                font-size: Theme.text-xs;
+                                color: Theme.text-muted;
+                                wrap: word-wrap;
+                            }
+                            HorizontalLayout {
+                                spacing: 6px;
+                                alignment: start;
+                                Icon {
+                                    y: (parent.height - self.height) / 2;
+                                    width: 18px;
+                                    height: 18px;
+                                    d: Icons.person;
+                                    color: Theme.text-muted;
+                                }
+                                Text {
+                                    text: root.listeners;
+                                    font-size: Theme.text-sm;
+                                    color: Theme.text-muted;
+                                }
+                            }
+                            if root.message != "": Text {
+                                text: root.message;
+                                font-size: Theme.text-xs;
+                                color: Theme.accent;
+                                wrap: word-wrap;
+                            }
+                            Rectangle { height: 8px; }
+                            HorizontalLayout {
+                                alignment: start;
+                                if !root.live && !root.offline: PrimaryButton {
+                                    text: "Listen live";
+                                    clicked => { root.listen(); }
+                                }
+                                if root.live: OutlineButton {
+                                    text: "Stop";
+                                    clicked => { root.stop(); }
+                                }
+                            }
+                        }
+                    }
+                }
+
+                HorizontalLayout {
+                    spacing: 40px;
+                    RadioList {
+                        horizontal-stretch: 1;
+                        heading: "Up next";
+                        songs: root.upcoming;
+                    }
+                    RadioList {
+                        horizontal-stretch: 1;
+                        heading: "Recently played";
+                        songs: root.history;
+                    }
+                }
+            }
+        }
+    }
+}

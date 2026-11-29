@@ -1,0 +1,10 @@
+{
+ "userId": "u1",
+ "username": "player_one",
+ "dailyRank": 4,
+ "weeklyRank": 0,
+ "monthlyRank": 12,
+ "globalRank": 150,
+ "currentStreak": 3,
+ "longestStreak": 5
+}

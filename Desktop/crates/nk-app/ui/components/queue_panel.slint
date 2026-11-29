@@ -1,0 +1,231 @@
+import { ListView } from "std-widgets.slint";
+import { Theme, Icons, Icon } from "../theme.slint";
+import { Cover } from "cover.slint";
+import { IconButton } from "player_bar.slint";
+import { SongRow } from "song_list.slint";
+
+// One "Up next" row: click plays it; hover shows move up / move down / remove.
+component QueueItem inherits Rectangle {
+    in property <SongRow> song;
+    in property <bool> first;
+    in property <bool> last;
+    callback play();
+    callback move-up();
+    callback move-down();
+    callback remove();
+    height: 56px;
+    border-radius: 8px;
+    property <bool> hovered: touch.has-hover || up-btn.hovered || down-btn.hovered || remove-btn.hovered;
+    background: root.hovered ? Theme.bg-hover : transparent;
+    touch := TouchArea {
+        mouse-cursor: pointer;
+        clicked => { root.play(); }
+    }
+    HorizontalLayout {
+        padding-left: 8px;
+        padding-right: 8px;
+        spacing: 12px;
+        Cover {
+            y: (parent.height - self.height) / 2;
+            size: 40px;
+            source: root.song.cover;
+        }
+        VerticalLayout {
+            horizontal-stretch: 1;
+            alignment: center;
+            spacing: 2px;
+            Text {
+                text: root.song.title;
+                font-size: Theme.text-sm;
+                font-weight: 600;
+                color: Theme.text-primary;
+                overflow: elide;
+            }
+            if root.song.artist != "": Text {
+                text: root.song.artist;
+                font-size: Theme.text-xs;
+                color: Theme.text-secondary;
+                overflow: elide;
+            }
+        }
+        HorizontalLayout {
+            visible: root.hovered;
+            width: root.hovered ? 96px : 0px;
+            up-btn := IconButton {
+                y: (parent.height - self.height) / 2;
+                width: 32px;
+                height: 32px;
+                icon: Icons.arrow-up;
+                enabled: !root.first;
+                clicked => { root.move-up(); }
+            }
+            down-btn := IconButton {
+                y: (parent.height - self.height) / 2;
+                width: 32px;
+                height: 32px;
+                icon: Icons.arrow-down;
+                enabled: !root.last;
+                clicked => { root.move-down(); }
+            }
+            remove-btn := IconButton {
+                y: (parent.height - self.height) / 2;
+                width: 32px;
+                height: 32px;
+                icon: Icons.close;
+                icon-size: 18px;
+                clicked => { root.remove(); }
+            }
+        }
+        if !root.hovered: Text {
+            vertical-alignment: center;
+            text: root.song.duration;
+            font-size: Theme.text-xs;
+            color: Theme.text-muted;
+        }
+    }
+}
+
+// The queue drawer: what's playing, then what plays next.
+export component QueuePanel inherits Rectangle {
+    in property <string> now-title;
+    in property <string> now-artist;
+    in property <image> now-cover;
+    in property <[SongRow]> upcoming;
+    callback close();
+    callback play(int);
+    callback move(int, int); // from, to (positions in `upcoming`)
+    callback remove(int);
+    callback clear();
+
+    width: 380px;
+    background: Theme.bg-secondary;
+    drop-shadow-blur: 12px;
+    drop-shadow-color: #00000070;
+
+    // Crisp left hairline divider
+    Rectangle {
+        x: 0;
+        y: 0;
+        width: 1px;
+        height: parent.height;
+        background: Theme.border-default;
+    }
+
+    // Swallow clicks so they don't reach the backdrop behind the panel.
+    TouchArea { }
+
+    VerticalLayout {
+        padding: Theme.spacing-md;
+        spacing: 10px;
+        HorizontalLayout {
+            Text {
+                horizontal-stretch: 1;
+                vertical-alignment: center;
+                text: "Queue";
+                font-size: Theme.text-xl;
+                font-weight: 700;
+                color: Theme.text-primary;
+            }
+            IconButton {
+                icon: Icons.close;
+                clicked => { root.close(); }
+            }
+        }
+
+        Text {
+            text: "Now playing";
+            font-size: Theme.text-sm;
+            font-weight: 600;
+            color: Theme.primary;
+        }
+        if root.now-title == "": Text {
+            text: "Nothing is playing.";
+            font-size: Theme.text-sm;
+            color: Theme.text-secondary;
+        }
+        if root.now-title != "": Rectangle {
+            height: 58px;
+            border-radius: 10px;
+            background: Theme.primary-soft;
+            border-width: 1px;
+            border-color: Theme.primary.with-alpha(0.28);
+            HorizontalLayout {
+                padding-left: 8px;
+                padding-right: 8px;
+                spacing: 12px;
+                Cover {
+                    y: (parent.height - self.height) / 2;
+                    size: 40px;
+                    source: root.now-cover;
+                }
+                VerticalLayout {
+                    horizontal-stretch: 1;
+                    alignment: center;
+                    spacing: 2px;
+                    Text {
+                        text: root.now-title;
+                        font-size: Theme.text-sm;
+                        font-weight: 600;
+                        color: Theme.primary;
+                        overflow: elide;
+                    }
+                    if root.now-artist != "": Text {
+                        text: root.now-artist;
+                        font-size: Theme.text-xs;
+                        color: Theme.text-secondary;
+                        overflow: elide;
+                    }
+                }
+            }
+        }
+
+        HorizontalLayout {
+            padding-top: 6px;
+            Text {
+                horizontal-stretch: 1;
+                vertical-alignment: center;
+                text: "Up next · " + root.upcoming.length;
+                font-size: Theme.text-sm;
+                font-weight: 600;
+                color: Theme.text-secondary;
+            }
+            if root.upcoming.length > 0: Rectangle {
+                border-radius: 14px;
+                background: clear-touch.has-hover ? Theme.bg-hover : transparent;
+                HorizontalLayout {
+                    padding-left: 12px;
+                    padding-right: 12px;
+                    padding-top: 4px;
+                    padding-bottom: 4px;
+                    Text {
+                        text: "Clear";
+                        font-size: Theme.text-sm;
+                        color: clear-touch.has-hover ? Theme.text-primary : Theme.text-secondary;
+                    }
+                }
+                clear-touch := TouchArea {
+                    mouse-cursor: pointer;
+                    clicked => { root.clear(); }
+                }
+            }
+        }
+        if root.upcoming.length == 0: Text {
+            text: "Nothing queued. Hover a song in any list and pick Play next or Add to queue.";
+            wrap: word-wrap;
+            font-size: Theme.text-sm;
+            color: Theme.text-secondary;
+        }
+        ListView {
+            vertical-stretch: 1;
+            for song[i] in root.upcoming: QueueItem {
+                song: song;
+                first: i == 0;
+                last: i == root.upcoming.length - 1;
+                play => { root.play(i); }
+                move-up => { root.move(i, i - 1); }
+                move-down => { root.move(i, i + 1); }
+                remove => { root.remove(i); }
+            }
+        }
+    }
+}

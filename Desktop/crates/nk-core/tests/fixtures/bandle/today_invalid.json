@@ -1,0 +1,13 @@
+{
+ "id": "c1",
+ "date": "2026-11-25T00:00:00Z",
+ "totalPlays": 0,
+ "totalWins": 0,
+ "averageAttempt": 0,
+ "winRate": 0,
+ "isInvalid": true,
+ "invalidationMessage": "Today's clip was broken, sorry!",
+ "mode": 0,
+ "audioClips": null,
+ "replaySongId": null
+}

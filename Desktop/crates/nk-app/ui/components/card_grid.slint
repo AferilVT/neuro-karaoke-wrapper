@@ -1,0 +1,98 @@
+import { ListView } from "std-widgets.slint";
+import { Theme, Icons, Icon } from "../theme.slint";
+import { Cover } from "cover.slint";
+
+export struct SetlistCard {
+    title: string,
+    subtitle: string,
+    cover: image,
+}
+
+// The card grid is virtualised as a list of rows, each holding `columns` cards.
+export struct CardRow {
+    first: int,
+    cards: [SetlistCard],
+}
+
+// No frame at rest: the cover and its text, with a soft tile behind them on hover.
+export component Card inherits Rectangle {
+    in property <SetlistCard> card;
+    // The cover's side; the grid stretches it so a row fills the width.
+    in property <length> cover-size: Theme.cover-size;
+    callback clicked();
+    width: root.cover-size + 16px;
+    height: root.cover-size + 76px;
+    border-radius: Theme.radius;
+    background: touch.has-hover ? Theme.bg-secondary : transparent;
+    animate background { duration: 120ms; }
+
+    VerticalLayout {
+        padding: 8px;
+        spacing: 8px;
+        Rectangle {
+            width: root.cover-size;
+            height: root.cover-size;
+            Cover {
+                size: root.cover-size;
+                radius: Theme.radius - 2px;
+                source: root.card.cover;
+            }
+            // Hover play badge (zero blur for fast software scrolling)
+            if touch.has-hover: Rectangle {
+                x: parent.width - self.width - 8px;
+                y: parent.height - self.height - 8px;
+                width: 38px;
+                height: 38px;
+                border-radius: 19px;
+                background: Theme.primary;
+                Icon {
+                    width: 22px;
+                    height: 22px;
+                    d: Icons.play;
+                    color: Theme.bg-primary;
+                }
+            }
+        }
+        Text {
+            text: root.card.title;
+            font-size: Theme.text-sm;
+            font-weight: 600;
+            color: Theme.text-primary;
+            wrap: word-wrap;
+            overflow: elide;
+            height: 36px;
+        }
+        Text {
+            text: root.card.subtitle;
+            font-size: Theme.text-xs;
+            color: Theme.text-muted;
+            overflow: elide;
+        }
+    }
+    touch := TouchArea {
+        mouse-cursor: pointer;
+        clicked => { root.clicked(); }
+    }
+}
+
+// Cards virtualised as rows of `columns` (the Rust model re-chunks when `columns` changes).
+export component CardGrid inherits ListView {
+    in property <[CardRow]> card-rows;
+    out property <int> columns: Math.max(1, Math.floor((self.width - Theme.spacing-md + 20px) / (Theme.cover-size + 16px + 20px)));
+    // Covers grow so each row spans the width (minus the scrollbar's lane).
+    property <length> gap: 12px;
+    property <length> fill-cover: Math.max(Theme.cover-size, (self.visible-width - 12px - (root.columns - 1) * self.gap) / root.columns - 16px);
+    callback columns-changed(int);
+    callback open(int);
+    changed columns => { root.columns-changed(self.columns); }
+    for row in root.card-rows: HorizontalLayout {
+        padding-bottom: 12px;
+        spacing: root.gap;
+        alignment: start;
+        for card[i] in row.cards: Card {
+            card: card;
+            cover-size: root.fill-cover;
+            clicked => { root.open(row.first + i); }
+        }
+    }
+}

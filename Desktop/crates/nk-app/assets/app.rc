@@ -1,0 +1,32 @@
+// Windows resources: the exe icon (Explorer, shortcuts, Installed apps) and version info.
+// A template: build.rs fills in @ASSETS@, @VERSION_COMMA@ and @VERSION@ and compiles the result.
+#include <winver.h>
+
+1 ICON "@ASSETS@/neurokaraoke.ico"
+1 24 "@ASSETS@/app.manifest"
+
+VS_VERSION_INFO VERSIONINFO
+FILEVERSION @VERSION_COMMA@
+PRODUCTVERSION @VERSION_COMMA@
+FILEOS VOS_NT_WINDOWS32
+FILETYPE VFT_APP
+BEGIN
+  BLOCK "StringFileInfo"
+  BEGIN
+    BLOCK "040904B0"
+    BEGIN
+      VALUE "CompanyName", "NeuroKaraoke"
+      VALUE "FileDescription", "Neuro Karaoke Player"
+      VALUE "FileVersion", "@VERSION@"
+      VALUE "InternalName", "NeuroKaraoke"
+      VALUE "LegalCopyright", "GPL-3.0-only"
+      VALUE "OriginalFilename", "NeuroKaraoke.exe"
+      VALUE "ProductName", "Neuro Karaoke Player"
+      VALUE "ProductVersion", "@VERSION@"
+    END
+  END
+  BLOCK "VarFileInfo"
+  BEGIN
+    VALUE "Translation", 0x409, 1200
+  END
+END

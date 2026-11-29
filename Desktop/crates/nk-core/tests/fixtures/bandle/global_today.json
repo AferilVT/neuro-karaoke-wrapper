@@ -1,0 +1,13 @@
+{
+ "date": "2026-11-25T00:00:00Z",
+ "songId": "song-a",
+ "songTitle": "Alpha Song",
+ "totalPlayers": 40,
+ "totalWinners": 37,
+ "winRate": 92.5,
+ "averageAttempt": 1.92,
+ "perfectScores": 24,
+ "attemptDistribution": {
+  "1": 24
+ }
+}

@@ -1,0 +1,171 @@
+import { ListView } from "std-widgets.slint";
+import { Theme, Icons, Icon } from "../theme.slint";
+import { SearchBox, LoadingFill, MessageFill, LoadMore } from "../components/controls.slint";
+
+export struct VideoRow {
+    title: string,
+    meta: string, // date · duration
+    description: string,
+    thumb: image,
+    watchalong: bool,
+}
+
+component VideoItem inherits Rectangle {
+    in property <VideoRow> video;
+    callback clicked();
+    height: 106px;
+    border-radius: 12px;
+    border-width: 1px;
+    border-color: touch.has-hover ? Theme.border-accent : transparent;
+    background: touch.has-hover ? Theme.bg-elevated : transparent;
+    touch := TouchArea {
+        mouse-cursor: pointer;
+        clicked => { root.clicked(); }
+    }
+    HorizontalLayout {
+        padding: 8px;
+        spacing: 16px;
+        // 16:9 thumbnail
+        Rectangle {
+            width: 160px;
+            height: 90px;
+            border-radius: 8px;
+            clip: true;
+            background: Theme.bg-elevated;
+            if root.video.thumb.width == 0: Icon {
+                width: 32px;
+                height: 32px;
+                d: Icons.videos;
+                color: Theme.text-muted;
+            }
+            Image {
+                width: 100%;
+                height: 100%;
+                source: root.video.thumb;
+                image-fit: cover;
+            }
+            // Play badge on hover
+            if touch.has-hover: Rectangle {
+                width: 40px;
+                height: 40px;
+                border-radius: 20px;
+                background: #000000a0;
+                Icon {
+                    width: 24px;
+                    height: 24px;
+                    d: Icons.play;
+                    color: #ffffff;
+                }
+            }
+        }
+        VerticalLayout {
+            horizontal-stretch: 1;
+            alignment: center;
+            spacing: 4px;
+            HorizontalLayout {
+                spacing: 8px;
+                if root.video.watchalong: Rectangle {
+                    y: (parent.height - self.height) / 2;
+                    height: 20px;
+                    width: badge.preferred-width + 14px;
+                    border-radius: 10px;
+                    background: Theme.accent.transparentize(0.8);
+                    badge := Text {
+                        text: "WATCHALONG";
+                        font-size: 10px;
+                        font-weight: 700;
+                        color: Theme.accent;
+                    }
+                }
+                Text {
+                    horizontal-stretch: 1;
+                    vertical-alignment: center;
+                    text: root.video.title;
+                    font-size: Theme.text-base;
+                    font-weight: 600;
+                    color: Theme.text-primary;
+                    overflow: elide;
+                }
+            }
+            Text {
+                text: root.video.meta;
+                font-size: Theme.text-xs;
+                color: Theme.text-secondary;
+            }
+            if root.video.description != "": Text {
+                text: root.video.description;
+                font-size: Theme.text-xs;
+                color: Theme.text-muted;
+                overflow: elide;
+            }
+        }
+        Icon {
+            y: (parent.height - self.height) / 2;
+            width: 18px;
+            height: 18px;
+            d: Icons.open-in-new;
+            color: touch.has-hover ? Theme.primary : Theme.text-muted;
+        }
+    }
+}
+
+// Videos (the website's /videos): stream clips and watchalongs. A click opens one in the browser.
+export component VideosScreen inherits Rectangle {
+    in-out property <string> query;
+    in property <int> load-state; // 0 loading, 1 ready, 2 error (Retry), 3 nothing found
+    in property <string> message;
+    in property <string> summary;
+    in property <[VideoRow]> rows;
+    in property <bool> can-load-more;
+    in property <bool> loading-more;
+    callback search(string);
+    callback load-more();
+    callback open(int);
+    callback retry();
+
+    VerticalLayout {
+        padding-left: Theme.spacing-md;
+        padding-right: Theme.spacing-md;
+        padding-top: Theme.spacing-md;
+        padding-bottom: 12px;
+        spacing: 14px;
+        HorizontalLayout {
+            spacing: 12px;
+            Text {
+                text: "Videos";
+                font-size: Theme.text-2xl;
+                font-weight: 700;
+                color: Theme.text-primary;
+            }
+            Text {
+                horizontal-stretch: 1;
+                vertical-alignment: center;
+                text: root.summary;
+                font-size: Theme.text-sm;
+                color: Theme.text-muted;
+            }
+        }
+        SearchBox {
+            text <=> root.query;
+            placeholder: "Search videos, press Enter";
+            accepted(t) => { root.search(t); }
+        }
+        if root.load-state == 0: LoadingFill { }
+        if root.load-state >= 2: MessageFill {
+            text: root.message;
+            retry: root.load-state == 2;
+            retry-clicked => { root.retry(); }
+        }
+        if root.load-state == 1: ListView {
+            vertical-stretch: 1;
+            for video[i] in root.rows: VideoItem {
+                video: video;
+                clicked => { root.open(i); }
+            }
+        }
+        if root.load-state == 1 && root.can-load-more: LoadMore {
+            loading: root.loading-more;
+            clicked => { root.load-more(); }
+        }
+    }
+}

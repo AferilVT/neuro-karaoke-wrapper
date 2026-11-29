@@ -1,0 +1,130 @@
+import { Theme } from "../theme.slint";
+import { PrimaryButton } from "primary_button.slint";
+import { GhostButton, Field } from "../screens/library.slint";
+import { Switch } from "../screens/settings.slint";
+
+// A centred card over a dimmed window. Clicking the dim area does nothing (no lost typing).
+export component DialogCard inherits Rectangle {
+    in property <string> title;
+    background: #000000a0;
+    TouchArea { }
+    card := Rectangle {
+        width: Math.min(440px, root.width - 32px);
+        height: body.preferred-height;
+        x: (root.width - self.width) / 2;
+        y: (root.height - self.height) / 2;
+        border-radius: 16px;
+        background: Theme.bg-secondary;
+        border-width: 1px;
+        border-color: Theme.border-default;
+        drop-shadow-blur: 14px;
+        drop-shadow-color: #00000080;
+        body := VerticalLayout {
+            padding: 24px;
+            spacing: 14px;
+            Text {
+                text: root.title;
+                font-size: Theme.text-xl;
+                font-weight: 700;
+                color: Theme.text-primary;
+            }
+            @children
+        }
+    }
+}
+
+// New or edit playlist: name, description, public.
+export component PlaylistDialog inherits DialogCard {
+    in property <bool> busy;
+    in property <string> message;
+    in-out property <string> name;
+    in-out property <string> description;
+    in-out property <bool> public;
+    in property <string> save-label: "Create";
+    callback save(string, string, bool);
+    callback cancel();
+    init => { name-field.focus-input(); }
+
+    name-field := Field {
+        placeholder: "Name";
+        text <=> root.name;
+        enabled: !root.busy;
+        accepted => { if !root.busy { root.save(root.name, root.description, root.public); } }
+    }
+    Field {
+        placeholder: "Description (optional)";
+        text <=> root.description;
+        enabled: !root.busy;
+        accepted => { if !root.busy { root.save(root.name, root.description, root.public); } }
+    }
+    HorizontalLayout {
+        spacing: 16px;
+        VerticalLayout {
+            horizontal-stretch: 1;
+            alignment: center;
+            spacing: 2px;
+            Text {
+                text: "Public";
+                font-size: Theme.text-sm;
+                color: Theme.text-primary;
+            }
+            Text {
+                text: root.public ? "Anyone can find it on the website." : "Only you can see it.";
+                font-size: Theme.text-xs;
+                color: Theme.text-muted;
+            }
+        }
+        Switch {
+            y: (parent.height - self.height) / 2;
+            on: root.public;
+            toggled(v) => { if !root.busy { root.public = v; } }
+        }
+    }
+    if root.message != "": Text {
+        text: root.message;
+        font-size: Theme.text-sm;
+        color: Theme.accent;
+        wrap: word-wrap;
+    }
+    HorizontalLayout {
+        alignment: end;
+        spacing: 10px;
+        GhostButton {
+            y: (parent.height - self.height) / 2;
+            text: "Cancel";
+            clicked => { root.cancel(); }
+        }
+        PrimaryButton {
+            text: root.busy ? "Saving…" : root.save-label;
+            clicked => { if !root.busy { root.save(root.name, root.description, root.public); } }
+        }
+    }
+}
+
+// "Are you sure?" for things that can't be undone.
+export component ConfirmDialog inherits DialogCard {
+    in property <string> text;
+    in property <string> confirm-label;
+    in property <bool> busy;
+    callback confirm();
+    callback cancel();
+    Text {
+        text: root.text;
+        font-size: Theme.text-sm;
+        color: Theme.text-secondary;
+        wrap: word-wrap;
+    }
+    HorizontalLayout {
+        alignment: end;
+        spacing: 10px;
+        GhostButton {
+            y: (parent.height - self.height) / 2;
+            text: "Cancel";
+            clicked => { root.cancel(); }
+        }
+        PrimaryButton {
+            text: root.busy ? "Deleting…" : root.confirm-label;
+            clicked => { if !root.busy { root.confirm(); } }
+        }
+    }
+}

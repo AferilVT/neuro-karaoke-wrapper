@@ -1,0 +1,33 @@
+{
+  "type": "QueueUpdated",
+  "payload": [
+    {
+      "queueItemId": "qi-2",
+      "songId": "song-102",
+      "title": "Sample Track Two",
+      "audioUrl": "https://storage.neurokaraoke.com/audio/sample-two.m4a",
+      "hlsUrl": null,
+      "coverUrl": "/img/nosource.png",
+      "coverMedia": null,
+      "artists": ["Evil Neuro"],
+      "duration": 210,
+      "order": 0
+    },
+    {
+      "queueItemId": "qi-3",
+      "songId": "song-103",
+      "title": "Sample Track Three",
+      "audioUrl": "https://storage.neurokaraoke.com/audio/sample-three.m4a",
+      "hlsUrl": null,
+      "coverUrl": "",
+      "coverMedia": {
+        "id": "m-3",
+        "absolutePath": "covers/sample-three.webp",
+        "contentType": "image/webp"
+      },
+      "artists": ["Neuro-sama & Evil Neuro"],
+      "duration": 185,
+      "order": 1
+    }
+  ]
+}

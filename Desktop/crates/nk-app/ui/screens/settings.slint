@@ -1,0 +1,367 @@
+import { Theme, Icons, Icon } from "../theme.slint";
+import { Chip, LinkButton } from "../components/controls.slint";
+import { PrimaryButton } from "../components/primary_button.slint";
+
+component Section inherits Rectangle {
+    in property <string> title;
+    border-radius: Theme.panel-radius;
+    background: Theme.bg-secondary.with-alpha(0.7);
+    VerticalLayout {
+        padding: 18px;
+        spacing: 14px;
+        Text {
+            text: root.title;
+            font-size: Theme.text-lg;
+            font-weight: 700;
+            color: Theme.text-primary;
+        }
+        @children
+    }
+}
+
+component ThemeChip inherits Rectangle {
+    in property <string> text;
+    in property <brush> swatch;
+    in property <bool> active;
+    callback clicked();
+    height: 34px;
+    width: row.preferred-width + 24px;
+    border-radius: 17px;
+    border-width: 1px;
+    border-color: root.active ? Theme.primary
+        : touch.has-hover ? Theme.border-default : Theme.border-subtle;
+    background: root.active ? Theme.primary
+        : touch.has-hover ? Theme.bg-hover : Theme.bg-elevated;
+    row := HorizontalLayout {
+        x: 12px;
+        spacing: 7px;
+        Rectangle {
+            y: (parent.height - self.height) / 2;
+            width: 10px;
+            height: 10px;
+            border-radius: 5px;
+            background: root.swatch;
+            border-width: 1px;
+            border-color: root.active ? Theme.bg-primary.with-alpha(0.5) : Theme.text-primary.with-alpha(0.25);
+        }
+        Text {
+            vertical-alignment: center;
+            text: root.text;
+            font-size: Theme.text-sm;
+            font-weight: root.active ? 700 : 500;
+            color: root.active ? Theme.bg-primary
+                : touch.has-hover ? Theme.text-primary : Theme.text-secondary;
+        }
+    }
+    touch := TouchArea {
+        mouse-cursor: pointer;
+        clicked => { root.clicked(); }
+    }
+}
+
+// A labelled row: text on the left, a control on the right.
+component SettingRow inherits HorizontalLayout {
+    in property <string> label;
+    in property <string> detail;
+    spacing: 16px;
+    VerticalLayout {
+        horizontal-stretch: 1;
+        alignment: center;
+        spacing: 2px;
+        Text {
+            text: root.label;
+            font-size: Theme.text-sm;
+            color: Theme.text-primary;
+        }
+        if root.detail != "": Text {
+            text: root.detail;
+            font-size: Theme.text-xs;
+            color: Theme.text-muted;
+            wrap: word-wrap;
+        }
+    }
+    @children
+}
+
+export component Switch inherits Rectangle {
+    in property <bool> on;
+    callback toggled(bool);
+    width: 44px;
+    height: 24px;
+    border-radius: 12px;
+    background: root.on ? Theme.primary : Theme.bg-hover;
+    border-width: 1px;
+    border-color: root.on ? Theme.primary : Theme.border-default;
+    Rectangle {
+        x: root.on ? parent.width - self.width - 3px : 3px;
+        y: 3px;
+        width: 18px;
+        height: 18px;
+        border-radius: 9px;
+        background: root.on ? Theme.bg-primary : Theme.text-secondary;
+        animate x { duration: 120ms; }
+    }
+    TouchArea {
+        mouse-cursor: pointer;
+        clicked => { root.toggled(!root.on); }
+    }
+}
+
+// Settings: appearance, playback, window, storage, install and about.
+export component SettingsScreen inherits Rectangle {
+    in property <int> theme-index; // 0 Auto, 1 Neuro, 2 Evil, 3 Twins
+    in property <bool> close-to-tray;
+    in property <bool> tray-available;
+    in property <string> sound-summary; // "Crossfade off · Equalizer on"
+    in property <string> cache-label;
+    in property <string> version;
+    // 0 running the installed copy, 1 not installed (offer), 2 portable while installed, 3 not on this OS
+    in property <int> install-state;
+    in property <string> install-message;
+    in property <bool> installing;
+    in property <bool> auto-update;
+    in property <string> update-status;
+    in property <bool> on-top;
+    in property <bool> discord;
+    in property <int> sleep-minutes; // the chosen length, 0 off
+    in property <string> sleep-detail;
+    callback set-theme(int);
+    callback set-close-to-tray(bool);
+    callback set-on-top(bool);
+    callback set-discord(bool);
+    callback set-sleep(int); // minutes, 0 cancels
+    callback open-sleep(length, length);
+    callback open-sound();
+    callback clear-cache();
+    callback install();
+    callback set-auto-update(bool);
+    callback check-updates();
+    callback open-site();
+
+    // Sleep presets; in a narrow window they go on two lines.
+    property <bool> narrow: root.width < 760px;
+    property <[{minutes: int, text: string}]> sleep-all: [
+        { minutes: 5, text: "5 min" }, { minutes: 10, text: "10 min" }, { minutes: 15, text: "15 min" },
+        { minutes: 30, text: "30 min" }, { minutes: 45, text: "45 min" }, { minutes: 60, text: "1 h" },
+        { minutes: 120, text: "2 h" }, { minutes: 0, text: "Off" },
+    ];
+    property <[{minutes: int, text: string}]> sleep-short: [
+        { minutes: 5, text: "5 min" }, { minutes: 10, text: "10 min" }, { minutes: 15, text: "15 min" },
+        { minutes: 30, text: "30 min" }, { minutes: 45, text: "45 min" },
+    ];
+    property <[{minutes: int, text: string}]> sleep-long: [
+        { minutes: 60, text: "1 h" }, { minutes: 120, text: "2 h" }, { minutes: 0, text: "Off" },
+    ];
+    property <bool> sleep-custom: root.sleep-minutes > 0 && root.sleep-minutes != 5 && root.sleep-minutes != 10
+        && root.sleep-minutes != 15 && root.sleep-minutes != 30 && root.sleep-minutes != 45
+        && root.sleep-minutes != 60 && root.sleep-minutes != 120;
+
+    Flickable {
+        x: 0;
+        y: 0;
+        width: root.width;
+        height: root.height;
+        content-height: page.preferred-height;
+        page := VerticalLayout {
+            width: parent.width;
+            padding: Theme.spacing-md;
+            spacing: Theme.spacing-md;
+            alignment: start;
+            Text {
+                text: "Settings";
+                font-size: Theme.text-2xl;
+                font-weight: 700;
+                color: Theme.text-primary;
+            }
+            Section {
+                title: "Appearance";
+                SettingRow {
+                    label: "Theme";
+                    detail: "Auto follows whoever sings the current song.";
+                    ThemeChip {
+                        y: (parent.height - self.height) / 2;
+                        text: "Auto";
+                        swatch: @linear-gradient(135deg, #00D9FF 0%, #FF0066 50%, #9D5CFF 100%);
+                        active: root.theme-index == 0;
+                        clicked => { root.set-theme(0); }
+                    }
+                    ThemeChip {
+                        y: (parent.height - self.height) / 2;
+                        text: "Neuro";
+                        swatch: #00D9FF;
+                        active: root.theme-index == 1;
+                        clicked => { root.set-theme(1); }
+                    }
+                    ThemeChip {
+                        y: (parent.height - self.height) / 2;
+                        text: "Evil";
+                        swatch: #FF0066;
+                        active: root.theme-index == 2;
+                        clicked => { root.set-theme(2); }
+                    }
+                    ThemeChip {
+                        y: (parent.height - self.height) / 2;
+                        text: "Twins";
+                        swatch: #9D5CFF;
+                        active: root.theme-index == 3;
+                        clicked => { root.set-theme(3); }
+                    }
+                }
+            }
+            Section {
+                title: "Playback";
+                SettingRow {
+                    label: "Crossfade and equalizer";
+                    detail: root.sound-summary;
+                    PrimaryButton {
+                        y: (parent.height - self.height) / 2;
+                        text: "Sound…";
+                        clicked => { root.open-sound(); }
+                    }
+                }
+                // Label above the presets: nine chips don't fit beside it, and in a narrow
+                // window they split over two lines.
+                VerticalLayout {
+                    spacing: 10px;
+                    VerticalLayout {
+                        spacing: 2px;
+                        Text {
+                            text: "Sleep timer";
+                            font-size: Theme.text-sm;
+                            color: Theme.text-primary;
+                        }
+                        if root.sleep-detail != "": Text {
+                            text: root.sleep-detail;
+                            font-size: Theme.text-xs;
+                            color: Theme.text-muted;
+                            wrap: word-wrap;
+                        }
+                    }
+                    HorizontalLayout {
+                        spacing: 8px;
+                        alignment: start;
+                        for choice in root.narrow ? root.sleep-short : root.sleep-all: Chip {
+                            text: choice.text;
+                            active: root.sleep-minutes == choice.minutes;
+                            clicked => { root.set-sleep(choice.minutes); }
+                        }
+                        if !root.narrow: Chip {
+                            text: "Custom…";
+                            active: root.sleep-custom;
+                            clicked => {
+                                root.open-sleep(self.absolute-position.x + self.width, self.absolute-position.y);
+                            }
+                        }
+                    }
+                    if root.narrow: HorizontalLayout {
+                        spacing: 8px;
+                        alignment: start;
+                        for choice in root.sleep-long: Chip {
+                            text: choice.text;
+                            active: root.sleep-minutes == choice.minutes;
+                            clicked => { root.set-sleep(choice.minutes); }
+                        }
+                        Chip {
+                            text: "Custom…";
+                            active: root.sleep-custom;
+                            clicked => {
+                                root.open-sleep(self.absolute-position.x + self.width, self.absolute-position.y);
+                            }
+                        }
+                    }
+                }
+            }
+            Section {
+                title: "Window";
+                SettingRow {
+                    label: "Close to tray";
+                    detail: root.tray-available ? "Closing the window keeps music playing from the notification area."
+                        : "The notification area isn't available, so closing quits.";
+                    Switch {
+                        y: (parent.height - self.height) / 2;
+                        on: root.close-to-tray;
+                        toggled(v) => { root.set-close-to-tray(v); }
+                    }
+                }
+                SettingRow {
+                    label: "Always on top";
+                    detail: "Keeps the window above other windows.";
+                    Switch {
+                        y: (parent.height - self.height) / 2;
+                        on: root.on-top;
+                        toggled(v) => { root.set-on-top(v); }
+                    }
+                }
+            }
+            Section {
+                title: "Discord";
+                SettingRow {
+                    label: "Show what I'm listening to";
+                    detail: "Your Discord status shows the song while the Discord app is running.";
+                    Switch {
+                        y: (parent.height - self.height) / 2;
+                        on: root.discord;
+                        toggled(v) => { root.set-discord(v); }
+                    }
+                }
+            }
+            Section {
+                title: "Storage";
+                SettingRow {
+                    label: "Saved song lists";
+                    detail: root.cache-label + ". Cleared lists are downloaded again on the next start.";
+                    PrimaryButton {
+                        y: (parent.height - self.height) / 2;
+                        text: "Clear";
+                        clicked => { root.clear-cache(); }
+                    }
+                }
+            }
+            if root.install-state != 3: Section {
+                title: "Install";
+                SettingRow {
+                    label: root.install-state == 0 ? "Installed on this PC" : root.install-state == 2 ? "Running a separate copy" : "Not installed";
+                    detail: root.install-message;
+                    if root.install-state == 1 || root.install-state == 2: PrimaryButton {
+                        y: (parent.height - self.height) / 2;
+                        text: root.installing ? "Installing…" : root.install-state == 2 ? "Install this copy" : "Install";
+                        clicked => { if !root.installing { root.install(); } }
+                    }
+                }
+            }
+            Section {
+                title: "Updates";
+                SettingRow {
+                    label: "Check for updates automatically";
+                    detail: "Shortly after starting and once a day. Nothing is installed without asking.";
+                    Switch {
+                        y: (parent.height - self.height) / 2;
+                        on: root.auto-update;
+                        toggled(v) => { root.set-auto-update(v); }
+                    }
+                }
+                SettingRow {
+                    label: "Version " + root.version;
+                    detail: root.update-status;
+                    PrimaryButton {
+                        y: (parent.height - self.height) / 2;
+                        text: "Check for updates";
+                        clicked => { root.check-updates(); }
+                    }
+                }
+            }
+            Section {
+                title: "About";
+                SettingRow {
+                    label: "Neuro Karaoke Player " + root.version;
+                    detail: "Free software under the GNU GPL v3. Songs, lyrics and art come from neurokaraoke.com.";
+                    LinkButton {
+                        y: (parent.height - self.height) / 2;
+                        text: "neurokaraoke.com";
+                        clicked => { root.open-site(); }
+                    }
+                }
+            }
+        }
+    }
+}

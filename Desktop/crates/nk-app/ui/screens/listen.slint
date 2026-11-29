@@ -1,0 +1,1185 @@
+import { ListView, Spinner } from "std-widgets.slint";
+import { Theme, Icons, Icon } from "../theme.slint";
+import { Cover } from "../components/cover.slint";
+import { PrimaryButton } from "../components/primary_button.slint";
+import { Fmt, IconButton } from "../components/player_bar.slint";
+import { SongRow } from "../components/song_list.slint";
+import { ChatEmoteCell, ChatMessageItem, ChatRow, ChatRun, ChatRuns } from "../components/chat_panel.slint";
+
+export struct ListenRoomCard {
+    id: string,
+    name: string,
+    host: string,
+    host-initials: string,
+    host-avatar: image,
+    listeners: string,
+    now-title: string,
+}
+
+export struct ListenListenerRow {
+    name: string,
+    initials: string,
+    avatar: image,
+    is-host: bool,
+    is-co-host: bool,
+    is-guest: bool,
+    user-id: string,
+    is-me: bool,
+}
+
+component OutlineButton inherits Rectangle {
+    in property <string> text;
+    in property <bool> enabled: true;
+    callback clicked();
+    height: 38px;
+    width: label.preferred-width + 32px;
+    border-radius: 19px;
+    border-width: 1px;
+    border-color: root.enabled ? Theme.primary : Theme.text-muted;
+    background: touch.has-hover && root.enabled ? Theme.bg-hover : transparent;
+    label := Text {
+        text: root.text;
+        font-size: Theme.text-sm;
+        font-weight: 600;
+        color: root.enabled ? Theme.primary : Theme.text-muted;
+    }
+    touch := TouchArea {
+        enabled: root.enabled;
+        mouse-cursor: root.enabled ? pointer : default;
+        clicked => { root.clicked(); }
+    }
+}
+
+export component AvatarCircle inherits Rectangle {
+    in property <image> source;
+    in property <string> initials;
+    in property <length> size: 36px;
+    width: size;
+    height: size;
+    border-radius: size / 2;
+    clip: true;
+    background: Theme.bg-hover;
+    if root.source.width == 0: Text {
+        text: root.initials == "" ? "?" : root.initials;
+        font-size: root.size * 0.4;
+        font-weight: 700;
+        color: Theme.text-primary;
+    }
+    if root.source.width > 0: Image {
+        width: 100%;
+        height: 100%;
+        source: root.source;
+        image-fit: ImageFit.cover;
+    }
+}
+
+component RoomCardItem inherits Rectangle {
+    in property <ListenRoomCard> room;
+    callback join();
+    height: 86px;
+    border-radius: Theme.panel-radius;
+    background: touch.has-hover ? Theme.bg-secondary : Theme.bg-secondary.with-alpha(0.7);
+    animate background { duration: 120ms; }
+
+    touch := TouchArea {
+        mouse-cursor: pointer;
+        clicked => { root.join(); }
+    }
+
+    HorizontalLayout {
+        padding-left: 16px;
+        padding-right: 16px;
+        spacing: 14px;
+        AvatarCircle {
+            y: (parent.height - self.height) / 2;
+            size: 44px;
+            source: root.room.host-avatar;
+            initials: root.room.host-initials;
+        }
+        VerticalLayout {
+            horizontal-stretch: 1;
+            alignment: center;
+            spacing: 4px;
+            Text {
+                text: root.room.name;
+                font-size: Theme.text-base;
+                font-weight: 700;
+                color: Theme.text-primary;
+                overflow: elide;
+            }
+            HorizontalLayout {
+                spacing: 12px;
+                alignment: start;
+                Text {
+                    text: root.room.host;
+                    font-size: Theme.text-xs;
+                    color: Theme.text-secondary;
+                    overflow: elide;
+                }
+                HorizontalLayout {
+                    spacing: 4px;
+                    Icon {
+                        y: (parent.height - self.height) / 2;
+                        width: 14px;
+                        height: 14px;
+                        d: Icons.person;
+                        color: Theme.text-muted;
+                    }
+                    Text {
+                        text: root.room.listeners;
+                        font-size: Theme.text-xs;
+                        color: Theme.text-muted;
+                    }
+                }
+            }
+            Text {
+                text: root.room.now-title != "" ? "Now playing: " + root.room.now-title : "Nothing playing in this room";
+                font-size: Theme.text-xs;
+                color: root.room.now-title != "" ? Theme.primary-light : Theme.text-muted;
+                overflow: elide;
+            }
+        }
+        PrimaryButton {
+            y: (parent.height - self.height) / 2;
+            text: "Join";
+            clicked => { root.join(); }
+        }
+    }
+}
+
+component RoomQueueItem inherits Rectangle {
+    in property <SongRow> song;
+    in property <int> index;
+    in property <bool> current;
+    // Room tools: play now (leaders, or listeners when allowed) and queue editing (leaders).
+    in property <bool> can-play;
+    in property <bool> can-edit;
+    in property <bool> first;
+    in property <bool> last;
+    callback play-now();
+    callback play-next();
+    callback remove();
+    callback up();
+    callback down();
+    height: 60px;
+    border-radius: 8px;
+    touch := TouchArea {
+        // Playing goes through the row's play button, so a stray click can't change the room's song.
+    }
+    // Still hovered while the pointer is on one of the row's buttons.
+    property <bool> hovered: touch.has-hover || play-btn.hovered || next-btn.hovered || up-btn.hovered || down-btn.hovered || remove-btn.hovered;
+    property <bool> show-tools: (root.can-play || root.can-edit) && root.hovered;
+    background: root.current ? Theme.primary.transparentize(0.9) : root.show-tools ? Theme.bg-elevated : transparent;
+
+    HorizontalLayout {
+        padding-left: 12px;
+        padding-right: 16px;
+        spacing: 14px;
+        Text {
+            width: 28px;
+            horizontal-alignment: right;
+            vertical-alignment: center;
+            text: root.index + 1;
+            font-size: Theme.text-sm;
+            font-weight: root.current ? 700 : 400;
+            color: root.current ? Theme.primary : Theme.text-muted;
+        }
+        Cover {
+            y: (parent.height - self.height) / 2;
+            size: 48px;
+            source: root.song.cover;
+        }
+        VerticalLayout {
+            horizontal-stretch: 1;
+            alignment: center;
+            spacing: 2px;
+            Text {
+                text: root.song.title;
+                font-size: Theme.text-sm;
+                font-weight: 600;
+                color: root.current ? Theme.primary : Theme.text-primary;
+                overflow: elide;
+            }
+            if root.song.artist != "": Text {
+                text: root.song.artist;
+                font-size: Theme.text-xs;
+                color: Theme.text-secondary;
+                overflow: elide;
+            }
+        }
+        HorizontalLayout {
+            spacing: 2px;
+            play-btn := IconButton {
+                width: root.show-tools && root.can-play && !root.current ? 36px : 0px;
+                visible: self.width > 0;
+                y: (parent.height - self.height) / 2;
+                icon: Icons.play;
+                icon-size: 20px;
+                clicked => { root.play-now(); }
+            }
+            next-btn := IconButton {
+                width: root.show-tools && root.can-edit && !root.current ? 36px : 0px;
+                visible: self.width > 0;
+                y: (parent.height - self.height) / 2;
+                icon: Icons.play-next;
+                icon-size: 20px;
+                clicked => { root.play-next(); }
+            }
+            up-btn := IconButton {
+                width: root.show-tools && root.can-edit && !root.first ? 36px : 0px;
+                visible: self.width > 0;
+                y: (parent.height - self.height) / 2;
+                icon: Icons.arrow-up;
+                icon-size: 20px;
+                clicked => { root.up(); }
+            }
+            down-btn := IconButton {
+                width: root.show-tools && root.can-edit && !root.last ? 36px : 0px;
+                visible: self.width > 0;
+                y: (parent.height - self.height) / 2;
+                icon: Icons.arrow-down;
+                icon-size: 20px;
+                clicked => { root.down(); }
+            }
+            remove-btn := IconButton {
+                width: root.show-tools && root.can-edit ? 36px : 0px;
+                visible: self.width > 0;
+                y: (parent.height - self.height) / 2;
+                icon: Icons.delete;
+                icon-size: 20px;
+                clicked => { root.remove(); }
+            }
+        }
+        Text {
+            width: 48px;
+            horizontal-alignment: right;
+            vertical-alignment: center;
+            text: root.song.duration;
+            font-size: Theme.text-xs;
+            color: Theme.text-muted;
+        }
+    }
+}
+
+component RoomSidebar inherits Rectangle {
+    in property <bool> joined;
+    // Host: make co-host / remove, on other signed-in listeners.
+    in property <bool> manage;
+    callback kick(string, string);
+    callback cohost(string, bool);
+    in property <int> listener-count;
+    in property <[ListenListenerRow]> listener-rows;
+    in property <[ChatRow]> chat-rows;
+    in property <[image]> chat-frames;
+    in property <bool> chat-signed-in;
+    in-out property <string> chat-draft;
+    in property <[ChatRun]> chat-draft-runs;
+    in property <string> chat-reply-name;
+    in property <string> chat-notice;
+    in property <bool> chat-new-below;
+    in property <bool> chat-picker-open;
+    in property <[ChatEmoteCell]> chat-picker;
+    in property <int> chat-scroll-tick;
+
+    property <bool> listeners-open: true;
+
+    callback chat-reply(string);
+    callback chat-cancel-reply();
+    callback chat-send();
+    callback chat-backspace-emote();
+    callback chat-toggle-picker();
+    callback chat-picker-search(string);
+    callback chat-pick-emote(string);
+    callback chat-jump-bottom();
+    callback chat-scrolled(bool);
+
+    width: 320px;
+    background: Theme.bg-secondary;
+
+    changed chat-scroll-tick => {
+        chat-list.content-y = min(0px, chat-list.visible-height - chat-list.content-height);
+    }
+
+    Rectangle {
+        x: 0;
+        width: 1px;
+        height: 100%;
+        background: Theme.bg-elevated;
+    }
+
+    VerticalLayout {
+        padding: 12px;
+        spacing: 8px;
+
+        // Listeners header (click to collapse/expand)
+        Rectangle {
+            height: 28px;
+            border-radius: 6px;
+            background: listeners-hdr.has-hover ? Theme.bg-elevated : transparent;
+            HorizontalLayout {
+                padding-left: 4px;
+                padding-right: 4px;
+                spacing: 6px;
+                Icon {
+                    y: (parent.height - self.height) / 2;
+                    width: 16px;
+                    height: 16px;
+                    d: Icons.person;
+                    color: Theme.text-secondary;
+                }
+                Text {
+                    horizontal-stretch: 1;
+                    vertical-alignment: center;
+                    text: "Listeners (" + root.listener-count + ")";
+                    font-size: Theme.text-sm;
+                    font-weight: 700;
+                    color: Theme.text-primary;
+                }
+                Icon {
+                    y: (parent.height - self.height) / 2;
+                    width: 16px;
+                    height: 16px;
+                    d: root.listeners-open ? Icons.arrow-up : Icons.arrow-down;
+                    color: Theme.text-muted;
+                }
+            }
+            listeners-hdr := TouchArea {
+                mouse-cursor: pointer;
+                clicked => { root.listeners-open = !root.listeners-open; }
+            }
+        }
+
+        if root.listeners-open && root.listener-rows.length > 0: ListView {
+            height: min(120px, root.listener-rows.length * 36px);
+            for l in root.listener-rows: Rectangle {
+                height: 36px;
+                HorizontalLayout {
+                    padding-left: 4px;
+                    padding-right: 4px;
+                    spacing: 8px;
+                    if l.is-guest: Rectangle {
+                        y: (parent.height - self.height) / 2;
+                        width: 26px;
+                        height: 26px;
+                        border-radius: 13px;
+                        background: Theme.bg-elevated;
+                        Icon {
+                            width: 15px;
+                            height: 15px;
+                            d: Icons.person;
+                            color: Theme.text-muted;
+                        }
+                    }
+                    if !l.is-guest: AvatarCircle {
+                        y: (parent.height - self.height) / 2;
+                        size: 26px;
+                        source: l.avatar;
+                        initials: l.initials;
+                    }
+                    Text {
+                        horizontal-stretch: 1;
+                        vertical-alignment: center;
+                        text: l.is-host ? l.name + " ★" : l.is-co-host ? l.name + " ☆" : l.name;
+                        font-size: Theme.text-sm;
+                        font-weight: l.is-host ? 600 : 400;
+                        color: l.is-host ? Theme.primary : l.is-guest ? Theme.text-muted : Theme.text-primary;
+                        overflow: elide;
+                    }
+                    if root.manage && !l.is-me && !l.is-guest && !l.is-host: HorizontalLayout {
+                        spacing: 2px;
+                        IconButton {
+                            y: (parent.height - self.height) / 2;
+                            width: 28px;
+                            height: 28px;
+                            icon: Icons.star;
+                            icon-size: 16px;
+                            active: l.is-co-host;
+                            clicked => { root.cohost(l.user-id, !l.is-co-host); }
+                        }
+                        IconButton {
+                            y: (parent.height - self.height) / 2;
+                            width: 28px;
+                            height: 28px;
+                            icon: Icons.close;
+                            icon-size: 16px;
+                            clicked => { root.kick(l.user-id, l.name); }
+                        }
+                    }
+                }
+            }
+        }
+
+        Rectangle {
+            height: 1px;
+            background: Theme.bg-elevated;
+        }
+
+        // Room chat header
+        HorizontalLayout {
+            padding-left: 4px;
+            padding-right: 4px;
+            spacing: 6px;
+            height: 24px;
+            Icon {
+                y: (parent.height - self.height) / 2;
+                width: 16px;
+                height: 16px;
+                d: Icons.chat;
+                color: Theme.text-secondary;
+            }
+            Text {
+                horizontal-stretch: 1;
+                vertical-alignment: center;
+                text: "Chat";
+                font-size: Theme.text-sm;
+                font-weight: 700;
+                color: Theme.text-primary;
+            }
+        }
+
+        chat-list := ListView {
+            vertical-stretch: 1;
+            changed content-y => {
+                root.chat-scrolled(self.content-y <= self.visible-height - self.content-height + 24px);
+            }
+            for row in root.chat-rows: ChatMessageItem {
+                msg: row;
+                frames: root.chat-frames;
+                reply => { root.chat-reply(row.id); }
+            }
+        }
+
+        if root.chat-new-below: Rectangle {
+            height: 26px;
+            border-radius: 13px;
+            background: Theme.primary;
+            Text {
+                text: "New messages ↓";
+                font-size: Theme.text-xs;
+                font-weight: 600;
+                color: Theme.bg-primary;
+            }
+            TouchArea {
+                mouse-cursor: pointer;
+                clicked => { root.chat-jump-bottom(); }
+            }
+        }
+
+        if root.chat-picker-open: Rectangle {
+            height: 200px;
+            border-radius: 8px;
+            background: Theme.bg-elevated;
+            VerticalLayout {
+                padding: 8px;
+                spacing: 6px;
+                Rectangle {
+                    height: 28px;
+                    border-radius: 6px;
+                    background: Theme.bg-secondary;
+                    HorizontalLayout {
+                        padding-left: 8px;
+                        padding-right: 8px;
+                        emote-search := TextInput {
+                            vertical-alignment: center;
+                            single-line: true;
+                            color: Theme.text-primary;
+                            font-size: Theme.text-xs;
+                            edited => { root.chat-picker-search(self.text); }
+                        }
+                    }
+                    if emote-search.text == "": Text {
+                        x: 8px;
+                        vertical-alignment: center;
+                        text: "Search emotes";
+                        font-size: Theme.text-xs;
+                        color: Theme.text-muted;
+                    }
+                }
+                Flickable {
+                    vertical-stretch: 1;
+                    content-height: Math.ceil(root.chat-picker.length / 7) * 38px;
+                    for cell[i] in root.chat-picker: Rectangle {
+                        x: Math.mod(i, 7) * 38px;
+                        y: Math.floor(i / 7) * 38px;
+                        width: 36px;
+                        height: 36px;
+                        border-radius: 6px;
+                        background: cell-touch.has-hover ? Theme.bg-hover : transparent;
+                        Image {
+                            width: 26px;
+                            height: 26px;
+                            source: root.chat-frames[cell.slot];
+                            image-fit: contain;
+                        }
+                        cell-touch := TouchArea {
+                            mouse-cursor: pointer;
+                            clicked => { root.chat-pick-emote(cell.name); }
+                        }
+                    }
+                }
+            }
+        }
+
+        if root.chat-reply-name != "": HorizontalLayout {
+            spacing: 6px;
+            Text {
+                horizontal-stretch: 1;
+                vertical-alignment: center;
+                text: "Replying to " + root.chat-reply-name;
+                font-size: Theme.text-xs;
+                color: Theme.text-secondary;
+                overflow: elide;
+            }
+            IconButton {
+                width: 22px;
+                height: 22px;
+                icon: Icons.close;
+                icon-size: 14px;
+                clicked => { root.chat-cancel-reply(); }
+            }
+        }
+
+        if root.chat-notice != "": Text {
+            text: root.chat-notice;
+            font-size: Theme.text-xs;
+            color: Theme.accent;
+        }
+
+        // Message input bar
+        Rectangle {
+            height: 42px;
+            border-radius: 21px;
+            background: Theme.bg-elevated;
+            HorizontalLayout {
+                padding-left: 6px;
+                padding-right: 4px;
+                spacing: 2px;
+                IconButton {
+                    y: (parent.height - self.height) / 2;
+                    icon: Icons.mood;
+                    icon-size: 20px;
+                    active: root.chat-picker-open;
+                    clicked => { root.chat-toggle-picker(); }
+                }
+                if root.chat-signed-in: Rectangle {
+                    horizontal-stretch: 1;
+                    chat-input := TextInput {
+                        width: 100%;
+                        height: 100%;
+                        vertical-alignment: center;
+                        single-line: true;
+                        text <=> root.chat-draft;
+                        color: Theme.text-primary;
+                        font-size: Theme.text-sm;
+                        accepted => { root.chat-send(); }
+                    }
+                    if root.chat-draft == "": Text {
+                        x: 0;
+                        height: 100%;
+                        vertical-alignment: center;
+                        text: "Type a message...";
+                        font-size: Theme.text-sm;
+                        color: Theme.text-muted;
+                    }
+                }
+                if !root.chat-signed-in: Rectangle {
+                    horizontal-stretch: 1;
+                    clip: true;
+                    if root.chat-draft-runs.length == 0: Text {
+                        x: 0;
+                        height: 100%;
+                        vertical-alignment: center;
+                        text: "Guests can send emotes";
+                        font-size: Theme.text-xs;
+                        color: Theme.text-muted;
+                    }
+                    ChatRuns {
+                        x: 0;
+                        y: (parent.height - self.height) / 2;
+                        height: 24px;
+                        runs: root.chat-draft-runs;
+                        frames: root.chat-frames;
+                    }
+                }
+                if !root.chat-signed-in && root.chat-draft-runs.length > 0: IconButton {
+                    y: (parent.height - self.height) / 2;
+                    icon: Icons.backspace;
+                    icon-size: 18px;
+                    clicked => { root.chat-backspace-emote(); }
+                }
+                IconButton {
+                    y: (parent.height - self.height) / 2;
+                    icon: Icons.send;
+                    icon-size: 20px;
+                    enabled: root.joined && (root.chat-signed-in ? root.chat-draft != "" : root.chat-draft-runs.length > 0);
+                    clicked => { root.chat-send(); }
+                }
+            }
+        }
+    }
+}
+
+export component ListenScreen inherits Rectangle {
+    in property <[ListenRoomCard]> rooms;
+    in property <bool> rooms-loading;
+    in property <string> rooms-error;
+    in property <bool> joined;
+    in property <bool> viewing-room;
+    in property <string> status;
+    in property <string> room-name;
+    in property <string> host;
+    in property <string> host-initials;
+    in property <image> host-avatar;
+    in property <string> listeners;
+    in property <int> listener-count;
+    in property <[ListenListenerRow]> listener-rows;
+    in property <string> now-title;
+    in property <string> now-artist;
+    in property <image> now-cover;
+    in property <int> position-ms;
+    in property <int> duration-ms;
+    in property <[SongRow]> queue;
+    in property <int> current-index: -1;
+    in-out property <string> code;
+    in property <bool> can-join-code;
+    // Signed in: "Create room"; a guest gets "Sign in to host".
+    in property <bool> can-host;
+    // Room role (0 listener, 1 co-host, 2 host) and what it may do.
+    in property <int> role;
+    in property <bool> ctl-transport;
+    in property <bool> ctl-edit;
+    in property <bool> ctl-add;
+    in property <bool> ctl-play-now;
+    in property <bool> ctl-people;
+    in property <bool> ctl-settings;
+    in property <bool> ctl-close;
+    in property <string> invite-code;
+
+    // Room chat properties
+    in property <[ChatRow]> chat-rows;
+    in property <[image]> chat-frames;
+    in property <bool> chat-signed-in;
+    in-out property <string> chat-draft;
+    in property <[ChatRun]> chat-draft-runs;
+    in property <string> chat-reply-name;
+    in property <string> chat-notice;
+    in property <bool> chat-new-below;
+    in property <bool> chat-picker-open;
+    in property <[ChatEmoteCell]> chat-picker;
+    in property <int> chat-scroll-tick;
+
+    callback join(string);
+    callback join-code(string);
+    callback create-room();
+    callback sign-in-to-host();
+    callback q-play-now(int);
+    callback q-play-next(int);
+    callback q-remove(int);
+    callback q-up(int);
+    callback q-down(int);
+    callback add-song-open();
+    callback add-playlist-open();
+    callback kick(string, string);
+    callback cohost(string, bool);
+    callback copy-invite();
+    callback settings-open();
+    callback close-room();
+    callback code-edited(string);
+    callback leave();
+    callback refresh();
+    callback show-room();
+    callback back-to-list();
+    callback chat-reply(string);
+    callback chat-cancel-reply();
+    callback chat-send();
+    callback chat-backspace-emote();
+    callback chat-toggle-picker();
+    callback chat-picker-search(string);
+    callback chat-pick-emote(string);
+    callback chat-jump-bottom();
+    callback chat-scrolled(bool);
+
+    // ---- List view ----
+    if !root.viewing-room: VerticalLayout {
+        padding: Theme.spacing-md;
+        spacing: 16px;
+
+        HorizontalLayout {
+            spacing: 12px;
+            Text {
+                horizontal-stretch: 1;
+                vertical-alignment: center;
+                text: "Listen Along";
+                font-size: Theme.text-2xl;
+                font-weight: 700;
+                color: Theme.text-primary;
+            }
+            OutlineButton {
+                text: root.rooms-loading ? "Refreshing…" : "Refresh";
+                enabled: !root.rooms-loading;
+                clicked => { root.refresh(); }
+            }
+            Rectangle {
+                y: (parent.height - self.height) / 2;
+                height: 40px;
+                width: create-label.preferred-width + 36px;
+                border-radius: 20px;
+                background: create-touch.has-hover ? Theme.primary-light : Theme.primary;
+                create-label := Text {
+                    vertical-alignment: center;
+                    horizontal-alignment: center;
+                    text: root.can-host ? "Create room" : "Sign in to host";
+                    font-weight: 600;
+                    color: Theme.bg-primary;
+                }
+                create-touch := TouchArea {
+                    mouse-cursor: pointer;
+                    clicked => {
+                        if root.can-host {
+                            root.create-room();
+                        } else {
+                            root.sign-in-to-host();
+                        }
+                    }
+                }
+            }
+        }
+
+        if root.joined: Rectangle {
+            height: 56px;
+            border-radius: 12px;
+            background: Theme.primary.transparentize(0.88);
+            border-width: 1px;
+            border-color: Theme.primary.transparentize(0.5);
+            HorizontalLayout {
+                padding-left: 16px;
+                padding-right: 12px;
+                spacing: 12px;
+                Text {
+                    horizontal-stretch: 1;
+                    vertical-alignment: center;
+                    text: root.room-name != "" ? "Listening along · " + root.room-name : "Listening along";
+                    font-size: Theme.text-sm;
+                    font-weight: 600;
+                    color: Theme.text-primary;
+                    overflow: elide;
+                }
+                PrimaryButton {
+                    y: (parent.height - self.height) / 2;
+                    text: "Open room";
+                    clicked => { root.show-room(); }
+                }
+                OutlineButton {
+                    y: (parent.height - self.height) / 2;
+                    text: "Leave";
+                    clicked => { root.leave(); }
+                }
+            }
+        }
+
+        if !root.joined && root.status != "": Rectangle {
+            height: 40px;
+            border-radius: 10px;
+            background: Theme.bg-elevated;
+            HorizontalLayout {
+                padding-left: 14px;
+                padding-right: 14px;
+                Text {
+                    vertical-alignment: center;
+                    text: root.status;
+                    font-size: Theme.text-sm;
+                    color: Theme.accent;
+                }
+            }
+        }
+
+        // Join with code
+        HorizontalLayout {
+            spacing: 10px;
+            alignment: start;
+            Text {
+                vertical-alignment: center;
+                text: "Join with code";
+                font-size: Theme.text-sm;
+                font-weight: 600;
+                color: Theme.text-secondary;
+            }
+            Rectangle {
+                width: 150px;
+                height: 40px;
+                border-radius: 10px;
+                background: Theme.bg-elevated;
+                border-width: code-input.has-focus ? 1px : 0px;
+                border-color: Theme.primary;
+                code-input := TextInput {
+                    x: 12px;
+                    width: parent.width - 24px;
+                    height: 100%;
+                    vertical-alignment: center;
+                    text <=> root.code;
+                    single-line: true;
+                    color: Theme.text-primary;
+                    font-size: Theme.text-base;
+                    letter-spacing: 3px;
+                    edited => { root.code-edited(self.text); }
+                    accepted => {
+                        if root.can-join-code {
+                            root.join-code(root.code);
+                        }
+                    }
+                }
+                if root.code == "": Text {
+                    x: 12px;
+                    height: 100%;
+                    vertical-alignment: center;
+                    text: "ABC123";
+                    font-size: Theme.text-sm;
+                    letter-spacing: 2px;
+                    color: Theme.text-muted;
+                }
+            }
+            Rectangle {
+                height: 40px;
+                width: join-code-label.preferred-width + 36px;
+                border-radius: 20px;
+                background: !root.can-join-code ? Theme.bg-elevated
+                    : join-code-touch.has-hover ? Theme.primary-light : Theme.primary;
+                join-code-label := Text {
+                    text: "Join";
+                    font-weight: 600;
+                    color: root.can-join-code ? Theme.bg-primary : Theme.text-muted;
+                }
+                join-code-touch := TouchArea {
+                    enabled: root.can-join-code;
+                    mouse-cursor: root.can-join-code ? pointer : default;
+                    clicked => { root.join-code(root.code); }
+                }
+            }
+        }
+
+        Text {
+            text: "Public rooms";
+            font-size: Theme.text-lg;
+            font-weight: 700;
+            color: Theme.text-primary;
+        }
+
+        if root.rooms-loading && root.rooms.length == 0: VerticalLayout {
+            vertical-stretch: 1;
+            alignment: center;
+            HorizontalLayout {
+                alignment: center;
+                Spinner { indeterminate: true; width: 36px; height: 36px; }
+            }
+        }
+
+        if !root.rooms-loading && root.rooms-error != "" && root.rooms.length == 0: VerticalLayout {
+            vertical-stretch: 1;
+            alignment: center;
+            spacing: 14px;
+            Text {
+                horizontal-alignment: center;
+                text: root.rooms-error;
+                color: Theme.text-secondary;
+                wrap: word-wrap;
+            }
+            HorizontalLayout {
+                alignment: center;
+                PrimaryButton {
+                    text: "Retry";
+                    clicked => { root.refresh(); }
+                }
+            }
+        }
+
+        if !root.rooms-loading && root.rooms-error == "" && root.rooms.length == 0: VerticalLayout {
+            vertical-stretch: 1;
+            alignment: center;
+            Text {
+                horizontal-alignment: center;
+                text: "No public rooms right now.";
+                color: Theme.text-muted;
+            }
+        }
+
+        if root.rooms.length > 0: ListView {
+            vertical-stretch: 1;
+            for r in root.rooms: Rectangle {
+                height: 96px;
+                RoomCardItem {
+                    x: 0;
+                    y: 0;
+                    width: parent.width;
+                    room: r;
+                    join => { root.join(r.id); }
+                }
+            }
+        }
+    }
+
+    // ---- Room view (main room column + right Listeners & Chat sidebar) ----
+    if root.viewing-room: HorizontalLayout {
+        // Left: Room header, now-playing hero, queue
+        VerticalLayout {
+            horizontal-stretch: 1;
+            padding: Theme.spacing-md;
+            spacing: 18px;
+
+            HorizontalLayout {
+                spacing: 12px;
+                IconButton {
+                    y: (parent.height - self.height) / 2;
+                    icon: Icons.back;
+                    clicked => { root.back-to-list(); }
+                }
+                VerticalLayout {
+                    horizontal-stretch: 1;
+                    alignment: center;
+                    spacing: 4px;
+                    Text {
+                        text: root.room-name != "" ? root.room-name : "Listen Along";
+                        font-size: Theme.text-2xl;
+                        font-weight: 700;
+                        color: Theme.text-primary;
+                        overflow: elide;
+                    }
+                    HorizontalLayout {
+                        spacing: 10px;
+                        alignment: start;
+                        if root.host != "": HorizontalLayout {
+                            spacing: 6px;
+                            AvatarCircle {
+                                y: (parent.height - self.height) / 2;
+                                size: 22px;
+                                source: root.host-avatar;
+                                initials: root.host-initials;
+                            }
+                            Text {
+                                vertical-alignment: center;
+                                text: root.host;
+                                font-size: Theme.text-sm;
+                                color: Theme.text-secondary;
+                                overflow: elide;
+                            }
+                        }
+                        if root.listeners != "": HorizontalLayout {
+                            spacing: 4px;
+                            Icon {
+                                y: (parent.height - self.height) / 2;
+                                width: 16px;
+                                height: 16px;
+                                d: Icons.person;
+                                color: Theme.text-muted;
+                            }
+                            Text {
+                                vertical-alignment: center;
+                                text: root.listeners;
+                                font-size: Theme.text-sm;
+                                color: Theme.text-muted;
+                                overflow: elide;
+                            }
+                        }
+                        if root.joined && root.role > 0: Text {
+                            vertical-alignment: center;
+                            text: root.role == 2 ? "You're the host" : "You're a co-host";
+                            font-size: Theme.text-sm;
+                            font-weight: 600;
+                            color: Theme.primary;
+                            overflow: elide;
+                        }
+                    }
+                }
+                if root.joined && root.ctl-transport && root.invite-code != "": OutlineButton {
+                    y: (parent.height - self.height) / 2;
+                    text: "Code " + root.invite-code;
+                    clicked => { root.copy-invite(); }
+                }
+                if root.joined && root.ctl-settings: IconButton {
+                    y: (parent.height - self.height) / 2;
+                    icon: Icons.settings;
+                    clicked => { root.settings-open(); }
+                }
+                if root.joined && root.ctl-close: OutlineButton {
+                    y: (parent.height - self.height) / 2;
+                    text: "Close room";
+                    clicked => { root.close-room(); }
+                }
+                if root.joined: OutlineButton {
+                    y: (parent.height - self.height) / 2;
+                    text: "Leave";
+                    clicked => { root.leave(); }
+                }
+            }
+
+            if root.status != "": Rectangle {
+                height: 36px;
+                border-radius: 10px;
+                background: Theme.bg-elevated;
+                HorizontalLayout {
+                    padding-left: 14px;
+                    padding-right: 14px;
+                    Text {
+                        vertical-alignment: center;
+                        text: root.status;
+                        font-size: Theme.text-sm;
+                        color: Theme.accent;
+                    }
+                }
+            }
+
+            // Now playing hero
+            Rectangle {
+                height: 152px;
+                border-radius: 16px;
+                background: Theme.bg-elevated;
+                HorizontalLayout {
+                    padding: 16px;
+                    spacing: 20px;
+                    Cover {
+                        y: (parent.height - self.height) / 2;
+                        size: 120px;
+                        radius: 12px;
+                        source: root.now-cover;
+                    }
+                    VerticalLayout {
+                        horizontal-stretch: 1;
+                        alignment: center;
+                        spacing: 6px;
+                        Text {
+                            text: "NOW PLAYING";
+                            font-size: Theme.text-xs;
+                            font-weight: 700;
+                            letter-spacing: 1px;
+                            color: Theme.primary;
+                        }
+                        Text {
+                            text: root.now-title != "" ? root.now-title : "Nothing playing in this room";
+                            font-size: Theme.text-xl;
+                            font-weight: 700;
+                            color: root.now-title != "" ? Theme.text-primary : Theme.text-muted;
+                            overflow: elide;
+                        }
+                        if root.now-artist != "": Text {
+                            text: root.now-artist;
+                            font-size: Theme.text-sm;
+                            color: Theme.text-secondary;
+                            overflow: elide;
+                        }
+                        if root.now-title != "": HorizontalLayout {
+                            spacing: 10px;
+                            Text {
+                                width: 40px;
+                                vertical-alignment: center;
+                                text: Fmt.time(root.position-ms);
+                                font-size: Theme.text-xs;
+                                color: Theme.text-muted;
+                            }
+                            Rectangle {
+                                horizontal-stretch: 1;
+                                height: 16px;
+                                Rectangle {
+                                    y: (parent.height - self.height) / 2;
+                                    height: 5px;
+                                    border-radius: 2.5px;
+                                    background: Theme.bg-hover;
+                                    Rectangle {
+                                        x: 0;
+                                        width: parent.width * (root.duration-ms > 0 ? Math.clamp(root.position-ms / root.duration-ms, 0, 1) : 0);
+                                        border-radius: 2.5px;
+                                        background: Theme.primary;
+                                    }
+                                }
+                            }
+                            Text {
+                                width: 40px;
+                                horizontal-alignment: right;
+                                vertical-alignment: center;
+                                text: Fmt.time(root.duration-ms);
+                                font-size: Theme.text-xs;
+                                color: Theme.text-muted;
+                            }
+                        }
+                    }
+                }
+            }
+
+            HorizontalLayout {
+                spacing: 10px;
+                Text {
+                    horizontal-stretch: 1;
+                    vertical-alignment: center;
+                    text: "Queue (" + root.queue.length + ")";
+                    font-size: Theme.text-lg;
+                    font-weight: 700;
+                    color: Theme.text-primary;
+                }
+                if root.joined && root.ctl-add: OutlineButton {
+                    text: "Add song";
+                    clicked => { root.add-song-open(); }
+                }
+                if root.joined && root.ctl-edit: OutlineButton {
+                    text: "Add playlist";
+                    clicked => { root.add-playlist-open(); }
+                }
+            }
+
+            if root.queue.length == 0: VerticalLayout {
+                vertical-stretch: 1;
+                alignment: center;
+                Text {
+                    horizontal-alignment: center;
+                    text: "Queue is empty.";
+                    color: Theme.text-muted;
+                }
+            }
+
+            if root.queue.length > 0: ListView {
+                vertical-stretch: 1;
+                for s[i] in root.queue: RoomQueueItem {
+                    song: s;
+                    index: i;
+                    current: s.playing || i == root.current-index;
+                    can-play: root.joined && root.ctl-play-now;
+                    can-edit: root.joined && root.ctl-edit;
+                    first: i == 0;
+                    last: i == root.queue.length - 1;
+                    play-now => { root.q-play-now(i); }
+                    play-next => { root.q-play-next(i); }
+                    remove => { root.q-remove(i); }
+                    up => { root.q-up(i); }
+                    down => { root.q-down(i); }
+                }
+            }
+        }
+
+        // Right: Listeners + Room Chat panel (matches site)
+        RoomSidebar {
+            joined: root.joined;
+            listener-count: root.listener-count;
+            listener-rows: root.listener-rows;
+            manage: root.joined && root.ctl-people;
+            kick(id, name) => { root.kick(id, name); }
+            cohost(id, on) => { root.cohost(id, on); }
+            chat-rows: root.chat-rows;
+            chat-frames: root.chat-frames;
+            chat-signed-in: root.chat-signed-in;
+            chat-draft <=> root.chat-draft;
+            chat-draft-runs: root.chat-draft-runs;
+            chat-reply-name: root.chat-reply-name;
+            chat-notice: root.chat-notice;
+            chat-new-below: root.chat-new-below;
+            chat-picker-open: root.chat-picker-open;
+            chat-picker: root.chat-picker;
+            chat-scroll-tick: root.chat-scroll-tick;
+            chat-reply(id) => { root.chat-reply(id); }
+            chat-cancel-reply => { root.chat-cancel-reply(); }
+            chat-send => { root.chat-send(); }
+            chat-backspace-emote => { root.chat-backspace-emote(); }
+            chat-toggle-picker => { root.chat-toggle-picker(); }
+            chat-picker-search(q) => { root.chat-picker-search(q); }
+            chat-pick-emote(n) => { root.chat-pick-emote(n); }
+            chat-jump-bottom => { root.chat-jump-bottom(); }
+            chat-scrolled(b) => { root.chat-scrolled(b); }
+        }
+    }
+}

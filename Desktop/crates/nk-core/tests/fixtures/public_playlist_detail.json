@@ -1,0 +1,40 @@
+{
+ "name": "BGM",
+ "cover": "https://images.neurokaraoke.com/WxURxyML82UkE7gY-PiBKw/41bd7f0a-de3b-4d81-50d4-97c190956800/quality=80",
+ "artCredit": "Art by LeeNarie - https://boosty.to/leenarie",
+ "songs": [
+  {
+   "title": "Anniversary Mashup (2025) - LOFI",
+   "originalArtists": [
+    "Apol"
+   ],
+   "coverArtists": [],
+   "audioUrl": "https://storage.neurokaraoke.com/user-audio/adbeea1c-f165-483f-84b8-be7701cd08e9.m4a",
+   "coverArt": null,
+   "artCredit": null,
+   "userUploaded": true
+  },
+  {
+   "title": "Pregnant Sonic (Evil) - lofi",
+   "originalArtists": [
+    "Apol"
+   ],
+   "coverArtists": [],
+   "audioUrl": "https://storage.neurokaraoke.com/user-audio/071569b2-2767-46dd-96a3-2ce0fac168b8.m4a",
+   "coverArt": null,
+   "artCredit": null,
+   "userUploaded": true
+  },
+  {
+   "title": "Crazy Fxxkin Robot Body (Evil) - Lofi",
+   "originalArtists": [
+    "Apol"
+   ],
+   "coverArtists": [],
+   "audioUrl": "",
+   "coverArt": null,
+   "artCredit": null,
+   "userUploaded": true
+  }
+ ]
+}

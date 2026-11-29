@@ -1,0 +1,43 @@
+{
+ "name": "Evil Halloween Karaoke - October 29, 2026 Setlist",
+ "cover": "https://images.neurokaraoke.com//quality=80",
+ "artCredit": null,
+ "songs": [
+  {
+   "title": "Object",
+   "originalArtists": "Ween",
+   "coverArtists": "Evil",
+   "audioUrl": "https://storage.neurokaraoke.com/audio/9df980bb-da8d-4ade-bc59-763dedf46f74-Object (evil).mp3",
+   "coverArt": "https://images.neurokaraoke.com/WxURxyML82UkE7gY-PiBKw/fd7b8ac4-6b27-43a3-346d-c33733fdc500/thumbnail",
+   "artCredit": "Art by Johnny's Garage - x.com/JohnnyGarageAn",
+   "userUploaded": false
+  },
+  {
+   "title": "Haunted",
+   "originalArtists": "Evanescence",
+   "coverArtists": "Evil",
+   "audioUrl": "https://storage.neurokaraoke.com/audio/a4132bf2-c203-4e7d-9b67-13b5b26fe0a0-Haunted (evil).mp3",
+   "coverArt": "https://images.neurokaraoke.com/WxURxyML82UkE7gY-PiBKw/99ec6f26-f4e7-4532-f19d-e873e40eb400/thumbnail",
+   "artCredit": "Art by Nira (0nirauwu0) - x.com/FreakyNira",
+   "userUploaded": false
+  },
+  {
+   "title": "Mz. Hyde",
+   "originalArtists": "Halestorm",
+   "coverArtists": "Evil",
+   "audioUrl": "https://storage.neurokaraoke.com/audio/e80c8d1a-8d56-4b82-90b2-d982cd6fa059-Mz Hyde (evil).mp3",
+   "coverArt": "https://images.neurokaraoke.com/WxURxyML82UkE7gY-PiBKw/fc994a10-6dad-49ef-1c40-0d9aa3956b00/thumbnail",
+   "artCredit": "Art by 忽悠 (kasoke) - x.com/kasoke308",
+   "userUploaded": false
+  },
+  {
+   "title": "This Is Halloween (feat. Cody Jamison, Ryan Ridley, Christian Koo & RandAlive)",
+   "originalArtists": "Izzy Reign",
+   "coverArtists": "Neuro & Evil",
+   "audioUrl": "https://storage.neurokaraoke.com/audio/bac2ffb1-ff23-4f8b-9ffc-31bc9ec01291-This Is Halloween (ver3).mp3",
+   "coverArt": "https://images.neurokaraoke.com/WxURxyML82UkE7gY-PiBKw/a4c83ca7-1e97-45e2-d573-88da17314d00/thumbnail",
+   "artCredit": "Art by P3R - x.com/atari_desu",
+   "userUploaded": false
+  }
+ ]
+}

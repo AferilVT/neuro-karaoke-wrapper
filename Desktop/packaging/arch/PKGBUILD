@@ -1,0 +1,30 @@
+# Builds the Arch package from this source tree:  cd packaging/arch && makepkg -si
+# make-pkg.py makes the same package from an already built binary (on any Linux).
+# Keep depends in step with make-pkg.py.
+pkgname=neurokaraoke
+pkgver=1.9.0
+pkgrel=1
+pkgdesc="Neuro-sama karaoke player"
+arch=('x86_64')
+license=('GPL-3.0-only')
+depends=(glibc gcc-libs alsa-lib fontconfig libxkbcommon wayland libx11 libxcursor libxi
+         dbus xdg-utils wl-clipboard noto-fonts-cjk)
+optdepends=('xclip: copying on an X11 session')
+makedepends=(cargo pkgconf)
+options=(!lto !debug)
+
+_root="$(realpath "$startdir/../..")"
+
+build() {
+    cd "$_root"
+    source packaging/release-env.sh
+    cargo build --release --locked -p nk-app
+}
+
+package() {
+    cd "$_root"
+    install -Dm755 target/release/neurokaraoke "$pkgdir/usr/bin/neurokaraoke"
+    install -Dm644 packaging/linux/neurokaraoke.desktop "$pkgdir/usr/share/applications/neurokaraoke.desktop"
+    install -Dm644 crates/nk-app/assets/icon-256.png "$pkgdir/usr/share/icons/hicolor/256x256/apps/neurokaraoke.png"
+    install -Dm644 LICENSE "$pkgdir/usr/share/licenses/neurokaraoke/LICENSE"
+}

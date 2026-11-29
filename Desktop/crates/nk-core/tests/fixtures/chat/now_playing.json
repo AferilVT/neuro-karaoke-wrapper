@@ -1,0 +1,1 @@
+{"type":"NowPlayingChanged","payload":{"nowPlaying":{"title":"Test Song","artist":"Test Artist","art":"https://example.test/art.jpg","duration":200,"elapsed":10,"playedAt":1764072000,"songId":"s1"},"playingNext":{"title":"Next Song","artist":"Next Artist","art":"https://example.test/n.jpg"},"history":[],"listeners":7,"playlist":"default"}}

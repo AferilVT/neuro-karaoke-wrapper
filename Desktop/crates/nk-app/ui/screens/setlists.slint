@@ -1,0 +1,150 @@
+import { Spinner } from "std-widgets.slint";
+import { Theme, Icons, Icon } from "../theme.slint";
+import { SongList, SongRow } from "../components/song_list.slint";
+import { CardGrid, CardRow, SetlistCard } from "../components/card_grid.slint";
+import { PrimaryButton } from "../components/primary_button.slint";
+
+export { SongRow, CardRow, SetlistCard }
+
+export component SetlistsScreen inherits Rectangle {
+    in property <int> load-state; // 0 loading, 1 ready, 2 failed
+    in property <string> error;
+    in property <[CardRow]> card-rows;
+    in property <bool> showing-songs;
+    in property <string> open-title;
+    in property <string> open-subtitle;
+    in property <[SongRow]> songs;
+    // Same formula as CardGrid.columns, but available before the grid exists (initial read).
+    out property <int> columns: Math.max(1, Math.floor((self.width - 2 * Theme.spacing-md + 20px) / (Theme.cover-size + 16px + 20px)));
+    // Saved/restored by Rust around screen switches (models are detached while away).
+    in-out property <length> grid-scroll;
+    in-out property <length> songs-scroll;
+
+    callback columns-changed(int);
+    callback open(int);
+    callback back();
+    callback play(int);
+    callback retry();
+
+    changed columns => { root.columns-changed(self.columns); }
+
+
+    // Loading
+    if root.load-state == 0: VerticalLayout {
+        alignment: center;
+        spacing: 12px;
+        HorizontalLayout {
+            alignment: center;
+            Spinner {
+                indeterminate: true;
+                width: 40px;
+                height: 40px;
+            }
+        }
+        Text {
+            horizontal-alignment: center;
+            text: "Loading setlists…";
+            color: Theme.text-secondary;
+        }
+    }
+
+    // Failed
+    if root.load-state == 2: VerticalLayout {
+        alignment: center;
+        spacing: 16px;
+        Text {
+            horizontal-alignment: center;
+            text: "Couldn't load setlists";
+            font-size: Theme.text-lg;
+            font-weight: 600;
+            color: Theme.text-primary;
+        }
+        Text {
+            horizontal-alignment: center;
+            text: root.error;
+            font-size: Theme.text-sm;
+            color: Theme.text-muted;
+            wrap: word-wrap;
+        }
+        HorizontalLayout {
+            alignment: center;
+            PrimaryButton {
+                text: "Retry";
+                clicked => { root.retry(); }
+            }
+        }
+    }
+
+    // Grid
+    if root.load-state == 1 && !root.showing-songs: VerticalLayout {
+        padding-left: Theme.spacing-md;
+        padding-top: Theme.spacing-md;
+        spacing: 16px;
+        Text {
+            text: "Setlists";
+            font-size: Theme.text-2xl;
+            font-weight: 700;
+            color: Theme.text-primary;
+        }
+        grid := CardGrid {
+            card-rows: root.card-rows;
+            content-y <=> root.grid-scroll;
+            open(i) => { root.open(i); }
+        }
+    }
+
+    // Songs of one setlist
+    if root.load-state == 1 && root.showing-songs: VerticalLayout {
+        padding-left: Theme.spacing-md;
+        padding-right: Theme.spacing-md;
+        padding-top: Theme.spacing-md;
+        spacing: 12px;
+        HorizontalLayout {
+            spacing: 12px;
+            alignment: start;
+            Rectangle {
+                width: 36px;
+                height: 36px;
+                border-radius: 18px;
+                border-width: 1px;
+                border-color: back-touch.has-hover ? Theme.border-accent : Theme.border-subtle;
+                background: back-touch.has-hover ? Theme.bg-hover : Theme.bg-elevated;
+                Icon {
+                    width: 20px;
+                    height: 20px;
+                    d: Icons.back;
+                    color: Theme.text-primary;
+                }
+                back-touch := TouchArea {
+                    mouse-cursor: pointer;
+                    clicked => { root.back(); }
+                }
+            }
+            VerticalLayout {
+                alignment: center;
+                Text {
+                    text: root.open-title;
+                    font-size: Theme.text-xl;
+                    font-weight: 700;
+                    color: Theme.text-primary;
+                    overflow: elide;
+                }
+                Text {
+                    text: root.open-subtitle;
+                    font-size: Theme.text-xs;
+                    color: Theme.text-muted;
+                }
+            }
+        }
+        Text {
+            text: "Click a song to play the setlist from there";
+            font-size: Theme.text-xs;
+            color: Theme.text-muted;
+        }
+        SongList {
+            songs: root.songs;
+            content-y <=> root.songs-scroll;
+            play(i) => { root.play(i); }
+        }
+    }
+}

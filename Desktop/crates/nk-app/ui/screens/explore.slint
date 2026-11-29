@@ -1,0 +1,188 @@
+import { Spinner } from "std-widgets.slint";
+import { Theme, Icons, Icon } from "../theme.slint";
+import { SongList, SongRow } from "../components/song_list.slint";
+import { PlaylistTools } from "../components/playlist_tools.slint";
+import { CardGrid, CardRow } from "../components/card_grid.slint";
+import { PrimaryButton } from "../components/primary_button.slint";
+import { Chip, SearchBox } from "../components/controls.slint";
+
+export component ExploreScreen inherits Rectangle {
+    in-out property <string> query;
+    in property <int> sort; // 0 updated, 1 plays, 2 name
+    in property <int> load-state; // 0 loading, 1 ready, 2 failed
+    in property <string> error;
+    in property <[CardRow]> card-rows;
+    in property <bool> can-load-more;
+    in property <bool> loading-more;
+    in property <bool> showing-songs;
+    in property <string> open-title;
+    in property <string> open-subtitle;
+    in property <int> songs-state; // 0 loading, 1 ready, 2 message
+    in property <string> songs-message;
+    in property <[SongRow]> songs;
+    callback search(string);
+    callback set-sort(int);
+    callback load-more();
+    callback open(int);
+    callback back();
+    callback play(int);
+    in-out property <string> pl-query;
+    callback play-order(bool);
+    callback shuffle-play();
+    callback pl-search(string);
+
+    // Grid of community playlists
+    if !root.showing-songs: VerticalLayout {
+        padding-left: Theme.spacing-md;
+        padding-top: Theme.spacing-md;
+        padding-bottom: 12px;
+        spacing: 14px;
+        Text {
+            text: "Explore";
+            font-size: Theme.text-2xl;
+            font-weight: 700;
+            color: Theme.text-primary;
+        }
+        HorizontalLayout {
+            padding-right: Theme.spacing-md;
+            spacing: 10px;
+            SearchBox {
+                horizontal-stretch: 1;
+                text <=> root.query;
+                placeholder: "Search playlists, press Enter";
+                accepted(t) => { root.search(t); }
+            }
+            Chip {
+                y: (parent.height - self.height) / 2;
+                text: "Recently updated";
+                active: root.sort == 0;
+                clicked => { root.set-sort(0); }
+            }
+            Chip {
+                y: (parent.height - self.height) / 2;
+                text: "Most played";
+                active: root.sort == 1;
+                clicked => { root.set-sort(1); }
+            }
+            Chip {
+                y: (parent.height - self.height) / 2;
+                text: "A–Z";
+                active: root.sort == 2;
+                clicked => { root.set-sort(2); }
+            }
+        }
+        if root.load-state == 0: VerticalLayout {
+            alignment: center;
+            vertical-stretch: 1;
+            HorizontalLayout {
+                alignment: center;
+                Spinner {
+                    indeterminate: true;
+                    width: 36px;
+                    height: 36px;
+                }
+            }
+        }
+        if root.load-state == 2: VerticalLayout {
+            alignment: center;
+            vertical-stretch: 1;
+            Text {
+                horizontal-alignment: center;
+                text: root.error;
+                color: Theme.text-muted;
+                wrap: word-wrap;
+            }
+        }
+        if root.load-state == 1: CardGrid {
+            vertical-stretch: 1;
+            card-rows: root.card-rows;
+            open(i) => { root.open(i); }
+        }
+        if root.load-state == 1 && root.can-load-more: HorizontalLayout {
+            alignment: center;
+            PrimaryButton {
+                text: root.loading-more ? "Loading…" : "Load more";
+                clicked => { if !root.loading-more { root.load-more(); } }
+            }
+        }
+    }
+
+    // One playlist's songs
+    if root.showing-songs: VerticalLayout {
+        padding-left: Theme.spacing-md;
+        padding-right: Theme.spacing-md;
+        padding-top: Theme.spacing-md;
+        spacing: 12px;
+        HorizontalLayout {
+            spacing: 12px;
+            alignment: start;
+            Rectangle {
+                width: 36px;
+                height: 36px;
+                border-radius: 18px;
+                border-width: 1px;
+                border-color: back-touch.has-hover ? Theme.border-accent : Theme.border-subtle;
+                background: back-touch.has-hover ? Theme.bg-hover : Theme.bg-elevated;
+                Icon {
+                    width: 20px;
+                    height: 20px;
+                    d: Icons.back;
+                    color: Theme.text-primary;
+                }
+                back-touch := TouchArea {
+                    mouse-cursor: pointer;
+                    clicked => { root.back(); }
+                }
+            }
+            VerticalLayout {
+                alignment: center;
+                Text {
+                    text: root.open-title;
+                    font-size: Theme.text-xl;
+                    font-weight: 700;
+                    color: Theme.text-primary;
+                    overflow: elide;
+                }
+                Text {
+                    text: root.open-subtitle;
+                    font-size: Theme.text-xs;
+                    color: Theme.text-muted;
+                    overflow: elide;
+                }
+            }
+        }
+        if root.songs-state != 0: PlaylistTools {
+            query <=> root.pl-query;
+            play(last) => { root.play-order(last); }
+            shuffle => { root.shuffle-play(); }
+            search(q) => { root.pl-search(q); }
+        }
+        if root.songs-state == 0: VerticalLayout {
+            alignment: center;
+            vertical-stretch: 1;
+            HorizontalLayout {
+                alignment: center;
+                Spinner {
+                    indeterminate: true;
+                    width: 36px;
+                    height: 36px;
+                }
+            }
+        }
+        if root.songs-state == 2: VerticalLayout {
+            alignment: center;
+            vertical-stretch: 1;
+            Text {
+                horizontal-alignment: center;
+                text: root.songs-message;
+                color: Theme.text-muted;
+                wrap: word-wrap;
+            }
+        }
+        if root.songs-state == 1: SongList {
+            vertical-stretch: 1;
+            songs: root.songs;
+            play(i) => { root.play(i); }
+        }
+    }
+}

@@ -1,0 +1,1772 @@
+import "../fonts/Roboto-Variable.ttf";
+import { Theme, Icons, Icon } from "theme.slint";
+import { Sidebar, NavItem } from "components/sidebar.slint";
+import { TitleBar } from "components/title_bar.slint";
+import { PlayerBar } from "components/player_bar.slint";
+import { ArtistsScreen, ArtistRow } from "screens/artists.slint";
+import { ExploreScreen } from "screens/explore.slint";
+import { SearchScreen } from "screens/search.slint";
+import { LibraryScreen } from "screens/library.slint";
+import { NowPlayingScreen } from "screens/now_playing.slint";
+import { RadioScreen } from "screens/radio.slint";
+import { ListenScreen, ListenRoomCard, ListenListenerRow } from "screens/listen.slint";
+import { HomeScreen, DistPart, GenreRow } from "screens/home.slint";
+import { SoundbitesScreen } from "screens/soundbites.slint";
+import { QuotesScreen, QuoteRow } from "screens/quotes.slint";
+import { VideosScreen, VideoRow } from "screens/videos.slint";
+import { StatsScreen, StatTile, BarRow } from "screens/stats.slint";
+import { QuizScreen, QuizAttempt, QuizBoardRow, QuizTile, QuizBoardStat } from "screens/quiz.slint";
+import { SettingsScreen } from "screens/settings.slint";
+import { PrimaryButton } from "components/primary_button.slint";
+import { SoundPanel } from "components/sound_panel.slint";
+import { QueuePanel } from "components/queue_panel.slint";
+import { ChatPanel, ChatRow, ChatLine, ChatRun, ChatEmoteCell } from "components/chat_panel.slint";
+import { QueueActions } from "components/song_list.slint";
+import { SongMenu, MenuFlags } from "components/song_menu.slint";
+import { SleepMenu } from "components/sleep_menu.slint";
+import { PlaylistDialog, ConfirmDialog } from "components/dialogs.slint";
+import { CreateRoomDialog, PickPlaylistRow, AddSongDialog, RoomSettingsDialog, AddPlaylistsDialog } from "screens/listen_host.slint";
+import { SongInfoScreen } from "screens/song_info.slint";
+import { ProfileScreen, ProfileBadgeCell } from "screens/profile.slint";
+import { SetlistsScreen, SetlistCard, CardRow, SongRow } from "screens/setlists.slint";
+
+export { Theme, SetlistCard, CardRow, SongRow, ArtistRow, QueueActions, MenuFlags, DistPart, GenreRow, QuoteRow, VideoRow, StatTile, BarRow, QuizAttempt, QuizBoardRow, QuizTile, QuizBoardStat, ChatRow, ChatLine, ChatRun, ChatEmoteCell, ListenRoomCard, ListenListenerRow, PickPlaylistRow, ProfileBadgeCell }
+export { Tray } from "tray.slint";
+
+export component AppWindow inherits Window {
+    // The song while one is loaded (see media::window_title).
+    in property <string> window-title: "Neuro Karaoke Player";
+    title: root.window-title;
+    in property <bool> on-top;
+    always-on-top: root.on-top;
+    // macOS keeps its frame (rounded corners, shadow, traffic lights) under a see-through
+    // title bar; elsewhere the app draws its own (see frame.rs).
+    no-frame: !Theme.is-macos;
+    icon: @image-url("../assets/icon-64.png");
+    min-width: 960px;
+    min-height: 600px;
+    preferred-width: 1280px;
+    preferred-height: 800px;
+    // The canvas the sidebar, page and player bar panels float on.
+    background: root.chrome-hidden ? Theme.bg-primary : Theme.bg-base;
+    default-font-family: "Roboto";
+    default-font-size: Theme.text-base;
+
+    // Screen: 0 Home, 1 Setlists, 2 Search, 3 Artists, 4 Explore, 5 Library, 6 Radio, 7 Soundbites,
+    // 8 Quotes, 9 Videos, 10 Stats, 11 Now Playing, 12 Settings, 13 Song info (matches the Rust
+    // `Screen` enum).
+    in-out property <int> current-screen: 0;
+    callback navigate <=> sidebar.navigate;
+
+    // Player bar
+    in property <string> now-title <=> bar.title;
+    in property <string> now-artist <=> bar.artist;
+    in property <image> now-cover <=> bar.cover;
+    in property <bool> playing <=> bar.playing;
+    in property <bool> shuffle <=> bar.shuffle;
+    in property <int> repeat <=> bar.repeat;
+    in property <int> position-ms <=> bar.position-ms;
+    in property <int> duration-ms <=> bar.duration-ms;
+    in property <float> volume <=> bar.volume;
+    in property <string> player-error <=> bar.error;
+    in property <bool> live <=> bar.live;
+    in property <string> live-label <=> bar.live-label;
+    in property <bool> room-leader <=> bar.room-leader;
+    in property <bool> room-skip <=> bar.room-skip;
+
+    // Home (its radio card uses the radio-* properties below)
+    in property <string> home-radio-next;
+    in property <string> home-recent-title;
+    in property <string> home-recent-subtitle;
+    in property <[SongRow]> home-recent-songs;
+    in property <int> home-trending-state;
+    in property <string> home-trending-message;
+    in property <[SongRow]> home-trending;
+    in property <int> home-dist-total;
+    in property <[DistPart]> home-dist;
+    in property <[GenreRow]> home-genres;
+    callback home-open-recent();
+    callback home-play-recent(int);
+    callback home-play-trending(int);
+    callback home-retry();
+
+    // Queue drawer
+    in property <bool> queue-open;
+    in property <[SongRow]> queue-upcoming;
+    callback queue-toggle();
+    callback queue-play(int);
+    callback queue-move(int, int);
+    callback queue-remove(int);
+    callback queue-clear();
+    in property <bool> chat-open;
+    in property <[ChatRow]> chat-rows;
+    in property <[image]> chat-frames;
+    in property <int> chat-lang;
+    in property <int> chat-count;
+    in property <string> chat-status;
+    in property <string> chat-np-title;
+    in property <string> chat-np-artist;
+    in property <string> chat-np-next;
+    in property <image> chat-np-art;
+    in property <bool> chat-signed-in;
+    in-out property <string> chat-draft;
+    in property <[ChatRun]> chat-draft-runs;
+    in property <string> chat-reply-name;
+    in property <string> chat-notice;
+    in property <bool> chat-new-below;
+    in property <bool> chat-picker-open;
+    in property <[ChatEmoteCell]> chat-picker;
+    in property <int> chat-scroll-tick;
+    callback chat-toggle();
+    callback chat-pick-lang(int);
+    callback chat-reply(string);
+    callback chat-cancel-reply();
+    callback chat-send();
+    callback chat-backspace-emote();
+    callback chat-toggle-picker();
+    callback chat-picker-search(string);
+    callback chat-pick-emote(string);
+    callback chat-jump-bottom();
+    callback chat-scrolled(bool);
+
+    // Sound panel (crossfade + equalizer)
+    in-out property <bool> sound-open;
+    in property <int> crossfade-secs;
+    in property <bool> eq-enabled;
+    in property <[float]> eq-gains;
+    in property <[string]> eq-presets;
+    callback set-crossfade(int);
+    callback crossfade-released();
+    callback set-eq-enabled(bool);
+    callback set-eq-gain(int, float);
+    callback eq-gain-released();
+    callback apply-preset(int);
+    callback reset-eq();
+    // Sleep timer menu (player bar button, Settings' "Custom…")
+    in property <bool> sleep-open;
+    in property <length> sleep-x;
+    in property <length> sleep-y;
+    in property <string> sleep-left;
+    in property <string> sleep-message;
+    in-out property <string> sleep-custom;
+    callback open-sleep(length, length);
+    callback close-sleep();
+    callback sleep-custom-start(string);
+    // Now Playing visualizer
+    in property <[float]> np-bars;
+    in property <bool> np-viz-on;
+    callback np-toggle-viz();
+    // Effects tab of the Sound panel
+    in-out property <int> sound-tab;
+    in property <float> fx-bass;
+    in property <float> fx-speed: 1;
+    in property <int> fx-pitch;
+    in property <float> fx-reverb;
+    callback set-fx(int, float);
+    callback fx-released();
+    callback reset-fx();
+    callback play-pause <=> bar.play-pause;
+    callback next <=> bar.next;
+    callback previous <=> bar.previous;
+    callback seek <=> bar.seek;
+    callback set-volume <=> bar.set-volume;
+    callback toggle-shuffle <=> bar.toggle-shuffle;
+    callback cycle-repeat <=> bar.cycle-repeat;
+    in property <bool> fav-visible <=> bar.fav-visible;
+    in property <bool> fav-enabled <=> bar.fav-enabled;
+    in property <bool> fav-on <=> bar.fav-on;
+    callback toggle-favorite <=> bar.toggle-favorite;
+    callback open-now-playing <=> bar.open-now-playing;
+    in property <bool> song-info-enabled <=> bar.song-info-enabled;
+    callback open-song-info <=> bar.open-song-info;
+
+    // Now Playing
+    in property <image> np-cover;
+    in property <image> np-backdrop;
+    in property <string> np-title;
+    in property <string> np-artist;
+    in property <string> np-credit;
+    in property <[string]> np-lines;
+    in property <bool> np-synced;
+    in property <int> np-active: -1;
+    in property <int> np-status;
+    in property <string> np-message;
+    in property <string> np-source-credit;
+    in-out property <bool> np-fullscreen;
+    callback np-seek-line(int);
+    callback np-toggle-fullscreen();
+
+    // Setlists screen
+    in property <int> setlists-state <=> setlists.load-state;
+    in property <string> setlists-error <=> setlists.error;
+    in property <[CardRow]> card-rows <=> setlists.card-rows;
+    in property <bool> showing-songs <=> setlists.showing-songs;
+    in property <string> open-title <=> setlists.open-title;
+    in property <string> open-subtitle <=> setlists.open-subtitle;
+    in property <[SongRow]> songs <=> setlists.songs;
+    out property <int> grid-columns <=> setlists.columns;
+    callback grid-columns-changed <=> setlists.columns-changed;
+    callback open-setlist <=> setlists.open;
+    callback close-setlist <=> setlists.back;
+    callback play-song <=> setlists.play;
+    callback retry-setlists <=> setlists.retry;
+    // Search screen (created while shown, so plain properties rather than aliases)
+    in-out property <string> search-query;
+    in property <string> search-summary;
+    in property <[SongRow]> search-results;
+    callback search-edited(string);
+    callback play-search(int);
+
+    // Artists screen
+    in property <bool> artists-ready;
+    in property <string> artists-summary;
+    in property <[ArtistRow]> artists;
+    in property <int> artist-selected;
+    in property <string> artist-name;
+    in property <string> artist-count;
+    in property <string> artist-bio;
+    in property <image> artist-image;
+    in property <[SongRow]> artist-songs;
+    callback select-artist(int);
+    callback play-artist(int);
+
+    // Explore screen
+    in-out property <string> explore-query;
+    in property <int> explore-sort;
+    in property <int> explore-load-state;
+    in property <string> explore-error;
+    in property <[CardRow]> explore-card-rows;
+    in property <bool> explore-can-load-more;
+    in property <bool> explore-loading-more;
+    in property <bool> explore-showing-songs;
+    in property <string> explore-open-title;
+    in property <string> explore-open-subtitle;
+    in property <int> explore-songs-state;
+    in property <string> explore-songs-message;
+    in property <[SongRow]> explore-songs;
+    callback explore-search(string);
+    callback explore-set-sort(int);
+    callback explore-load-more();
+    callback explore-open(int);
+    callback explore-back();
+    callback explore-play(int);
+    in-out property <string> explore-pl-query;
+    callback explore-play-order(bool);
+    callback explore-shuffle-play();
+    callback explore-pl-search(string);
+
+    // Library
+    in property <int> lib-session;
+    in property <string> lib-sign-in-message;
+    in-out property <string> lib-code;
+    in-out property <string> lib-username;
+    in-out property <string> lib-password;
+    in-out property <bool> lib-show-code;
+    // The sign-in fields come and go with these; a removed field takes the keyboard focus with it.
+    changed lib-session => { keys.focus(); }
+    changed lib-show-code => { keys.focus(); }
+    in property <string> lib-user-name;
+    in property <image> lib-avatar;
+    in-out property <int> lib-tab;
+    in property <string> lib-favorites-label: "Favourites";
+    in property <string> lib-playlists-label: "Playlists";
+    in property <int> lib-favorites-state;
+    in property <string> lib-favorites-message;
+    in property <[SongRow]> lib-favorites;
+    in property <int> lib-playlists-state;
+    in property <string> lib-playlists-message;
+    in property <[CardRow]> lib-playlist-rows;
+    in property <bool> lib-showing-songs;
+    in property <string> lib-open-title;
+    in property <string> lib-open-subtitle;
+    in property <int> lib-songs-state;
+    in property <string> lib-songs-message;
+    in property <[SongRow]> lib-songs;
+    callback lib-sign-in(string);
+    callback lib-password-sign-in(string, string);
+    callback lib-discord-sign-in();
+    callback lib-discord-again();
+    callback lib-discord-cancel();
+    callback lib-open-site();
+    callback lib-sign-out();
+    callback lib-play-favorite(int);
+    callback lib-play-all();
+    callback lib-open(int);
+    callback lib-back();
+    callback lib-play(int);
+    in-out property <string> lib-pl-query;
+    callback lib-play-order(bool);
+    callback lib-shuffle-play();
+    callback lib-pl-search(string);
+    callback lib-new-playlist();
+    callback lib-edit-playlist();
+    callback lib-delete-playlist();
+
+    // Song menu ("⋯" on song rows and Now Playing)
+    in property <bool> menu-open;
+    in property <length> menu-x;
+    in property <length> menu-y;
+    in property <string> menu-title;
+    in property <string> menu-artist;
+    in property <MenuFlags> menu-flags;
+    in property <bool> menu-fav-on;
+    in property <[string]> menu-playlists;
+    in-out property <int> menu-page;
+    callback menu-action(int);
+    callback menu-add-to(int);
+    callback menu-new-playlist();
+    callback menu-close();
+
+    // Song info screen
+    in property <int> si-state;
+    in property <string> si-message;
+    in property <image> si-cover;
+    in property <string> si-title;
+    in property <string> si-credit;
+    in property <string> si-setlist;
+    in property <string> si-meta;
+    in property <string> si-bio;
+    in property <string> si-genres;
+    in property <string> si-moods;
+    in property <string> si-themes;
+    in property <[SongRow]> si-similar;
+    callback si-back();
+    callback si-play();
+    callback si-play-similar(int);
+
+    // New / edit playlist dialog and the delete confirmation
+    in property <bool> pl-open;
+    in property <string> pl-title;
+    in property <string> pl-save-label;
+    in-out property <string> pl-name;
+    in-out property <string> pl-description;
+    in-out property <bool> pl-public;
+    in property <bool> pl-busy;
+    in property <string> pl-message;
+    callback pl-save(string, string, bool);
+    callback pl-cancel();
+    in property <bool> confirm-open;
+    in property <string> confirm-title;
+    in property <string> confirm-text;
+    in property <string> confirm-label;
+    in property <bool> confirm-busy;
+    callback confirm-yes();
+    callback confirm-no();
+
+    // Radio
+    in property <int> radio-state;
+    in property <string> radio-title;
+    in property <string> radio-artist;
+    in property <string> radio-cover-artist;
+    in property <string> radio-credit;
+    in property <string> radio-playlist;
+    in property <string> radio-listeners;
+    in property <string> radio-message;
+    in property <image> radio-cover;
+    in property <bool> radio-live;
+    in property <bool> radio-offline;
+    in property <[SongRow]> radio-upcoming;
+    in property <[SongRow]> radio-history;
+    callback radio-listen();
+    callback radio-stop();
+    callback radio-retry();
+
+    // Listen Along
+    in property <[ListenRoomCard]> la-rooms;
+    in property <bool> la-rooms-loading;
+    in property <string> la-rooms-error;
+    in property <bool> la-joined;
+    in property <bool> la-viewing-room;
+    in property <string> la-status;
+    in property <string> la-room-name;
+    in property <string> la-host;
+    in property <string> la-host-initials;
+    in property <image> la-host-avatar;
+    in property <string> la-listeners;
+    in property <int> la-listener-count;
+    in property <[ListenListenerRow]> la-listener-rows;
+    in property <string> la-now-title;
+    in property <string> la-now-artist;
+    in property <image> la-now-cover;
+    in property <int> la-position-ms;
+    in property <int> la-duration-ms;
+    in property <[SongRow]> la-queue;
+    in property <int> la-current-index: -1;
+    in-out property <string> la-code;
+    in property <bool> la-can-join-code;
+    in property <bool> la-can-host;
+    in property <bool> la-create-open;
+    in property <bool> la-create-busy;
+    in property <string> la-create-message;
+    in property <bool> la-create-name-ok;
+    in-out property <string> la-create-name;
+    in-out property <bool> la-create-public: true;
+    in-out property <bool> la-create-add;
+    in-out property <bool> la-create-control;
+    in property <[PickPlaylistRow]> la-pick-mine;
+    in property <[PickPlaylistRow]> la-pick-public;
+    in property <bool> la-pick-loading;
+    in property <int> la-pick-count;
+    in-out property <int> la-pick-tab;
+    in-out property <string> la-pick-query;
+    callback la-create-room();
+    callback la-sign-in-to-host();
+    callback la-create-name-edited(string);
+    callback la-create-submit();
+    callback la-create-cancel();
+    callback la-pick-toggle(string, bool);
+    callback la-pick-search(string);
+    in property <int> la-role;
+    in property <bool> la-ctl-transport;
+    in property <bool> la-ctl-edit;
+    in property <bool> la-ctl-add;
+    in property <bool> la-ctl-play-now;
+    in property <bool> la-ctl-people;
+    in property <bool> la-ctl-settings;
+    in property <bool> la-ctl-close;
+    in property <string> la-invite-code;
+    in property <bool> la-add-open;
+    in-out property <string> la-add-query;
+    in property <[SongRow]> la-add-results;
+    in property <[bool]> la-add-added;
+    in property <bool> la-settings-open;
+    in-out property <bool> la-set-public;
+    in-out property <bool> la-set-add;
+    in-out property <bool> la-set-control;
+    in property <bool> la-set-max-known;
+    in-out property <int> la-set-max;
+    in property <bool> la-addpl-open;
+    callback la-q-play-now(int);
+    callback la-q-play-next(int);
+    callback la-q-remove(int);
+    callback la-q-up(int);
+    callback la-q-down(int);
+    callback la-add-song-open();
+    callback la-add-search(string);
+    callback la-add-pick(int);
+    callback la-add-close();
+    callback la-add-playlist-open();
+    callback la-addpl-submit();
+    callback la-kick(string, string);
+    callback la-cohost(string, bool);
+    callback la-copy-invite();
+    callback la-settings-open-dialog();
+    callback la-settings-save();
+    callback la-settings-cancel();
+    callback la-close-room();
+    in property <[ChatRow]> la-chat-rows;
+    in property <[image]> la-chat-frames;
+    in property <bool> la-chat-signed-in;
+    in-out property <string> la-chat-draft;
+    in property <[ChatRun]> la-chat-draft-runs;
+    in property <string> la-chat-reply-name;
+    in property <string> la-chat-notice;
+    in property <bool> la-chat-new-below;
+    in property <bool> la-chat-picker-open;
+    in property <[ChatEmoteCell]> la-chat-picker;
+    in property <int> la-chat-scroll-tick;
+    callback la-join(string);
+    callback la-join-code(string);
+    callback la-code-edited(string);
+    callback la-leave();
+    callback la-refresh();
+    callback la-show-room();
+    callback la-back-to-list();
+    callback la-chat-reply(string);
+    callback la-chat-cancel-reply();
+    callback la-chat-send();
+    callback la-chat-backspace-emote();
+    callback la-chat-toggle-picker();
+    callback la-chat-picker-search(string);
+    callback la-chat-pick-emote(string);
+    callback la-chat-jump-bottom();
+    callback la-chat-scrolled(bool);
+
+    // Soundbites
+    in-out property <string> sb-query;
+    in property <int> sb-tag;
+    in property <int> sb-load-state;
+    in property <string> sb-message;
+    in property <string> sb-summary;
+    in property <[SongRow]> sb-rows;
+    in property <bool> sb-can-load-more;
+    in property <bool> sb-loading-more;
+    callback sb-search(string);
+    callback sb-set-tag(int);
+    callback sb-load-more();
+    callback sb-play(int);
+    callback sb-retry();
+
+    // Quotes
+    in-out property <string> q-query;
+    in property <int> q-character;
+    in property <int> q-load-state;
+    in property <string> q-message;
+    in property <string> q-summary;
+    in property <[QuoteRow]> q-rows;
+    in property <bool> q-can-load-more;
+    in property <bool> q-loading-more;
+    callback q-search(string);
+    callback q-set-character(int);
+    callback q-load-more();
+    callback q-open-clip(int);
+    callback q-open-source(int);
+    callback q-retry();
+
+    // Videos
+    in-out property <string> v-query;
+    in property <int> v-load-state;
+    in property <string> v-message;
+    in property <string> v-summary;
+    in property <[VideoRow]> v-rows;
+    in property <bool> v-can-load-more;
+    in property <bool> v-loading-more;
+    callback v-search(string);
+    callback v-load-more();
+    callback v-open(int);
+    callback v-retry();
+
+    // Stats
+    in property <int> st-range;
+    in property <int> st-load-state;
+    in property <string> st-message;
+    in property <[StatTile]> st-tiles;
+    in property <[BarRow]> st-over-time;
+    in property <string> st-over-time-title;
+    in property <[BarRow]> st-top-songs;
+    in property <[BarRow]> st-top-artists;
+    in property <[BarRow]> st-cover-artists;
+    in property <[BarRow]> st-genres;
+    callback st-set-range(int);
+    callback st-play-top(int);
+    callback st-retry();
+
+    // Quiz (Daily Bandle Challenge)
+    in property <int> qz-view;
+    in property <int> qz-load-state;
+    in property <string> qz-message;
+    in property <string> qz-countdown;
+    in property <int> qz-streak;
+    in property <string> qz-play-label: "Play Today's Challenge";
+    in property <string> qz-invalid;
+    in property <int> qz-attempt: 1;
+    in property <int> qz-played;
+    in property <int> qz-win-pct;
+    in property <[QuizTile]> qz-tiles;
+    in property <string> qz-clip-time;
+    in property <[QuizAttempt]> qz-history;
+    in property <bool> qz-clip-ready;
+    in property <bool> qz-clip-playing;
+    in property <float> qz-clip-progress;
+    in property <string> qz-clip-label;
+    in property <string> qz-effect;
+    in-out property <string> qz-guess-text;
+    in property <[string]> qz-suggestions;
+    in property <bool> qz-has-pick;
+    in property <bool> qz-busy;
+    in property <string> qz-skip-label: "Skip";
+    in property <string> qz-game-error;
+    in property <bool> qz-won;
+    in property <string> qz-result-title;
+    in property <string> qz-answer-title;
+    in property <string> qz-answer-artist;
+    in property <bool> qz-answer-playable;
+    in property <string> qz-my-stats;
+    in property <[BarRow]> qz-distribution;
+    in property <string> qz-everyone;
+    in property <int> qz-board-tab;
+    in property <int> qz-board-state;
+    in property <[QuizBoardRow]> qz-board-rows;
+    in property <string> qz-board-title;
+    in property <[QuizBoardStat]> qz-board-stats;
+    in property <[string]> qz-board-columns: ["Score", "Attempt", "Time"];
+    in property <string> qz-my-ranks;
+    callback qz-play();
+    callback qz-back();
+    callback qz-show-board();
+    callback qz-board-tab-clicked(int);
+    callback qz-clip-toggle();
+    callback qz-guess-edited(string);
+    callback qz-pick(int);
+    callback qz-guess();
+    callback qz-skip();
+    callback qz-play-answer();
+    callback qz-retry();
+
+    // Settings
+    in property <int> set-theme-index;
+    in property <bool> set-close-to-tray;
+    in property <bool> set-tray-available;
+    in property <string> set-sound-summary;
+    in property <string> set-cache-label;
+    in property <string> set-version;
+    in property <int> set-install-state;
+    in property <string> set-install-message;
+    in property <bool> set-installing;
+    in property <bool> set-auto-update;
+    in property <string> set-update-status;
+    callback set-check-updates();
+    callback set-auto-update-changed(bool);
+    // A newer release: the floating notice.
+    in property <bool> update-offer;
+    in property <string> update-title;
+    in property <string> update-detail;
+    in property <string> update-button;
+    in property <bool> update-busy;
+    callback update-accept();
+    callback update-later();
+    in property <bool> set-discord;
+    in property <int> set-sleep-minutes;
+    in property <string> set-sleep-detail;
+    callback set-theme(int);
+    callback set-on-top-changed(bool);
+    callback set-discord-changed(bool);
+    callback set-sleep(int);
+    callback set-close-to-tray-changed(bool);
+    callback set-clear-cache();
+    callback set-install();
+    callback set-open-site();
+
+    // First-run install offer (an uninstalled copy).
+    in property <bool> install-offer;
+    callback install-accept();
+    callback install-dismiss();
+
+    // Sidebar user chip & Profile screen (screen 16)
+    in property <bool> sidebar-signed-in;
+    in property <string> sidebar-user-name;
+    in property <string> sidebar-user-initials;
+    in property <int> sidebar-user-level;
+    in-out property <bool> user-menu-open;
+    callback open-profile();
+    callback pf-open-sign-in();
+    callback pf-retry();
+    callback pf-set-rarity-filter(int);
+    callback pf-select-badge(int);
+
+    in property <int> pf-load-state;
+    in property <string> pf-error;
+    in property <string> pf-display-name;
+    in property <string> pf-initials;
+    in property <int> pf-level;
+    in property <string> pf-unlocked-label;
+    in property <string> pf-neuro-coins;
+    in property <string> pf-evil-coins;
+    in property <string> pf-twins-coins;
+    in property <float> pf-xp-progress;
+    in property <string> pf-xp-label;
+    in property <string> pf-songs-value;
+    in property <string> pf-songs-max;
+    in property <float> pf-songs-progress;
+    in property <string> pf-storage-value;
+    in property <string> pf-storage-max;
+    in property <float> pf-storage-progress;
+    in property <string> pf-playlists-value;
+    in property <string> pf-playlists-max;
+    in property <float> pf-playlists-progress;
+    in property <string> pf-per-playlist-value;
+    in property <string> pf-collection-label;
+    in property <float> pf-collection-progress;
+    in property <int> pf-rarity-filter;
+    in property <[ProfileBadgeCell]> pf-badges;
+    in property <int> pf-selected-index: -1;
+    in property <bool> pf-has-selected;
+    in property <string> pf-sel-name;
+    in property <string> pf-sel-rarity-label;
+    in property <int> pf-sel-rarity;
+    in property <string> pf-sel-stars;
+    in property <bool> pf-sel-unlocked;
+    in property <image> pf-sel-icon;
+    in property <string> pf-sel-requirement;
+    in property <string> pf-sel-progress-text;
+
+    // Now Playing fullscreen hides the sidebar and player bar.
+    property <bool> chrome-hidden: root.np-fullscreen && root.current-screen == 11;
+    in-out property <bool> sidebar-collapsed: false;
+    property <length> active-sidebar-width: root.chrome-hidden ? 0px
+        : root.sidebar-collapsed ? Theme.sidebar-collapsed-width : Theme.sidebar-width;
+
+    // The custom frame (no OS frame): the bar's drag and close are in Rust; minimise and maximise
+    // use the window's own properties; the backend resizes from the edges.
+    callback win-drag();
+    callback win-close();
+
+    // Keyboard shortcuts: Rust maps the key (true = handled).
+    callback key(string, bool, bool, bool, bool) -> bool;
+    public function focus-keys() {
+        keys.focus();
+    }
+    // Bumped to put the cursor in the Search box when Search is already open.
+    in-out property <int> search-focus-tick;
+    resize-border-width: (root.maximized || root.chrome-hidden) ? 0px : 5px;
+
+    in-out property <length> grid-scroll <=> setlists.grid-scroll;
+    in-out property <length> songs-scroll <=> setlists.songs-scroll;
+
+    // Keyboard shortcuts for the whole window: keys nothing focused took (see shortcuts.rs).
+    keys := FocusScope {
+        key-pressed(e) => {
+            if root.key(e.text, e.modifiers.control, e.modifiers.shift, e.modifiers.alt, e.modifiers.meta) {
+                return accept;
+            }
+            return reject;
+        }
+        VerticalLayout {
+            property <length> gap: root.chrome-hidden ? 0px : Theme.panel-gap;
+            padding-bottom: self.gap;
+            title := TitleBar {
+                visible: !root.chrome-hidden;
+                height: root.chrome-hidden ? 0px : Theme.title-height;
+                sidebar-width: root.active-sidebar-width;
+                status-text: root.now-title != ""
+                    ? (root.now-artist != "" ? root.now-title + " — " + root.now-artist : root.now-title)
+                    : "NeuroKaraoke";
+                maximized: root.maximized;
+                drag => { root.win-drag(); }
+                minimize => { root.minimized = true; }
+                toggle-maximize => { root.maximized = !root.maximized; }
+                close => { root.win-close(); }
+            }
+            HorizontalLayout {
+                spacing: root.chrome-hidden ? 0px : Theme.panel-gap;
+                padding-left: root.chrome-hidden ? 0px : Theme.panel-gap;
+                padding-right: root.chrome-hidden ? 0px : Theme.panel-gap;
+                sidebar := Sidebar {
+                    visible: !root.chrome-hidden;
+                    width: root.active-sidebar-width;
+                    collapsed <=> root.sidebar-collapsed;
+                    current <=> root.current-screen;
+                    signed-in: root.sidebar-signed-in;
+                    user-name: root.sidebar-user-name;
+                    user-initials: root.sidebar-user-initials;
+                    user-avatar: root.lib-avatar;
+                    user-level: root.sidebar-user-level;
+                    user-menu-open: root.user-menu-open;
+                    toggle-user-menu => { root.user-menu-open = !root.user-menu-open; }
+                    open-sign-in => { root.pf-open-sign-in(); }
+                    items: [
+                        { label: "Home", icon: Icons.home, enabled: true, screen: 0 },
+                        { label: "Search", icon: Icons.search, enabled: true, screen: 2 },
+                        { label: "Library", icon: Icons.library, enabled: true, screen: 5 },
+                        { label: "Setlists", icon: Icons.album, enabled: true, screen: 1, section: "BROWSE" },
+                        { label: "Artists", icon: Icons.person, enabled: true, screen: 3 },
+                        { label: "Explore", icon: Icons.explore, enabled: true, screen: 4 },
+                        { label: "Radio", icon: Icons.radio, enabled: true, screen: 6 },
+                        { label: "Listen Along", icon: Icons.listen, enabled: true, screen: 15, section: "TOGETHER" },
+                        { label: "Quiz", icon: Icons.quiz, enabled: true, screen: 14 },
+                        { label: "Soundbites", icon: Icons.soundbites, enabled: true, screen: 7, section: "MORE" },
+                        { label: "Quotes", icon: Icons.quote, enabled: true, screen: 8 },
+                        { label: "Videos", icon: Icons.videos, enabled: true, screen: 9 },
+                        { label: "Stats", icon: Icons.stats, enabled: true, screen: 10 },
+                    ];
+                }
+                Rectangle {
+                    horizontal-stretch: 1;
+                    // The page panel: rounded, with a soft palette glow along its top.
+                    border-radius: root.chrome-hidden ? 0px : Theme.panel-radius;
+                    background: Theme.bg-primary;
+                    clip: !root.chrome-hidden;
+                    Rectangle {
+                        y: 0;
+                        height: 280px;
+                        background: Theme.page-glow;
+                    }
+                    // Kept alive (its list models are detached while hidden, so it holds no covers).
+                    setlists := SetlistsScreen {
+                        visible: root.current-screen == 1;
+                    }
+                    if root.current-screen == 0: HomeScreen {
+                        radio-state: root.radio-state;
+                        radio-title: root.radio-title;
+                        radio-artist: root.radio-artist;
+                        radio-playlist: root.radio-playlist;
+                        radio-listeners: root.radio-listeners;
+                        radio-next: root.home-radio-next;
+                        radio-cover: root.radio-cover;
+                        radio-live: root.radio-live;
+                        recent-title: root.home-recent-title;
+                        recent-subtitle: root.home-recent-subtitle;
+                        recent-songs: root.home-recent-songs;
+                        trending-state: root.home-trending-state;
+                        trending-message: root.home-trending-message;
+                        trending: root.home-trending;
+                        dist-total: root.home-dist-total;
+                        dist: root.home-dist;
+                        genres: root.home-genres;
+                        open-radio => { root.navigate(6); }
+                        listen => { root.radio-listen(); }
+                        open-recent => { root.home-open-recent(); }
+                        play-recent(i) => { root.home-play-recent(i); }
+                        play-trending(i) => { root.home-play-trending(i); }
+                        retry => { root.home-retry(); }
+                        open-search => { root.navigate(2); }
+                    }
+                    if root.current-screen == 2: SearchScreen {
+                        focus-tick: root.search-focus-tick;
+                        query: root.search-query;
+                        summary: root.search-summary;
+                        results: root.search-results;
+                        edited(t) => {
+                            root.search-query = t;
+                            root.search-edited(t);
+                        }
+                        play(i) => {
+                            keys.focus();
+                            root.play-search(i);
+                        }
+                    }
+                    if root.current-screen == 3: ArtistsScreen {
+                        ready: root.artists-ready;
+                        summary: root.artists-summary;
+                        artists: root.artists;
+                        selected: root.artist-selected;
+                        name: root.artist-name;
+                        count: root.artist-count;
+                        bio: root.artist-bio;
+                        image: root.artist-image;
+                        songs: root.artist-songs;
+                        select(i) => { root.select-artist(i); }
+                        play(i) => { root.play-artist(i); }
+                    }
+                    if root.current-screen == 4: ExploreScreen {
+                        query: root.explore-query;
+                        sort: root.explore-sort;
+                        load-state: root.explore-load-state;
+                        error: root.explore-error;
+                        card-rows: root.explore-card-rows;
+                        can-load-more: root.explore-can-load-more;
+                        loading-more: root.explore-loading-more;
+                        showing-songs: root.explore-showing-songs;
+                        open-title: root.explore-open-title;
+                        open-subtitle: root.explore-open-subtitle;
+                        songs-state: root.explore-songs-state;
+                        songs-message: root.explore-songs-message;
+                        songs: root.explore-songs;
+                        search(q) => {
+                            root.explore-query = q;
+                            root.explore-search(q);
+                        }
+                        set-sort(i) => { root.explore-set-sort(i); }
+                        load-more => { root.explore-load-more(); }
+                        open(i) => {
+                            keys.focus();
+                            root.explore-open(i);
+                        }
+                        back => { root.explore-back(); }
+                        play(i) => {
+                            keys.focus();
+                            root.explore-play(i);
+                        }
+                        pl-query <=> root.explore-pl-query;
+                        play-order(last) => { root.explore-play-order(last); }
+                        shuffle-play => { root.explore-shuffle-play(); }
+                        pl-search(q) => { root.explore-pl-search(q); }
+                    }
+                    if root.current-screen == 6: RadioScreen {
+                        load-state: root.radio-state;
+                        title: root.radio-title;
+                        artist: root.radio-artist;
+                        cover-artist: root.radio-cover-artist;
+                        credit: root.radio-credit;
+                        playlist: root.radio-playlist;
+                        listeners: root.radio-listeners;
+                        message: root.radio-message;
+                        cover: root.radio-cover;
+                        live: root.radio-live;
+                        offline: root.radio-offline;
+                        upcoming: root.radio-upcoming;
+                        history: root.radio-history;
+                        listen => { root.radio-listen(); }
+                        stop => { root.radio-stop(); }
+                        retry => { root.radio-retry(); }
+                    }
+                    if root.current-screen == 15: ListenScreen {
+                        rooms: root.la-rooms;
+                        rooms-loading: root.la-rooms-loading;
+                        rooms-error: root.la-rooms-error;
+                        joined: root.la-joined;
+                        viewing-room: root.la-viewing-room;
+                        status: root.la-status;
+                        room-name: root.la-room-name;
+                        host: root.la-host;
+                        host-initials: root.la-host-initials;
+                        host-avatar: root.la-host-avatar;
+                        listeners: root.la-listeners;
+                        listener-count: root.la-listener-count;
+                        listener-rows: root.la-listener-rows;
+                        now-title: root.la-now-title;
+                        now-artist: root.la-now-artist;
+                        now-cover: root.la-now-cover;
+                        position-ms: root.la-position-ms;
+                        duration-ms: root.la-duration-ms;
+                        queue: root.la-queue;
+                        current-index: root.la-current-index;
+                        code <=> root.la-code;
+                        can-join-code: root.la-can-join-code;
+                        can-host: root.la-can-host;
+                        create-room => { root.la-create-room(); }
+                        sign-in-to-host => { root.la-sign-in-to-host(); }
+                        role: root.la-role;
+                        ctl-transport: root.la-ctl-transport;
+                        ctl-edit: root.la-ctl-edit;
+                        ctl-add: root.la-ctl-add;
+                        ctl-play-now: root.la-ctl-play-now;
+                        ctl-people: root.la-ctl-people;
+                        ctl-settings: root.la-ctl-settings;
+                        ctl-close: root.la-ctl-close;
+                        invite-code: root.la-invite-code;
+                        q-play-now(i) => { root.la-q-play-now(i); }
+                        q-play-next(i) => { root.la-q-play-next(i); }
+                        q-remove(i) => { root.la-q-remove(i); }
+                        q-up(i) => { root.la-q-up(i); }
+                        q-down(i) => { root.la-q-down(i); }
+                        add-song-open => { root.la-add-song-open(); }
+                        add-playlist-open => { root.la-add-playlist-open(); }
+                        kick(id, name) => { root.la-kick(id, name); }
+                        cohost(id, on) => { root.la-cohost(id, on); }
+                        copy-invite => { root.la-copy-invite(); }
+                        settings-open => { root.la-settings-open-dialog(); }
+                        close-room => { root.la-close-room(); }
+                        chat-rows: root.la-chat-rows;
+                        chat-frames: root.la-chat-frames;
+                        chat-signed-in: root.la-chat-signed-in;
+                        chat-draft <=> root.la-chat-draft;
+                        chat-draft-runs: root.la-chat-draft-runs;
+                        chat-reply-name: root.la-chat-reply-name;
+                        chat-notice: root.la-chat-notice;
+                        chat-new-below: root.la-chat-new-below;
+                        chat-picker-open: root.la-chat-picker-open;
+                        chat-picker: root.la-chat-picker;
+                        chat-scroll-tick: root.la-chat-scroll-tick;
+                        join(id) => {
+                            keys.focus();
+                            root.la-join(id);
+                        }
+                        join-code(c) => {
+                            keys.focus();
+                            root.la-join-code(c);
+                        }
+                        code-edited(c) => { root.la-code-edited(c); }
+                        leave => { root.la-leave(); }
+                        refresh => { root.la-refresh(); }
+                        show-room => { root.la-show-room(); }
+                        back-to-list => { root.la-back-to-list(); }
+                        chat-reply(id) => { root.la-chat-reply(id); }
+                        chat-cancel-reply => { root.la-chat-cancel-reply(); }
+                        chat-send => { root.la-chat-send(); }
+                        chat-backspace-emote => { root.la-chat-backspace-emote(); }
+                        chat-toggle-picker => { root.la-chat-toggle-picker(); }
+                        chat-picker-search(q) => { root.la-chat-picker-search(q); }
+                        chat-pick-emote(n) => { root.la-chat-pick-emote(n); }
+                        chat-jump-bottom => { root.la-chat-jump-bottom(); }
+                        chat-scrolled(b) => { root.la-chat-scrolled(b); }
+                    }
+                    if root.current-screen == 7: SoundbitesScreen {
+                        query: root.sb-query;
+                        tag: root.sb-tag;
+                        load-state: root.sb-load-state;
+                        message: root.sb-message;
+                        summary: root.sb-summary;
+                        rows: root.sb-rows;
+                        can-load-more: root.sb-can-load-more;
+                        loading-more: root.sb-loading-more;
+                        search(q) => {
+                            root.sb-query = q;
+                            root.sb-search(q);
+                        }
+                        set-tag(i) => { root.sb-set-tag(i); }
+                        load-more => { root.sb-load-more(); }
+                        play(i) => {
+                            keys.focus();
+                            root.sb-play(i);
+                        }
+                        retry => { root.sb-retry(); }
+                    }
+                    if root.current-screen == 8: QuotesScreen {
+                        query: root.q-query;
+                        character: root.q-character;
+                        load-state: root.q-load-state;
+                        message: root.q-message;
+                        summary: root.q-summary;
+                        rows: root.q-rows;
+                        can-load-more: root.q-can-load-more;
+                        loading-more: root.q-loading-more;
+                        search(q) => {
+                            root.q-query = q;
+                            root.q-search(q);
+                        }
+                        set-character(i) => { root.q-set-character(i); }
+                        load-more => { root.q-load-more(); }
+                        open-clip(i) => {
+                            keys.focus();
+                            root.q-open-clip(i);
+                        }
+                        open-source(i) => {
+                            keys.focus();
+                            root.q-open-source(i);
+                        }
+                        retry => { root.q-retry(); }
+                    }
+                    if root.current-screen == 9: VideosScreen {
+                        query: root.v-query;
+                        load-state: root.v-load-state;
+                        message: root.v-message;
+                        summary: root.v-summary;
+                        rows: root.v-rows;
+                        can-load-more: root.v-can-load-more;
+                        loading-more: root.v-loading-more;
+                        search(q) => {
+                            root.v-query = q;
+                            root.v-search(q);
+                        }
+                        load-more => { root.v-load-more(); }
+                        open(i) => {
+                            keys.focus();
+                            root.v-open(i);
+                        }
+                        retry => { root.v-retry(); }
+                    }
+                    if root.current-screen == 10: StatsScreen {
+                        range: root.st-range;
+                        load-state: root.st-load-state;
+                        message: root.st-message;
+                        tiles: root.st-tiles;
+                        over-time: root.st-over-time;
+                        over-time-title: root.st-over-time-title;
+                        top-songs: root.st-top-songs;
+                        top-artists: root.st-top-artists;
+                        cover-artists: root.st-cover-artists;
+                        genres: root.st-genres;
+                        set-range(i) => { root.st-set-range(i); }
+                        play-top(i) => { root.st-play-top(i); }
+                        retry => { root.st-retry(); }
+                    }
+                    if root.current-screen == 14: QuizScreen {
+                        view: root.qz-view;
+                        load-state: root.qz-load-state;
+                        message: root.qz-message;
+                        countdown: root.qz-countdown;
+                        streak: root.qz-streak;
+                        play-label: root.qz-play-label;
+                        invalid: root.qz-invalid;
+                        attempt: root.qz-attempt;
+                        played: root.qz-played;
+                        win-pct: root.qz-win-pct;
+                        tiles: root.qz-tiles;
+                        clip-time: root.qz-clip-time;
+                        history: root.qz-history;
+                        clip-ready: root.qz-clip-ready;
+                        clip-playing: root.qz-clip-playing;
+                        clip-progress: root.qz-clip-progress;
+                        clip-label: root.qz-clip-label;
+                        effect: root.qz-effect;
+                        guess-text <=> root.qz-guess-text;
+                        suggestions: root.qz-suggestions;
+                        has-pick: root.qz-has-pick;
+                        busy: root.qz-busy;
+                        skip-label: root.qz-skip-label;
+                        game-error: root.qz-game-error;
+                        won: root.qz-won;
+                        result-title: root.qz-result-title;
+                        answer-title: root.qz-answer-title;
+                        answer-artist: root.qz-answer-artist;
+                        answer-playable: root.qz-answer-playable;
+                        my-stats: root.qz-my-stats;
+                        distribution: root.qz-distribution;
+                        everyone: root.qz-everyone;
+                        board-tab: root.qz-board-tab;
+                        board-state: root.qz-board-state;
+                        board-rows: root.qz-board-rows;
+                        board-title: root.qz-board-title;
+                        board-stats: root.qz-board-stats;
+                        board-columns: root.qz-board-columns;
+                        my-ranks: root.qz-my-ranks;
+                        play => { root.qz-play(); }
+                        back => { root.qz-back(); }
+                        show-board => { root.qz-show-board(); }
+                        board-tab-clicked(i) => { root.qz-board-tab-clicked(i); }
+                        clip-toggle => { root.qz-clip-toggle(); }
+                        guess-edited(t) => { root.qz-guess-edited(t); }
+                        pick(i) => { root.qz-pick(i); }
+                        guess => { root.qz-guess(); }
+                        skip => { root.qz-skip(); }
+                        play-answer => { root.qz-play-answer(); }
+                        retry => { root.qz-retry(); }
+                    }
+                    if root.current-screen == 12: SettingsScreen {
+                        theme-index: root.set-theme-index;
+                        close-to-tray: root.set-close-to-tray;
+                        tray-available: root.set-tray-available;
+                        sound-summary: root.set-sound-summary;
+                        cache-label: root.set-cache-label;
+                        version: root.set-version;
+                        install-state: root.set-install-state;
+                        install-message: root.set-install-message;
+                        installing: root.set-installing;
+                        auto-update: root.set-auto-update;
+                        update-status: root.set-update-status;
+                        set-auto-update(v) => { root.set-auto-update-changed(v); }
+                        check-updates => { root.set-check-updates(); }
+                        on-top: root.on-top;
+                        discord: root.set-discord;
+                        sleep-minutes: root.set-sleep-minutes;
+                        sleep-detail: root.set-sleep-detail;
+                        set-on-top(v) => { root.set-on-top-changed(v); }
+                        set-discord(v) => { root.set-discord-changed(v); }
+                        set-sleep(m) => { root.set-sleep(m); }
+                        open-sleep(x, y) => { root.open-sleep(x, y); }
+                        set-theme(i) => { root.set-theme(i); }
+                        set-close-to-tray(v) => { root.set-close-to-tray-changed(v); }
+                        open-sound => { root.sound-open = true; }
+                        clear-cache => { root.set-clear-cache(); }
+                        install => { root.set-install(); }
+                        open-site => { root.set-open-site(); }
+                    }
+                    if root.current-screen == 11: NowPlayingScreen {
+                        cover: root.np-cover;
+                        backdrop: root.np-backdrop;
+                        title: root.np-title;
+                        artist: root.np-artist;
+                        credit: root.np-credit;
+                        lines: root.np-lines;
+                        synced: root.np-synced;
+                        active: root.np-active;
+                        status: root.np-status;
+                        message: root.np-message;
+                        source-credit: root.np-source-credit;
+                        bars: root.np-bars;
+                        viz-on: root.np-viz-on;
+                        toggle-viz => { root.np-toggle-viz(); }
+                        open-effects => {
+                            root.sound-tab = 1;
+                            root.sound-open = true;
+                        }
+                        playing: root.playing;
+                        shuffle: root.shuffle;
+                        repeat: root.repeat;
+                        position-ms: root.position-ms;
+                        duration-ms: root.duration-ms;
+                        fullscreen: root.np-fullscreen;
+                        play-pause => { root.play-pause(); }
+                        next => { root.next(); }
+                        previous => { root.previous(); }
+                        seek(ms) => { root.seek(ms); }
+                        toggle-shuffle => { root.toggle-shuffle(); }
+                        cycle-repeat => { root.cycle-repeat(); }
+                        seek-line(i) => { root.np-seek-line(i); }
+                        toggle-fullscreen => { root.np-toggle-fullscreen(); }
+                    }
+                    if root.current-screen == 5: LibraryScreen {
+                        session: root.lib-session;
+                        sign-in-message: root.lib-sign-in-message;
+                        code <=> root.lib-code;
+                        username <=> root.lib-username;
+                        password <=> root.lib-password;
+                        show-code <=> root.lib-show-code;
+                        user-name: root.lib-user-name;
+                        avatar: root.lib-avatar;
+                        tab: root.lib-tab;
+                        favorites-label: root.lib-favorites-label;
+                        playlists-label: root.lib-playlists-label;
+                        favorites-state: root.lib-favorites-state;
+                        favorites-message: root.lib-favorites-message;
+                        favorites: root.lib-favorites;
+                        playlists-state: root.lib-playlists-state;
+                        playlists-message: root.lib-playlists-message;
+                        playlist-rows: root.lib-playlist-rows;
+                        showing-songs: root.lib-showing-songs;
+                        open-title: root.lib-open-title;
+                        open-subtitle: root.lib-open-subtitle;
+                        songs-state: root.lib-songs-state;
+                        songs-message: root.lib-songs-message;
+                        songs: root.lib-songs;
+                        sign-in(c) => { root.lib-sign-in(c); }
+                        password-sign-in(u, p) => { root.lib-password-sign-in(u, p); }
+                        discord-sign-in => { root.lib-discord-sign-in(); }
+                        discord-again => { root.lib-discord-again(); }
+                        discord-cancel => { root.lib-discord-cancel(); }
+                        open-site => { root.lib-open-site(); }
+                        sign-out => { root.lib-sign-out(); }
+                        set-tab(i) => { root.lib-tab = i; }
+                        play-favorite(i) => { root.lib-play-favorite(i); }
+                        play-all => { root.lib-play-all(); }
+                        open(i) => { root.lib-open(i); }
+                        back => { root.lib-back(); }
+                        play(i) => { root.lib-play(i); }
+                        pl-query <=> root.lib-pl-query;
+                        play-order(last) => { root.lib-play-order(last); }
+                        shuffle-play => { root.lib-shuffle-play(); }
+                        pl-search(q) => { root.lib-pl-search(q); }
+                        new-playlist => { root.lib-new-playlist(); }
+                        edit-playlist => { root.lib-edit-playlist(); }
+                        delete-playlist => { root.lib-delete-playlist(); }
+                    }
+                    if root.current-screen == 13: SongInfoScreen {
+                        load-state: root.si-state;
+                        message: root.si-message;
+                        cover: root.si-cover;
+                        title: root.si-title;
+                        credit: root.si-credit;
+                        setlist: root.si-setlist;
+                        meta: root.si-meta;
+                        bio: root.si-bio;
+                        genres: root.si-genres;
+                        moods: root.si-moods;
+                        themes: root.si-themes;
+                        similar: root.si-similar;
+                        back => { root.si-back(); }
+                        play => { root.si-play(); }
+                        play-similar(i) => { root.si-play-similar(i); }
+                    }
+                    if root.current-screen == 16: ProfileScreen {
+                        signed-in: root.sidebar-signed-in;
+                        load-state: root.pf-load-state;
+                        error: root.pf-error;
+                        display-name: root.pf-display-name;
+                        initials: root.pf-initials;
+                        avatar: root.lib-avatar;
+                        level: root.pf-level;
+                        unlocked-label: root.pf-unlocked-label;
+                        neuro-coins: root.pf-neuro-coins;
+                        evil-coins: root.pf-evil-coins;
+                        twins-coins: root.pf-twins-coins;
+                        xp-progress: root.pf-xp-progress;
+                        xp-label: root.pf-xp-label;
+                        songs-value: root.pf-songs-value;
+                        songs-max: root.pf-songs-max;
+                        songs-progress: root.pf-songs-progress;
+                        storage-value: root.pf-storage-value;
+                        storage-max: root.pf-storage-max;
+                        storage-progress: root.pf-storage-progress;
+                        playlists-value: root.pf-playlists-value;
+                        playlists-max: root.pf-playlists-max;
+                        playlists-progress: root.pf-playlists-progress;
+                        per-playlist-value: root.pf-per-playlist-value;
+                        collection-label: root.pf-collection-label;
+                        collection-progress: root.pf-collection-progress;
+                        rarity-filter: root.pf-rarity-filter;
+                        badges: root.pf-badges;
+                        selected-index: root.pf-selected-index;
+                        has-selected: root.pf-has-selected;
+                        sel-name: root.pf-sel-name;
+                        sel-rarity-label: root.pf-sel-rarity-label;
+                        sel-rarity: root.pf-sel-rarity;
+                        sel-stars: root.pf-sel-stars;
+                        sel-unlocked: root.pf-sel-unlocked;
+                        sel-icon: root.pf-sel-icon;
+                        sel-requirement: root.pf-sel-requirement;
+                        sel-progress-text: root.pf-sel-progress-text;
+                        retry => { root.pf-retry(); }
+                        open-sign-in => { root.pf-open-sign-in(); }
+                        set-rarity-filter(f) => { root.pf-set-rarity-filter(f); }
+                        select-badge(i) => { root.pf-select-badge(i); }
+                    }
+                    // Last, so it floats over every screen.
+                    if root.install-offer: Rectangle {
+                        x: (parent.width - self.width) / 2;
+                        y: 14px;
+                        width: Math.min(parent.width - 48px, 640px);
+                        height: 64px;
+                        border-radius: 16px;
+                        background: Theme.bg-elevated;
+                        border-width: 1px;
+                        border-color: Theme.border-accent;
+                        drop-shadow-blur: 14px;
+                        drop-shadow-color: #00000080;
+                        HorizontalLayout {
+                            padding-left: 18px;
+                            padding-right: 12px;
+                            spacing: 10px;
+                            VerticalLayout {
+                                horizontal-stretch: 1;
+                                alignment: center;
+                                Text {
+                                    text: "Install Neuro Karaoke Player on this PC?";
+                                    font-weight: 700;
+                                    color: Theme.text-primary;
+                                    overflow: elide;
+                                }
+                                Text {
+                                    text: "Start menu and desktop shortcuts. It replaces the older app.";
+                                    font-size: Theme.text-xs;
+                                    color: Theme.text-secondary;
+                                    overflow: elide;
+                                }
+                            }
+                            PrimaryButton {
+                                y: (parent.height - self.height) / 2;
+                                text: "Install";
+                                clicked => { root.install-accept(); }
+                            }
+                            Rectangle {
+                                y: (parent.height - self.height) / 2;
+                                height: 40px;
+                                width: later.preferred-width + 28px;
+                                border-radius: 20px;
+                                background: later-touch.has-hover ? Theme.bg-hover : transparent;
+                                later := Text {
+                                    text: "Not now";
+                                    color: Theme.text-secondary;
+                                }
+                                later-touch := TouchArea {
+                                    mouse-cursor: pointer;
+                                    clicked => { root.install-dismiss(); }
+                                }
+                            }
+                        }
+                    }
+                    if root.update-offer: Rectangle {
+                        x: (parent.width - self.width) / 2;
+                        y: root.install-offer ? 88px : 14px;
+                        width: Math.min(parent.width - 48px, 640px);
+                        height: 64px;
+                        border-radius: 16px;
+                        background: Theme.bg-elevated;
+                        border-width: 1px;
+                        border-color: Theme.border-accent;
+                        drop-shadow-blur: 14px;
+                        drop-shadow-color: #00000080;
+                        // Clicks between the buttons stay on the notice.
+                        TouchArea { }
+                        HorizontalLayout {
+                            padding-left: 18px;
+                            padding-right: 12px;
+                            spacing: 10px;
+                            VerticalLayout {
+                                horizontal-stretch: 1;
+                                alignment: center;
+                                Text {
+                                    text: root.update-title;
+                                    font-weight: 700;
+                                    color: Theme.text-primary;
+                                    overflow: elide;
+                                }
+                                Text {
+                                    text: root.update-detail;
+                                    font-size: Theme.text-xs;
+                                    color: Theme.text-secondary;
+                                    overflow: elide;
+                                }
+                            }
+                            if !root.update-busy: PrimaryButton {
+                                y: (parent.height - self.height) / 2;
+                                text: root.update-button;
+                                clicked => { root.update-accept(); }
+                            }
+                            if !root.update-busy: Rectangle {
+                                y: (parent.height - self.height) / 2;
+                                height: 40px;
+                                width: update-later-text.preferred-width + 28px;
+                                border-radius: 20px;
+                                background: update-later-touch.has-hover ? Theme.bg-hover : transparent;
+                                update-later-text := Text {
+                                    text: "Later";
+                                    color: Theme.text-secondary;
+                                }
+                                update-later-touch := TouchArea {
+                                    mouse-cursor: pointer;
+                                    clicked => { root.update-later(); }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+            Rectangle {
+                visible: !root.chrome-hidden;
+                height: root.chrome-hidden ? 0px : Theme.panel-gap;
+            }
+            HorizontalLayout {
+                padding-left: root.chrome-hidden ? 0px : Theme.panel-gap;
+                padding-right: root.chrome-hidden ? 0px : Theme.panel-gap;
+                bar := PlayerBar {
+                    visible: !root.chrome-hidden;
+                    height: root.chrome-hidden ? 0px : Theme.player-height;
+                    now-playing-open: root.current-screen == 11;
+                    eq-on: root.eq-enabled;
+                    sleep-left: root.sleep-left;
+                    open-sleep(x, y) => { root.open-sleep(x, y); }
+                    open-sound => { root.sound-open = true; }
+                    queue-open: root.queue-open;
+                    toggle-queue => { root.queue-toggle(); }
+                }
+            }
+        }
+    }
+
+    // Collapsed sidebar rail hover tooltip (floats cleanly above screen content)
+    if root.sidebar-collapsed && !root.chrome-hidden && sidebar.hover-tip != "": Rectangle {
+        x: Theme.sidebar-collapsed-width + 8px;
+        y: Math.max(title.height + 6px, Math.min(sidebar.hover-tip-y - self.height / 2, root.height - bar.height - self.height - 6px));
+        width: tip-text.preferred-width + 20px;
+        height: 30px;
+        border-radius: 8px;
+        background: Theme.bg-elevated;
+        border-width: 1px;
+        border-color: Theme.border-default;
+        tip-text := Text {
+            text: sidebar.hover-tip;
+            font-size: Theme.text-xs;
+            font-weight: 600;
+            color: Theme.text-primary;
+        }
+    }
+
+    // Sidebar bottom user menu popover (Profile / Sign Out)
+    if root.user-menu-open && !root.chrome-hidden: Rectangle {
+        x: 0;
+        y: title.height;
+        width: root.width;
+        height: root.height - title.height;
+        background: transparent;
+        TouchArea {
+            clicked => { root.user-menu-open = false; }
+        }
+        Rectangle {
+            x: root.sidebar-collapsed ? Theme.sidebar-collapsed-width + 8px : 14px;
+            y: root.sidebar-collapsed
+                ? parent.height - bar.height - 156px
+                : parent.height - bar.height - 208px;
+            width: Theme.sidebar-width - 28px;
+            height: 92px;
+            border-radius: 12px;
+            background: Theme.bg-elevated;
+            border-width: 1px;
+            border-color: Theme.border-default;
+            drop-shadow-blur: 14px;
+            drop-shadow-color: #00000080;
+            VerticalLayout {
+                padding: 6px;
+                spacing: 2px;
+                Rectangle {
+                    height: 38px;
+                    border-radius: 8px;
+                    background: pm-prof-touch.has-hover ? Theme.bg-hover : transparent;
+                    pm-prof-touch := TouchArea {
+                        mouse-cursor: pointer;
+                        clicked => {
+                            root.user-menu-open = false;
+                            root.open-profile();
+                        }
+                    }
+                    HorizontalLayout {
+                        padding-left: 12px;
+                        padding-right: 12px;
+                        spacing: 12px;
+                        alignment: start;
+                        Icon {
+                            y: (parent.height - self.height) / 2;
+                            width: 18px;
+                            height: 18px;
+                            d: Icons.person;
+                            color: Theme.text-secondary;
+                        }
+                        Text {
+                            vertical-alignment: center;
+                            text: "Profile";
+                            font-size: Theme.text-sm;
+                            font-weight: 500;
+                            color: Theme.text-primary;
+                        }
+                    }
+                }
+                Rectangle {
+                    height: 38px;
+                    border-radius: 8px;
+                    background: pm-out-touch.has-hover ? Theme.bg-hover : transparent;
+                    pm-out-touch := TouchArea {
+                        mouse-cursor: pointer;
+                        clicked => {
+                            root.user-menu-open = false;
+                            root.lib-sign-out();
+                        }
+                    }
+                    HorizontalLayout {
+                        padding-left: 12px;
+                        padding-right: 12px;
+                        spacing: 12px;
+                        alignment: start;
+                        Icon {
+                            y: (parent.height - self.height) / 2;
+                            width: 18px;
+                            height: 18px;
+                            d: Icons.logout;
+                            color: Theme.text-secondary;
+                        }
+                        Text {
+                            vertical-alignment: center;
+                            text: "Sign Out";
+                            font-size: Theme.text-sm;
+                            font-weight: 500;
+                            color: Theme.text-primary;
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    // Floating Radio Chat button above the player bar in the bottom-right corner (matches site).
+    if !root.chrome-hidden && !root.chat-open && !root.queue-open && !(root.current-screen == 15 && root.la-viewing-room): Rectangle {
+        x: root.width - self.width - 20px;
+        y: root.height - bar.height - self.height - 16px;
+        width: 50px;
+        height: 50px;
+        border-radius: 25px;
+        background: fab-touch.has-hover
+            ? @linear-gradient(135deg, Theme.primary-light 0%, Theme.accent-light 100%)
+            : @linear-gradient(135deg, Theme.primary 0%, Theme.accent 100%);
+        border-width: 1.5px;
+        border-color: Theme.text-primary.with-alpha(0.25);
+        drop-shadow-blur: 12px;
+        drop-shadow-color: Theme.primary.with-alpha(0.35);
+        Icon {
+            width: 23px;
+            height: 23px;
+            d: Icons.chat;
+            color: Theme.bg-primary;
+        }
+        fab-touch := TouchArea {
+            mouse-cursor: pointer;
+            clicked => { root.chat-toggle(); }
+        }
+    }
+
+    // Over the screens but not the player bar, so transport stays usable.
+    if root.queue-open: Rectangle {
+        x: 0;
+        y: title.height;
+        width: root.width;
+        height: root.height - bar.height - title.height;
+        background: #00000060;
+        TouchArea {
+            clicked => { root.queue-toggle(); }
+        }
+        QueuePanel {
+            x: parent.width - self.width;
+            y: 0;
+            height: parent.height;
+            now-title: root.now-title;
+            now-artist: root.now-artist;
+            now-cover: root.now-cover;
+            upcoming: root.queue-upcoming;
+            close => { root.queue-toggle(); }
+            play(i) => { root.queue-play(i); }
+            move(a, b) => { root.queue-move(a, b); }
+            remove(i) => { root.queue-remove(i); }
+            clear => { root.queue-clear(); }
+        }
+    }
+
+    if root.chat-open: Rectangle {
+        x: 0;
+        y: title.height;
+        width: root.width;
+        height: root.height - bar.height - title.height;
+        background: #00000060;
+        TouchArea {
+            clicked => { root.chat-toggle(); }
+        }
+        ChatPanel {
+            x: parent.width - self.width;
+            y: 0;
+            height: parent.height;
+            rows: root.chat-rows;
+            frames: root.chat-frames;
+            lang: root.chat-lang;
+            count: root.chat-count;
+            status: root.chat-status;
+            np-title: root.chat-np-title;
+            np-artist: root.chat-np-artist;
+            np-next: root.chat-np-next;
+            np-art: root.chat-np-art;
+            signed-in: root.chat-signed-in;
+            draft <=> root.chat-draft;
+            draft-runs: root.chat-draft-runs;
+            reply-name: root.chat-reply-name;
+            notice: root.chat-notice;
+            new-below: root.chat-new-below;
+            picker-open: root.chat-picker-open;
+            picker: root.chat-picker;
+            scroll-tick: root.chat-scroll-tick;
+            close => { root.chat-toggle(); }
+            pick-lang(i) => { root.chat-pick-lang(i); }
+            reply(id) => { root.chat-reply(id); }
+            cancel-reply => { root.chat-cancel-reply(); }
+            send => { root.chat-send(); }
+            backspace-emote => { root.chat-backspace-emote(); }
+            toggle-picker => { root.chat-toggle-picker(); }
+            picker-search(q) => { root.chat-picker-search(q); }
+            pick-emote(n) => { root.chat-pick-emote(n); }
+            jump-bottom => { root.chat-jump-bottom(); }
+            scrolled(b) => { root.chat-scrolled(b); }
+        }
+    }
+
+    if root.sound-open: Rectangle {
+        y: title.height;
+        height: root.height - title.height;
+        background: #000000a0;
+        TouchArea {
+            clicked => { root.sound-open = false; }
+        }
+        SoundPanel {
+            crossfade-secs: root.crossfade-secs;
+            eq-enabled: root.eq-enabled;
+            eq-gains: root.eq-gains;
+            presets: root.eq-presets;
+            close => { root.sound-open = false; }
+            set-crossfade(v) => { root.set-crossfade(v); }
+            crossfade-released => { root.crossfade-released(); }
+            set-eq-enabled(v) => { root.set-eq-enabled(v); }
+            set-eq-gain(i, v) => { root.set-eq-gain(i, v); }
+            eq-gain-released => { root.eq-gain-released(); }
+            apply-preset(i) => { root.apply-preset(i); }
+            reset-eq => { root.reset-eq(); }
+            tab <=> root.sound-tab;
+            fx-bass: root.fx-bass;
+            fx-speed: root.fx-speed;
+            fx-pitch: root.fx-pitch;
+            fx-reverb: root.fx-reverb;
+            set-fx(i, v) => { root.set-fx(i, v); }
+            fx-released => { root.fx-released(); }
+            reset-fx => { root.reset-fx(); }
+        }
+    }
+
+    // Over everything, the player bar included.
+    if root.sleep-open: SleepMenu {
+        x: 0;
+        y: 0;
+        width: root.width;
+        height: root.height;
+        at-x: root.sleep-x;
+        at-y: root.sleep-y;
+        minutes: root.set-sleep-minutes;
+        remaining: root.sleep-left;
+        message: root.sleep-message;
+        custom <=> root.sleep-custom;
+        pick(m) => { root.set-sleep(m); }
+        start-custom(t) => { root.sleep-custom-start(t); }
+        close => { root.close-sleep(); }
+    }
+
+    if root.menu-open: SongMenu {
+        x: 0;
+        y: 0;
+        width: root.width;
+        height: root.height;
+        at-x: root.menu-x;
+        at-y: root.menu-y;
+        song-title: root.menu-title;
+        song-artist: root.menu-artist;
+        flags: root.menu-flags;
+        fav-on: root.menu-fav-on;
+        playlists: root.menu-playlists;
+        page <=> root.menu-page;
+        action(a) => { root.menu-action(a); }
+        add-to(i) => { root.menu-add-to(i); }
+        new-playlist => { root.menu-new-playlist(); }
+        close => { root.menu-close(); }
+    }
+
+    if root.pl-open: PlaylistDialog {
+        x: 0;
+        y: 0;
+        width: root.width;
+        height: root.height;
+        title: root.pl-title;
+        save-label: root.pl-save-label;
+        name <=> root.pl-name;
+        description <=> root.pl-description;
+        public <=> root.pl-public;
+        busy: root.pl-busy;
+        message: root.pl-message;
+        save(n, d, p) => { root.pl-save(n, d, p); }
+        cancel => { root.pl-cancel(); }
+    }
+
+    if root.la-create-open: CreateRoomDialog {
+        x: 0;
+        y: 0;
+        width: root.width;
+        height: root.height;
+        busy: root.la-create-busy;
+        message: root.la-create-message;
+        name-ok: root.la-create-name-ok;
+        name <=> root.la-create-name;
+        public <=> root.la-create-public;
+        listeners-add <=> root.la-create-add;
+        listeners-control <=> root.la-create-control;
+        mine: root.la-pick-mine;
+        public-rows: root.la-pick-public;
+        pick-loading: root.la-pick-loading;
+        picked-count: root.la-pick-count;
+        pick-tab <=> root.la-pick-tab;
+        pick-query <=> root.la-pick-query;
+        name-edited(t) => { root.la-create-name-edited(t); }
+        create => { root.la-create-submit(); }
+        cancel => { root.la-create-cancel(); }
+        pick-toggle(id, p) => { root.la-pick-toggle(id, p); }
+        pick-search(q) => { root.la-pick-search(q); }
+    }
+
+    if root.la-add-open: AddSongDialog {
+        x: 0;
+        y: 0;
+        width: root.width;
+        height: root.height;
+        results: root.la-add-results;
+        added: root.la-add-added;
+        query <=> root.la-add-query;
+        search(q) => { root.la-add-search(q); }
+        pick(i) => { root.la-add-pick(i); }
+        close => { root.la-add-close(); }
+    }
+
+    if root.la-settings-open: RoomSettingsDialog {
+        x: 0;
+        y: 0;
+        width: root.width;
+        height: root.height;
+        public <=> root.la-set-public;
+        listeners-add <=> root.la-set-add;
+        listeners-control <=> root.la-set-control;
+        max-known: root.la-set-max-known;
+        max-listeners <=> root.la-set-max;
+        save => { root.la-settings-save(); }
+        cancel => { root.la-settings-cancel(); }
+    }
+
+    if root.la-addpl-open: AddPlaylistsDialog {
+        x: 0;
+        y: 0;
+        width: root.width;
+        height: root.height;
+        busy: root.la-create-busy;
+        message: root.la-create-message;
+        mine: root.la-pick-mine;
+        public-rows: root.la-pick-public;
+        pick-loading: root.la-pick-loading;
+        picked-count: root.la-pick-count;
+        pick-tab <=> root.la-pick-tab;
+        pick-query <=> root.la-pick-query;
+        submit => { root.la-addpl-submit(); }
+        cancel => { root.la-create-cancel(); }
+        pick-toggle(id, p) => { root.la-pick-toggle(id, p); }
+        pick-search(q) => { root.la-pick-search(q); }
+    }
+
+    if root.confirm-open: ConfirmDialog {
+        x: 0;
+        y: 0;
+        width: root.width;
+        height: root.height;
+        title: root.confirm-title;
+        text: root.confirm-text;
+        confirm-label: root.confirm-label;
+        busy: root.confirm-busy;
+        confirm => { root.confirm-yes(); }
+        cancel => { root.confirm-no(); }
+    }
+}

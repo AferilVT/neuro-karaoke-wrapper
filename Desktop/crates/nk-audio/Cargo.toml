@@ -1,0 +1,19 @@
+[package]
+name = "nk-audio"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+cpal = "0.18.2"
+rtrb = "0.4.1"
+symphonia = { version = "0.6.1", default-features = false, features = ["mp3", "ogg", "vorbis", "aac", "isomp4"] }
+
+[dev-dependencies]
+tiny_http = "0.12.0"
+
+[target.'cfg(windows)'.dependencies]
+ureq = { version = "3.5.2", default-features = false, features = ["native-tls"] }
+
+[target.'cfg(not(windows))'.dependencies]
+ureq = { version = "3.5.2", default-features = false, features = ["rustls", "platform-verifier"] }

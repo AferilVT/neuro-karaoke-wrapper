@@ -1,0 +1,200 @@
+import { Theme, Icons, Icon } from "../theme.slint";
+
+component PopupItem inherits Rectangle {
+    in property <string> text;
+    callback clicked();
+    height: 36px;
+    border-radius: 8px;
+    background: touch.has-hover ? Theme.bg-hover : transparent;
+    Text {
+        x: 12px;
+        text: root.text;
+        font-size: Theme.text-sm;
+        color: Theme.text-primary;
+    }
+    touch := TouchArea {
+        mouse-cursor: pointer;
+        clicked => { root.clicked(); }
+    }
+}
+
+// A playlist page's controls: Play (▾ from first / from last), Shuffle play, and a search box.
+export component PlaylistTools inherits HorizontalLayout {
+    in-out property <string> query;
+    callback play(bool); // true: from the last song back to the first
+    callback shuffle();
+    callback search(string);
+    spacing: 10px;
+    height: 40px;
+
+    Rectangle {
+        width: play-row.preferred-width;
+        border-radius: 20px;
+        background: @linear-gradient(135deg, Theme.primary 0%, Theme.primary-dark 100%);
+        border-width: 1px;
+        border-color: Theme.text-primary.with-alpha(0.18);
+        clip: true;
+        play-row := HorizontalLayout {
+            Rectangle {
+                width: play-label.preferred-width + 36px;
+                background: play-touch.has-hover ? Theme.primary-light : transparent;
+                play-label := HorizontalLayout {
+                    x: 18px;
+                    spacing: 6px;
+                    Icon {
+                        y: (parent.height - self.height) / 2;
+                        width: 20px;
+                        height: 20px;
+                        d: Icons.play;
+                        color: Theme.bg-primary;
+                    }
+                    Text {
+                        vertical-alignment: center;
+                        text: "Play";
+                        font-weight: 700;
+                        color: Theme.bg-primary;
+                    }
+                }
+                play-touch := TouchArea {
+                    mouse-cursor: pointer;
+                    clicked => { root.play(false); }
+                }
+            }
+            Rectangle {
+                width: 1px;
+                background: Theme.bg-primary.with-alpha(0.3);
+            }
+            Rectangle {
+                width: 34px;
+                background: more-touch.has-hover ? Theme.primary-light : transparent;
+                Icon {
+                    width: 20px;
+                    height: 20px;
+                    d: Icons.arrow-down;
+                    color: Theme.bg-primary;
+                }
+                more-touch := TouchArea {
+                    mouse-cursor: pointer;
+                    clicked => { order-popup.show(); }
+                }
+            }
+        }
+    }
+    order-popup := PopupWindow {
+        x: 0;
+        y: 44px;
+        width: 190px;
+        Rectangle {
+            border-radius: 10px;
+            background: Theme.bg-elevated;
+            border-width: 1px;
+            border-color: Theme.border-default;
+            drop-shadow-blur: 12px;
+            drop-shadow-color: #00000080;
+            VerticalLayout {
+                padding: 6px;
+                PopupItem {
+                    text: "Play from first";
+                    clicked => {
+                        order-popup.close();
+                        root.play(false);
+                    }
+                }
+                PopupItem {
+                    text: "Play from last";
+                    clicked => {
+                        order-popup.close();
+                        root.play(true);
+                    }
+                }
+            }
+        }
+    }
+
+    Rectangle {
+        width: shuffle-row.preferred-width + 28px;
+        border-radius: 20px;
+        background: shuffle-touch.has-hover ? Theme.bg-hover : Theme.bg-elevated;
+        border-width: 1px;
+        border-color: shuffle-touch.has-hover ? Theme.border-default : Theme.border-subtle;
+        shuffle-row := HorizontalLayout {
+            x: 14px;
+            spacing: 6px;
+            Icon {
+                y: (parent.height - self.height) / 2;
+                width: 19px;
+                height: 19px;
+                d: Icons.shuffle;
+                color: Theme.text-primary;
+            }
+            Text {
+                vertical-alignment: center;
+                text: "Shuffle";
+                font-weight: 600;
+                color: Theme.text-primary;
+            }
+        }
+        shuffle-touch := TouchArea {
+            mouse-cursor: pointer;
+            clicked => { root.shuffle(); }
+        }
+    }
+
+    Rectangle { horizontal-stretch: 1; }
+
+    Rectangle {
+        width: 260px;
+        border-radius: 20px;
+        background: Theme.bg-elevated;
+        border-width: input.has-focus ? 1.5px : 1px;
+        border-color: input.has-focus ? Theme.primary : Theme.border-subtle;
+        Icon {
+            x: 12px;
+            y: (parent.height - self.height) / 2;
+            width: 18px;
+            height: 18px;
+            d: Icons.search;
+            color: input.has-focus ? Theme.primary : Theme.text-muted;
+        }
+        input := TextInput {
+            x: 38px;
+            width: parent.width - (root.query != "" ? 68px : 50px);
+            height: 100%;
+            vertical-alignment: center;
+            single-line: true;
+            text <=> root.query;
+            font-size: Theme.text-sm;
+            color: Theme.text-primary;
+            edited => { root.search(self.text); }
+        }
+        if root.query == "": Text {
+            x: 38px;
+            height: 100%;
+            vertical-alignment: center;
+            text: "Search in playlist…";
+            font-size: Theme.text-sm;
+            color: Theme.text-muted;
+        }
+        if root.query != "": Rectangle {
+            x: parent.width - 30px;
+            y: (parent.height - self.height) / 2;
+            width: 22px;
+            height: 22px;
+            border-radius: 11px;
+            background: clr-touch.has-hover ? Theme.bg-hover : transparent;
+            Icon {
+                width: 14px;
+                height: 14px;
+                d: Icons.close;
+                color: clr-touch.has-hover ? Theme.text-primary : Theme.text-muted;
+            }
+            clr-touch := TouchArea {
+                mouse-cursor: pointer;
+                clicked => {
+                    root.query = "";
+                    root.search("");
+                }
+            }
+        }
+    }
+}

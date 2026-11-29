@@ -1,0 +1,23 @@
+[
+ {
+  "songId": "song-a",
+  "title": "Alpha Song",
+  "originalArtists": "Artist A",
+  "coverArtists": "Neuro",
+  "formattedName": "Artist A - Alpha Song (Neuro)"
+ },
+ {
+  "songId": "song-b",
+  "title": "Beta",
+  "originalArtists": "Artist B",
+  "coverArtists": "Evil",
+  "formattedName": "Artist B - Beta (Evil)"
+ },
+ {
+  "songId": "song-c",
+  "title": "愛属性 (Love Attribute)",
+  "originalArtists": "PinocchioP",
+  "coverArtists": "Evil",
+  "formattedName": "PinocchioP - 愛属性 (Love Attribute) (Evil)"
+ }
+]

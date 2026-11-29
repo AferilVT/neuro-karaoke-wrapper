@@ -1,0 +1,59 @@
+// The notification-area icon. Its own top-level component (Slint requires it), so it shares no
+// globals with AppWindow: everything it shows is pushed from Rust.
+export component Tray inherits SystemTrayIcon {
+    icon: @image-url("../assets/icon-64.png");
+    in property <string> hover-text: "NeuroKaraoke";
+    tooltip: root.hover-text;
+    in property <string> play-label: "Play";
+    in property <bool> can-skip: true;
+    in-out property <bool> close-to-tray: true;
+    in-out property <bool> on-top: false;
+    in property <string> sleep-title: "Sleep timer";
+    in property <bool> sleep-active;
+
+    callback toggle-window();
+    callback play-pause();
+    callback next();
+    callback previous();
+    callback close-to-tray-toggled();
+    callback on-top-toggled();
+    callback sleep(int); // minutes, 0 cancels
+    callback quit();
+
+    clicked => { root.toggle-window(); }
+
+    Menu {
+        MenuItem { title: root.play-label; activated => { root.play-pause(); } }
+        MenuItem { title: "Next"; enabled: root.can-skip; activated => { root.next(); } }
+        MenuItem { title: "Previous"; enabled: root.can-skip; activated => { root.previous(); } }
+        MenuSeparator {}
+        Menu {
+            title: root.sleep-title;
+            MenuItem { title: "5 minutes"; activated => { root.sleep(5); } }
+            MenuItem { title: "10 minutes"; activated => { root.sleep(10); } }
+            MenuItem { title: "15 minutes"; activated => { root.sleep(15); } }
+            MenuItem { title: "30 minutes"; activated => { root.sleep(30); } }
+            MenuItem { title: "45 minutes"; activated => { root.sleep(45); } }
+            MenuItem { title: "1 hour"; activated => { root.sleep(60); } }
+            MenuItem { title: "2 hours"; activated => { root.sleep(120); } }
+            MenuSeparator {}
+            MenuItem { title: "Cancel timer"; enabled: root.sleep-active; activated => { root.sleep(0); } }
+        }
+        MenuSeparator {}
+        MenuItem { title: "Show/Hide window"; activated => { root.toggle-window(); } }
+        MenuItem {
+            title: "Always on top";
+            checkable: true;
+            checked <=> root.on-top;
+            activated => { root.on-top-toggled(); }
+        }
+        MenuItem {
+            title: "Close to tray";
+            checkable: true;
+            checked <=> root.close-to-tray;
+            activated => { root.close-to-tray-toggled(); }
+        }
+        MenuSeparator {}
+        MenuItem { title: "Quit"; activated => { root.quit(); } }
+    }
+}

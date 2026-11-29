@@ -1,0 +1,5 @@
+{"type":"ReceiveMessageHistory","payload":{"messages":[
+{"id":"m1","userId":"u1","displayName":"Ari","avatarUrl":"https://example.test/a.png","userLevel":12,"isAdmin":false,"isGuest":false,"isBot":false,"botName":null,"content":"hello :wave:","timestamp":"2026-11-25T12:04:05.123Z","isDeleted":false},
+{"id":"m2","userId":"g-2","displayName":"Guest 42","avatarUrl":"/img/gymbag.webp","userLevel":0,"isAdmin":false,"isGuest":true,"isBot":false,"botName":null,"content":":ok_hand:","timestamp":"2026-11-25T12:05:00Z","isDeleted":false},
+{"id":"m3","userId":"bot-evil","displayName":"EvilCop","avatarUrl":"https://example.test/e.png","userLevel":0,"isAdmin":false,"isGuest":false,"isBot":true,"botName":"EvilCop","content":"Hmph.","timestamp":"2026-11-25T12:05:30Z","isDeleted":false,"replyToId":"m1","replyToDisplayName":"Ari","replyToContent":"hello :wave:"}
+],"hasMore":true,"totalCount":3}}

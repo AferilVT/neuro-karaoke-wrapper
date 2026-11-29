@@ -1,0 +1,107 @@
+import { Theme, Icons, Icon } from "../theme.slint";
+import { SongList, SongRow } from "../components/song_list.slint";
+
+// Site-styled search field: rounded, elevated, primary outline when focused.
+component SearchField inherits Rectangle {
+    in-out property <string> text;
+    callback edited(string);
+    height: 44px;
+    border-radius: 22px;
+    background: Theme.bg-elevated;
+    border-width: input.has-focus ? 1.5px : 1px;
+    border-color: input.has-focus ? Theme.primary : Theme.border-subtle;
+    HorizontalLayout {
+        padding-left: 16px;
+        padding-right: 12px;
+        spacing: 10px;
+        Icon {
+            y: (parent.height - self.height) / 2;
+            width: 20px;
+            height: 20px;
+            d: Icons.search;
+            color: input.has-focus ? Theme.primary : Theme.text-muted;
+        }
+        Rectangle {
+            horizontal-stretch: 1;
+            input := TextInput {
+                width: 100%;
+                height: 100%;
+                vertical-alignment: center;
+                text <=> root.text;
+                color: Theme.text-primary;
+                font-size: Theme.text-base;
+                single-line: true;
+                edited => { root.edited(self.text); }
+            }
+            if root.text == "": Text {
+                x: 0;
+                height: 100%;
+                text: "Songs, artists, covers…";
+                color: Theme.text-muted;
+                font-size: Theme.text-base;
+                vertical-alignment: center;
+            }
+        }
+        if root.text != "": Rectangle {
+            y: (parent.height - self.height) / 2;
+            width: 26px;
+            height: 26px;
+            border-radius: 13px;
+            background: clr-touch.has-hover ? Theme.bg-hover : transparent;
+            Icon {
+                width: 16px;
+                height: 16px;
+                d: Icons.close;
+                color: clr-touch.has-hover ? Theme.text-primary : Theme.text-muted;
+            }
+            clr-touch := TouchArea {
+                mouse-cursor: pointer;
+                clicked => {
+                    root.text = "";
+                    root.edited("");
+                }
+            }
+        }
+    }
+    public function focus-input() {
+        input.focus();
+    }
+}
+
+export component SearchScreen inherits Rectangle {
+    in-out property <string> query;
+    in property <string> summary;
+    in property <[SongRow]> results;
+    callback edited(string);
+    callback play(int);
+
+    init => { field.focus-input(); }
+    in property <int> focus-tick;
+    changed focus-tick => { field.focus-input(); }
+
+    VerticalLayout {
+        padding-left: Theme.spacing-md;
+        padding-right: Theme.spacing-md;
+        padding-top: Theme.spacing-md;
+        spacing: 12px;
+        Text {
+            text: "Search";
+            font-size: Theme.text-2xl;
+            font-weight: 700;
+            color: Theme.text-primary;
+        }
+        field := SearchField {
+            text <=> root.query;
+            edited(t) => { root.edited(t); }
+        }
+        Text {
+            text: root.summary;
+            font-size: Theme.text-xs;
+            color: Theme.text-muted;
+        }
+        SongList {
+            songs: root.results;
+            play(i) => { root.play(i); }
+        }
+    }
+}

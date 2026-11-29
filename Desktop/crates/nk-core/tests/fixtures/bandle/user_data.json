@@ -1,0 +1,35 @@
+{
+ "lastPlayed": "2026-11-25T10:01:00Z",
+ "streak": 3,
+ "gamesPlayed": 10,
+ "gamesWon": 8,
+ "lastResult": {
+  "won": true,
+  "attempts": [
+   {
+    "attemptNumber": 1,
+    "status": 0,
+    "guessedSongId": "song-a",
+    "guessedSongTitle": "Alpha Song",
+    "clipLength": 1,
+    "attemptedAt": "2026-11-25T10:00:01Z"
+   }
+  ],
+  "attemptNumber": 1,
+  "songId": "song-a",
+  "songTitle": "Alpha Song",
+  "artist": "Artist A",
+  "completedAt": "2026-11-25T10:00:02Z",
+  "timeSpent": "00:00:02",
+  "challengeDate": "2026-11-25T00:00:00Z"
+ },
+ "attemptDistribution": {
+  "1": 4,
+  "2": 2,
+  "3": 1,
+  "4": 1,
+  "5": 0,
+  "6": 0
+ },
+ "longestStreak": 5
+}

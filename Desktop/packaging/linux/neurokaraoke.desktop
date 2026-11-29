@@ -1,0 +1,10 @@
+[Desktop Entry]
+Type=Application
+Name=NeuroKaraoke
+Comment=Neuro-sama karaoke player
+Exec=/usr/bin/neurokaraoke %u
+Icon=neurokaraoke
+Terminal=false
+Categories=AudioVideo;Audio;Player;
+MimeType=x-scheme-handler/neurokaraoke;
+StartupWMClass=neurokaraoke

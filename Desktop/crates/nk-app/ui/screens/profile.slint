@@ -1,0 +1,914 @@
+import { Spinner } from "std-widgets.slint";
+import { Theme, Icons, Icon } from "../theme.slint";
+import { PrimaryButton } from "../components/primary_button.slint";
+
+export struct ProfileBadgeCell {
+    id: string,
+    name: string,
+    rarity: int, // 0 Common, 1 Rare, 2 Epic, 3 Legendary
+    stars: string,
+    unlocked: bool,
+    icon: image,
+}
+
+global RarityColors {
+    public pure function border(r: int) -> color {
+        return r == 3 ? #F59E0B : r == 2 ? #C084FC : r == 1 ? #38BDF8 : #7C8FA8;
+    }
+    public pure function glow(r: int) -> color {
+        return r == 3 ? #F59E0B55 : r == 2 ? #C084FC55 : r == 1 ? #38BDF855 : #64748B40;
+    }
+}
+
+component LimitCard inherits Rectangle {
+    in property <string> label;
+    in property <string> value;
+    in property <string> max-value;
+    in property <float> progress;
+    in property <color> bar-color: Theme.primary;
+    horizontal-stretch: 1;
+    height: 62px;
+    border-radius: 10px;
+    background: Theme.bg-primary;
+    border-width: 1px;
+    border-color: Theme.bg-elevated;
+
+    VerticalLayout {
+        padding-left: 12px;
+        padding-right: 12px;
+        padding-top: 10px;
+        padding-bottom: 10px;
+        spacing: 8px;
+        HorizontalLayout {
+            spacing: 6px;
+            Text {
+                horizontal-stretch: 1;
+                vertical-alignment: center;
+                text: root.label;
+                font-size: Theme.text-xs;
+                color: Theme.text-secondary;
+                overflow: elide;
+            }
+            HorizontalLayout {
+                spacing: 2px;
+                Text {
+                    vertical-alignment: center;
+                    text: root.value;
+                    font-size: Theme.text-xs;
+                    font-weight: 700;
+                    color: Theme.text-primary;
+                }
+                if root.max-value != "": Text {
+                    vertical-alignment: center;
+                    text: " / " + root.max-value;
+                    font-size: 11px;
+                    color: Theme.text-muted;
+                }
+            }
+        }
+        Rectangle {
+            height: 4px;
+            border-radius: 2px;
+            background: Theme.bg-elevated;
+            Rectangle {
+                x: 0;
+                width: parent.width * Math.clamp(root.progress, 0, 1);
+                height: 100%;
+                border-radius: 2px;
+                background: root.bar-color;
+            }
+        }
+    }
+}
+
+component FilterPill inherits Rectangle {
+    in property <string> text;
+    in property <bool> active;
+    callback clicked();
+    height: 30px;
+    width: label.preferred-width + 24px;
+    border-radius: 8px;
+    background: root.active ? Theme.primary : (touch.has-hover ? Theme.bg-hover : transparent);
+    label := Text {
+        text: root.text;
+        font-size: 12px;
+        font-weight: 700;
+        color: root.active ? Theme.bg-primary : Theme.text-muted;
+    }
+    touch := TouchArea {
+        mouse-cursor: pointer;
+        clicked => { root.clicked(); }
+    }
+}
+
+export component ProfileScreen inherits Rectangle {
+    in property <bool> signed-in;
+    in property <int> load-state; // 0 loading, 1 ready, 2 error
+    in property <string> error;
+
+    // Hero
+    in property <string> display-name;
+    in property <string> initials;
+    in property <image> avatar;
+    in property <int> level;
+    in property <string> unlocked-label; // "29 Unlocked Badges"
+    in property <string> neuro-coins;
+    in property <string> evil-coins;
+    in property <string> twins-coins;
+    in property <float> xp-progress;
+    in property <string> xp-label; // "27003 / 27231 XP"
+
+    // Storage & Limits
+    in property <string> songs-value;
+    in property <string> songs-max;
+    in property <float> songs-progress;
+    in property <string> storage-value;
+    in property <string> storage-max;
+    in property <float> storage-progress;
+    in property <string> playlists-value;
+    in property <string> playlists-max;
+    in property <float> playlists-progress;
+    in property <string> per-playlist-value;
+
+    // Badges
+    in property <string> collection-label; // "29 / 42"
+    in property <float> collection-progress;
+    in property <int> rarity-filter; // 0 ALL, 1 COMMON, 2 RARE, 3 EPIC, 4 LEGENDARY
+    in property <[ProfileBadgeCell]> badges;
+    in property <int> selected-index: -1;
+
+    // Selected badge detail
+    in property <bool> has-selected;
+    in property <string> sel-name;
+    in property <string> sel-rarity-label;
+    in property <int> sel-rarity;
+    in property <string> sel-stars;
+    in property <bool> sel-unlocked;
+    in property <image> sel-icon;
+    in property <string> sel-requirement;
+    in property <string> sel-progress-text;
+
+    callback retry();
+    callback open-sign-in();
+    callback set-rarity-filter(int);
+    callback select-badge(int);
+
+    if !root.signed-in: VerticalLayout {
+        alignment: center;
+        spacing: 14px;
+        Text {
+            horizontal-alignment: center;
+            text: "Sign in to view your Profile & Badges";
+            font-size: Theme.text-lg;
+            font-weight: 700;
+            color: Theme.text-primary;
+        }
+        HorizontalLayout {
+            alignment: center;
+            PrimaryButton {
+                text: "Go to Library";
+                clicked => { root.open-sign-in(); }
+            }
+        }
+    }
+
+    if root.signed-in && root.load-state == 0: VerticalLayout {
+        alignment: center;
+        spacing: 12px;
+        HorizontalLayout {
+            alignment: center;
+            Spinner { indeterminate: true; width: 40px; height: 40px; }
+        }
+        Text {
+            horizontal-alignment: center;
+            text: "Loading profile…";
+            color: Theme.text-secondary;
+        }
+    }
+
+    if root.signed-in && root.load-state == 2: VerticalLayout {
+        alignment: center;
+        spacing: 14px;
+        Text {
+            horizontal-alignment: center;
+            text: "Couldn't load your profile";
+            font-size: Theme.text-lg;
+            font-weight: 600;
+            color: Theme.text-primary;
+        }
+        Text {
+            horizontal-alignment: center;
+            text: root.error;
+            font-size: Theme.text-sm;
+            color: Theme.text-muted;
+            wrap: word-wrap;
+        }
+        HorizontalLayout {
+            alignment: center;
+            PrimaryButton {
+                text: "Retry";
+                clicked => { root.retry(); }
+            }
+        }
+    }
+
+    if root.signed-in && root.load-state == 1: Flickable {
+        x: 0;
+        y: 0;
+        width: root.width;
+        height: root.height;
+        content-height: page.preferred-height;
+
+        page := VerticalLayout {
+            width: parent.width;
+            padding: Theme.spacing-md;
+            // Room under the last row for the floating chat button (52px + its 16px gap).
+            padding-bottom: 84px;
+            spacing: 16px;
+
+            // ---- Hero Card ----
+            Rectangle {
+                border-radius: 16px;
+                background: Theme.bg-secondary;
+                border-width: 1px;
+                border-color: Theme.bg-elevated;
+
+                VerticalLayout {
+                    padding: 20px;
+                    spacing: 14px;
+
+                    HorizontalLayout {
+                        spacing: 18px;
+                        // Avatar with gradient ring + level pill
+                        Rectangle {
+                            width: 78px;
+                            height: 78px;
+                            Rectangle {
+                                x: 0;
+                                y: 0;
+                                width: 74px;
+                                height: 74px;
+                                border-radius: 37px;
+                                background: @linear-gradient(135deg, Theme.primary 0%, Theme.accent 100%);
+                                Rectangle {
+                                    x: 3px;
+                                    y: 3px;
+                                    width: 68px;
+                                    height: 68px;
+                                    border-radius: 34px;
+                                    clip: true;
+                                    background: Theme.bg-elevated;
+                                    if root.avatar.width == 0: Text {
+                                        text: root.initials == "" ? "?" : root.initials;
+                                        font-size: Theme.text-xl;
+                                        font-weight: 700;
+                                        color: Theme.text-primary;
+                                    }
+                                    if root.avatar.width > 0: Image {
+                                        width: 100%;
+                                        height: 100%;
+                                        source: root.avatar;
+                                        image-fit: ImageFit.cover;
+                                    }
+                                }
+                            }
+                            if root.level > 0: Rectangle {
+                                // Sized to its number; right edge on the avatar's edge.
+                                width: Math.max(26px, hero-level.preferred-width + 12px);
+                                x: 76px - self.width;
+                                y: 54px;
+                                height: 22px;
+                                border-radius: 11px;
+                                background: Theme.primary;
+                                border-width: 2px;
+                                border-color: Theme.bg-secondary;
+                                HorizontalLayout {
+                                    padding-left: 6px;
+                                    padding-right: 6px;
+                                    hero-level := Text {
+                                        text: root.level;
+                                        font-size: 11px;
+                                        font-weight: 700;
+                                        color: Theme.bg-primary;
+                                        vertical-alignment: center;
+                                        horizontal-alignment: center;
+                                    }
+                                }
+                            }
+                        }
+
+                        VerticalLayout {
+                            horizontal-stretch: 1;
+                            alignment: center;
+                            spacing: 8px;
+                            Text {
+                                text: root.display-name;
+                                font-size: Theme.text-xl;
+                                font-weight: 700;
+                                color: Theme.text-primary;
+                                overflow: elide;
+                            }
+                            HorizontalLayout {
+                                alignment: start;
+                                spacing: 8px;
+                                Rectangle {
+                                    height: 26px;
+                                    border-radius: 13px;
+                                    background: Theme.bg-elevated;
+                                    HorizontalLayout {
+                                        padding-left: 10px;
+                                        padding-right: 10px;
+                                        spacing: 5px;
+                                        Icon {
+                                            y: (parent.height - self.height) / 2;
+                                            width: 14px;
+                                            height: 14px;
+                                            d: Icons.check-circle;
+                                            color: Theme.primary;
+                                        }
+                                        Text {
+                                            vertical-alignment: center;
+                                            text: root.unlocked-label;
+                                            font-size: 12px;
+                                            font-weight: 600;
+                                            color: Theme.text-secondary;
+                                        }
+                                    }
+                                }
+                                if root.level > 0: Rectangle {
+                                    height: 26px;
+                                    border-radius: 13px;
+                                    background: Theme.bg-elevated;
+                                    HorizontalLayout {
+                                        padding-left: 10px;
+                                        padding-right: 10px;
+                                        spacing: 5px;
+                                        Icon {
+                                            y: (parent.height - self.height) / 2;
+                                            width: 14px;
+                                            height: 14px;
+                                            d: Icons.star;
+                                            color: Theme.accent;
+                                        }
+                                        Text {
+                                            vertical-alignment: center;
+                                            text: "Level " + root.level;
+                                            font-size: 12px;
+                                            font-weight: 600;
+                                            color: Theme.text-secondary;
+                                        }
+                                    }
+                                }
+                            }
+                            // Coins row (Neuro, Evil, Twins)
+                            HorizontalLayout {
+                                alignment: start;
+                                spacing: 14px;
+                                HorizontalLayout {
+                                    spacing: 6px;
+                                    Image {
+                                        y: (parent.height - self.height) / 2;
+                                        width: 18px;
+                                        height: 18px;
+                                        source: @image-url("../../assets/coin-neuro.png");
+                                    }
+                                    Text {
+                                        vertical-alignment: center;
+                                        text: root.neuro-coins;
+                                        font-size: 12px;
+                                        font-weight: 700;
+                                        color: #5CE1FF;
+                                    }
+                                }
+                                HorizontalLayout {
+                                    spacing: 6px;
+                                    Image {
+                                        y: (parent.height - self.height) / 2;
+                                        width: 18px;
+                                        height: 18px;
+                                        source: @image-url("../../assets/coin-evil.png");
+                                    }
+                                    Text {
+                                        vertical-alignment: center;
+                                        text: root.evil-coins;
+                                        font-size: 12px;
+                                        font-weight: 700;
+                                        color: #FF758F;
+                                    }
+                                }
+                                HorizontalLayout {
+                                    spacing: 6px;
+                                    Image {
+                                        y: (parent.height - self.height) / 2;
+                                        width: 18px;
+                                        height: 18px;
+                                        source: @image-url("../../assets/coin-twins.png");
+                                    }
+                                    Text {
+                                        vertical-alignment: center;
+                                        text: root.twins-coins;
+                                        font-size: 12px;
+                                        font-weight: 700;
+                                        color: #D8B4FE;
+                                    }
+                                }
+                            }
+                        }
+                    }
+
+                    // XP Progress bar
+                    VerticalLayout {
+                        spacing: 6px;
+                        HorizontalLayout {
+                            Text {
+                                horizontal-stretch: 1;
+                                text: "XP Progress";
+                                font-size: 11px;
+                                color: Theme.text-muted;
+                            }
+                            Text {
+                                text: root.xp-label;
+                                font-size: 11px;
+                                color: Theme.text-muted;
+                            }
+                        }
+                        Rectangle {
+                            height: 6px;
+                            border-radius: 3px;
+                            background: Theme.bg-primary;
+                            Rectangle {
+                                x: 0;
+                                width: parent.width * Math.clamp(root.xp-progress, 0, 1);
+                                height: 100%;
+                                border-radius: 3px;
+                                background: @linear-gradient(90deg, Theme.primary 0%, Theme.accent 100%);
+                            }
+                        }
+                    }
+                }
+            }
+
+            // ---- Storage & Limits ----
+            Rectangle {
+                border-radius: 14px;
+                background: Theme.bg-secondary;
+                border-width: 1px;
+                border-color: Theme.bg-elevated;
+
+                VerticalLayout {
+                    padding: 14px;
+                    spacing: 10px;
+                    Text {
+                        text: "STORAGE & LIMITS";
+                        font-size: 11px;
+                        font-weight: 700;
+                        letter-spacing: 1px;
+                        color: Theme.text-muted;
+                    }
+                    HorizontalLayout {
+                        spacing: 10px;
+                        LimitCard {
+                            label: "Songs Uploaded";
+                            value: root.songs-value;
+                            max-value: root.songs-max;
+                            progress: root.songs-progress;
+                            bar-color: Theme.primary;
+                        }
+                        LimitCard {
+                            label: "Storage Used";
+                            value: root.storage-value;
+                            max-value: root.storage-max;
+                            progress: root.storage-progress;
+                            bar-color: Theme.accent;
+                        }
+                        LimitCard {
+                            label: "Playlists";
+                            value: root.playlists-value;
+                            max-value: root.playlists-max;
+                            progress: root.playlists-progress;
+                            bar-color: #A78BFA;
+                        }
+                        LimitCard {
+                            label: "Songs per Playlist";
+                            value: root.per-playlist-value;
+                            max-value: "";
+                            progress: 1.0;
+                            bar-color: #F59E0B;
+                        }
+                    }
+                }
+            }
+
+            // ---- Tabs row ----
+            HorizontalLayout {
+                alignment: start;
+                spacing: 12px;
+                Rectangle {
+                    height: 36px;
+                    border-radius: 10px;
+                    background: @linear-gradient(90deg, Theme.primary 0%, Theme.accent 100%);
+                    HorizontalLayout {
+                        padding-left: 14px;
+                        padding-right: 14px;
+                        spacing: 6px;
+                        Icon {
+                            y: (parent.height - self.height) / 2;
+                            width: 16px;
+                            height: 16px;
+                            d: Icons.check-circle;
+                            color: Theme.bg-primary;
+                        }
+                        Text {
+                            vertical-alignment: center;
+                            text: "Badge Collection";
+                            font-size: Theme.text-xs;
+                            font-weight: 700;
+                            color: Theme.bg-primary;
+                        }
+                    }
+                }
+                Rectangle {
+                    height: 36px;
+                    border-radius: 10px;
+                    background: transparent;
+                    HorizontalLayout {
+                        padding-left: 12px;
+                        padding-right: 12px;
+                        spacing: 6px;
+                        Icon {
+                            y: (parent.height - self.height) / 2;
+                            width: 16px;
+                            height: 16px;
+                            d: Icons.shopping-bag;
+                            color: Theme.text-muted;
+                        }
+                        Text {
+                            vertical-alignment: center;
+                            text: "Inventory Shop";
+                            font-size: Theme.text-xs;
+                            color: Theme.text-muted;
+                        }
+                        Rectangle {
+                            y: (parent.height - self.height) / 2;
+                            height: 16px;
+                            border-radius: 8px;
+                            background: Theme.bg-elevated;
+                            HorizontalLayout {
+                                padding-left: 6px;
+                                padding-right: 6px;
+                                Text { text: "WEB"; font-size: 9px; font-weight: 700; color: Theme.text-muted; vertical-alignment: center; }
+                            }
+                        }
+                    }
+                }
+                Rectangle {
+                    height: 36px;
+                    border-radius: 10px;
+                    background: transparent;
+                    HorizontalLayout {
+                        padding-left: 12px;
+                        padding-right: 12px;
+                        spacing: 6px;
+                        Icon {
+                            y: (parent.height - self.height) / 2;
+                            width: 16px;
+                            height: 16px;
+                            d: Icons.gift;
+                            color: Theme.text-muted;
+                        }
+                        Text {
+                            vertical-alignment: center;
+                            text: "Gacha";
+                            font-size: Theme.text-xs;
+                            color: Theme.text-muted;
+                        }
+                        Rectangle {
+                            y: (parent.height - self.height) / 2;
+                            height: 16px;
+                            border-radius: 8px;
+                            background: Theme.bg-elevated;
+                            HorizontalLayout {
+                                padding-left: 6px;
+                                padding-right: 6px;
+                                Text { text: "SOON"; font-size: 9px; font-weight: 700; color: Theme.text-muted; vertical-alignment: center; }
+                            }
+                        }
+                    }
+                }
+            }
+
+            // ---- Badge Collection Header + Progress ----
+            VerticalLayout {
+                spacing: 8px;
+                HorizontalLayout {
+                    spacing: 8px;
+                    alignment: start;
+                    Icon {
+                        y: (parent.height - self.height) / 2;
+                        width: 22px;
+                        height: 22px;
+                        d: Icons.check-circle;
+                        color: Theme.primary;
+                    }
+                    Text {
+                        vertical-alignment: center;
+                        text: "Badge Collection";
+                        font-size: Theme.text-xl;
+                        font-weight: 700;
+                        color: @linear-gradient(90deg, Theme.text-primary 0%, Theme.primary 100%);
+                    }
+                }
+                VerticalLayout {
+                    width: 280px;
+                    spacing: 4px;
+                    HorizontalLayout {
+                        Text {
+                            horizontal-stretch: 1;
+                            text: "Collection Progress";
+                            font-size: 11px;
+                            color: Theme.text-muted;
+                        }
+                        Text {
+                            text: root.collection-label;
+                            font-size: 11px;
+                            font-weight: 700;
+                            color: Theme.primary;
+                        }
+                    }
+                    Rectangle {
+                        height: 6px;
+                        border-radius: 3px;
+                        background: Theme.bg-elevated;
+                        Rectangle {
+                            x: 0;
+                            width: parent.width * Math.clamp(root.collection-progress, 0, 1);
+                            height: 100%;
+                            border-radius: 3px;
+                            background: @linear-gradient(90deg, Theme.primary 0%, Theme.accent 100%);
+                        }
+                    }
+                }
+            }
+
+            // ---- Rarity Filters ----
+            HorizontalLayout {
+                alignment: start;
+                spacing: 6px;
+                FilterPill { text: "ALL"; active: root.rarity-filter == 0; clicked => { root.set-rarity-filter(0); } }
+                FilterPill { text: "COMMON"; active: root.rarity-filter == 1; clicked => { root.set-rarity-filter(1); } }
+                FilterPill { text: "RARE"; active: root.rarity-filter == 2; clicked => { root.set-rarity-filter(2); } }
+                FilterPill { text: "EPIC"; active: root.rarity-filter == 3; clicked => { root.set-rarity-filter(3); } }
+                FilterPill { text: "LEGENDARY"; active: root.rarity-filter == 4; clicked => { root.set-rarity-filter(4); } }
+            }
+
+            // ---- Badge Grid + Detail Card ----
+            HorizontalLayout {
+                spacing: 16px;
+                alignment: stretch;
+
+                // Left: Badge Grid
+                grid-card := Rectangle {
+                    horizontal-stretch: 1;
+                    border-radius: 14px;
+                    background: Theme.bg-secondary;
+                    border-width: 1px;
+                    border-color: Theme.bg-elevated;
+                    property <int> cols: Math.max(4, Math.floor((self.width - 32px) / 80px));
+                    min-height: Math.max(240px, Math.ceil(root.badges.length / cols) * 90px + 32px);
+
+                    if root.badges.length == 0: Text {
+                        text: "No badges in this category.";
+                        font-size: Theme.text-sm;
+                        color: Theme.text-muted;
+                    }
+
+                    for badge[i] in root.badges: Rectangle {
+                        x: 16px + Math.mod(i, grid-card.cols) * 80px;
+                        y: 16px + Math.floor(i / grid-card.cols) * 90px;
+                        width: 74px;
+                        height: 82px;
+                        border-radius: 12px;
+                        background: i == root.selected-index ? Theme.primary.transparentize(0.88)
+                            : cell-touch.has-hover ? Theme.bg-hover.transparentize(0.5) : transparent;
+                        border-width: i == root.selected-index ? 1.5px : 0px;
+                        border-color: Theme.primary;
+
+                        cell-touch := TouchArea {
+                            mouse-cursor: pointer;
+                            clicked => { root.select-badge(i); }
+                        }
+
+                        // Circular badge art or lock
+                        Rectangle {
+                            x: (parent.width - self.width) / 2;
+                            y: 6px;
+                            width: 56px;
+                            height: 56px;
+                            border-radius: 28px;
+                            background: badge.unlocked ? Theme.bg-elevated : Theme.bg-primary;
+                            border-width: 2px;
+                            border-color: badge.unlocked ? RarityColors.border(badge.rarity) : Theme.bg-hover;
+                            drop-shadow-blur: badge.unlocked ? 10px : 0px;
+                            drop-shadow-color: RarityColors.glow(badge.rarity);
+                            clip: true;
+
+                            if badge.unlocked && badge.icon.width > 0: Image {
+                                width: 100%;
+                                height: 100%;
+                                source: badge.icon;
+                                image-fit: ImageFit.cover;
+                            }
+                            if badge.unlocked && badge.icon.width == 0: Icon {
+                                width: 24px;
+                                height: 24px;
+                                d: Icons.star;
+                                color: RarityColors.border(badge.rarity);
+                            }
+                            if !badge.unlocked: Icon {
+                                width: 20px;
+                                height: 20px;
+                                d: Icons.lock;
+                                color: Theme.text-secondary;
+                            }
+                        }
+
+                        Text {
+                            y: 65px;
+                            width: 100%;
+                            horizontal-alignment: center;
+                            text: badge.stars;
+                            font-size: 10px;
+                            color: badge.unlocked ? RarityColors.border(badge.rarity) : Theme.text-muted;
+                        }
+                    }
+                }
+
+                // Right: Selected Badge Detail Card
+                Rectangle {
+                    width: 290px;
+                    border-radius: 14px;
+                    background: Theme.bg-secondary;
+                    border-width: 1px;
+                    border-color: Theme.bg-elevated;
+
+                    // One layout that is always there, so the card grows with what it shows
+                    // (content inside a bare `if` doesn't size its parent and spilled out).
+                    VerticalLayout {
+                    padding: 20px;
+
+                    if !root.has-selected: Text {
+                        vertical-stretch: 1;
+                        horizontal-alignment: center;
+                        vertical-alignment: center;
+                        text: "Select a badge to inspect it.";
+                        font-size: Theme.text-sm;
+                        color: Theme.text-muted;
+                    }
+
+                    if root.has-selected: VerticalLayout {
+                        spacing: 14px;
+                        alignment: start;
+
+                        // Large badge artwork
+                        HorizontalLayout {
+                            alignment: center;
+                            Rectangle {
+                                width: 124px;
+                                height: 124px;
+                                border-radius: 62px;
+                                background: root.sel-unlocked ? Theme.bg-elevated : Theme.bg-primary;
+                                border-width: 3px;
+                                border-color: root.sel-unlocked ? RarityColors.border(root.sel-rarity) : Theme.bg-hover;
+                                drop-shadow-blur: root.sel-unlocked ? 16px : 0px;
+                                drop-shadow-color: RarityColors.glow(root.sel-rarity);
+                                clip: true;
+
+                                if root.sel-unlocked && root.sel-icon.width > 0: Image {
+                                    width: 100%;
+                                    height: 100%;
+                                    source: root.sel-icon;
+                                    image-fit: ImageFit.cover;
+                                }
+                                if root.sel-unlocked && root.sel-icon.width == 0: Icon {
+                                    width: 44px;
+                                    height: 44px;
+                                    d: Icons.star;
+                                    color: RarityColors.border(root.sel-rarity);
+                                }
+                                if !root.sel-unlocked: Icon {
+                                    width: 36px;
+                                    height: 36px;
+                                    d: Icons.lock;
+                                    color: Theme.text-secondary;
+                                }
+                            }
+                        }
+
+                        VerticalLayout {
+                            spacing: 4px;
+                            Text {
+                                horizontal-alignment: center;
+                                text: root.sel-stars;
+                                font-size: 12px;
+                                color: root.sel-unlocked ? RarityColors.border(root.sel-rarity) : Theme.text-muted;
+                            }
+                            Text {
+                                horizontal-alignment: center;
+                                text: root.sel-name;
+                                font-size: Theme.text-lg;
+                                font-weight: 700;
+                                color: Theme.text-primary;
+                                wrap: word-wrap;
+                            }
+                        }
+
+                        // Rarity box
+                        Rectangle {
+                            border-radius: 10px;
+                            background: Theme.bg-primary;
+                            border-width: 1px;
+                            border-color: Theme.bg-elevated;
+                            HorizontalLayout {
+                                padding: 12px;
+                                spacing: 8px;
+                                VerticalLayout {
+                                    horizontal-stretch: 1;
+                                    spacing: 2px;
+                                    Text { text: "Rarity"; font-size: 11px; color: Theme.text-muted; }
+                                    Text {
+                                        text: root.sel-rarity-label;
+                                        font-size: Theme.text-sm;
+                                        font-weight: 600;
+                                        color: RarityColors.border(root.sel-rarity);
+                                    }
+                                }
+                                if root.sel-unlocked: Icon {
+                                    y: (parent.height - self.height) / 2;
+                                    width: 18px;
+                                    height: 18px;
+                                    d: Icons.check-circle;
+                                    color: Theme.text-secondary;
+                                }
+                            }
+                        }
+
+                        // Unlock requirement box
+                        Rectangle {
+                            border-radius: 10px;
+                            background: Theme.bg-primary;
+                            border-width: 1px;
+                            border-color: Theme.bg-elevated;
+                            VerticalLayout {
+                                padding: 12px;
+                                spacing: 4px;
+                                Text {
+                                    text: root.sel-unlocked ? "You Unlocked This By:" : "How to Unlock:";
+                                    font-size: 11px;
+                                    color: Theme.text-muted;
+                                }
+                                Text {
+                                    text: root.sel-requirement;
+                                    font-size: Theme.text-sm;
+                                    color: Theme.text-primary;
+                                    wrap: word-wrap;
+                                }
+                                if !root.sel-unlocked && root.sel-progress-text != "": Text {
+                                    text: root.sel-progress-text;
+                                    font-size: 11px;
+                                    color: Theme.primary;
+                                }
+                            }
+                        }
+
+                        // Status pill
+                        Rectangle {
+                            height: 40px;
+                            border-radius: 10px;
+                            background: root.sel-unlocked ? Theme.primary : Theme.bg-elevated;
+                            HorizontalLayout {
+                                alignment: center;
+                                spacing: 6px;
+                                Icon {
+                                    y: (parent.height - self.height) / 2;
+                                    width: 16px;
+                                    height: 16px;
+                                    d: root.sel-unlocked ? Icons.check-circle : Icons.lock;
+                                    color: root.sel-unlocked ? Theme.bg-primary : Theme.text-muted;
+                                }
+                                Text {
+                                    vertical-alignment: center;
+                                    text: root.sel-unlocked ? "ACHIEVED" : "LOCKED";
+                                    font-size: Theme.text-xs;
+                                    font-weight: 700;
+                                    letter-spacing: 1px;
+                                    color: root.sel-unlocked ? Theme.bg-primary : Theme.text-muted;
+                                }
+                            }
+                        }
+                    }
+                    }
+                }
+            }
+        }
+    }
+}

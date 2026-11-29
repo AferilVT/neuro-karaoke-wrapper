@@ -1,0 +1,406 @@
+import { Spinner } from "std-widgets.slint";
+import { Theme, Icons, Icon } from "../theme.slint";
+import { IconButton, Bar, Fmt } from "../components/player_bar.slint";
+import { QueueActions } from "../components/song_list.slint";
+
+// Now Playing, laid out like the Android TV screen: blurred cover behind everything,
+// cover + transport on the left, synced lyrics on the right.
+export component NowPlayingScreen inherits Rectangle {
+    in property <image> cover;
+    in property <image> backdrop;
+    in property <string> title;
+    in property <string> artist;
+    in property <string> credit;
+    in property <[string]> lines;
+    in property <bool> synced;
+    in property <int> active: -1;
+    in property <int> status; // 0 loading, 1 ready, 2 message
+    in property <string> message;
+    in property <string> source-credit;
+
+    // Transport (the window's player state)
+    in property <bool> playing;
+    in property <bool> shuffle;
+    in property <int> repeat; // 0 off, 1 one, 2 all
+    in property <int> position-ms;
+    in property <int> duration-ms;
+    in property <bool> fullscreen;
+    // Visualizer: 64 bars, 0..1, mirrored (bass in the middle)
+    in property <[float]> bars;
+    in property <bool> viz-on;
+    callback toggle-viz();
+    callback open-effects();
+    callback play-pause();
+    callback next();
+    callback previous();
+    callback seek(int);
+    callback toggle-shuffle();
+    callback cycle-repeat();
+    callback seek-line(int);
+    callback toggle-fullscreen();
+
+    // Esc leaves fullscreen.
+    changed fullscreen => {
+        if root.fullscreen {
+            keys.focus();
+        }
+    }
+    keys := FocusScope {
+        width: 0px;
+        height: 0px;
+        key-pressed(e) => {
+            if e.text == Key.Escape && root.fullscreen {
+                root.toggle-fullscreen();
+                return accept;
+            }
+            return reject;
+        }
+    }
+
+    // New song or seek before the first line: back to the top.
+    changed active => {
+        if root.active < 0 {
+            flick.content-y = 0;
+        }
+    }
+
+    // Puts the line whose centre is at `centre-y` (in the lyrics column) in the middle.
+    function centre-lyric(centre-y: length) {
+        flick.content-y = Math.max(Math.min(0px, flick.height / 2 - centre-y), flick.height - flick.content-height);
+    }
+    // Fullscreen or a resize moves every line: keep the highlighted one centred.
+    property <length> lyrics-height: flick.height;
+    property <int> recentre-tick;
+    changed lyrics-height => {
+        root.recentre-tick += 1;
+    }
+
+    // Backdrop: the cover, blurred (made in Rust) and stretched, under a darkening scrim.
+    if root.backdrop.width > 0: Image {
+        width: 100%;
+        height: 100%;
+        source: root.backdrop;
+        image-fit: ImageFit.cover;
+    }
+    Rectangle {
+        background: @linear-gradient(180deg, Theme.bg-primary.with-alpha(0.55) 0%, Theme.bg-primary.with-alpha(0.86) 100%);
+    }
+
+    // Visualizer bars along the bottom, behind everything else.
+    if root.viz-on && root.bars.length > 0: HorizontalLayout {
+        y: root.height - self.height;
+        height: root.height * 0.32;
+        padding-left: Theme.spacing-md;
+        padding-right: Theme.spacing-md;
+        spacing: 3px;
+        for b in root.bars: Rectangle {
+            horizontal-stretch: 1;
+            Rectangle {
+                y: parent.height - self.height;
+                height: parent.height * b;
+                border-radius: 2px;
+                background: @linear-gradient(0deg, Theme.primary.with-alpha(0.55) 0%, Theme.primary.with-alpha(0.15) 100%);
+            }
+        }
+    }
+
+    HorizontalLayout {
+        padding: Theme.spacing-md;
+        spacing: Theme.spacing-md;
+
+        // LEFT: cover, song, progress, transport
+        // Fixed 42 / 58 split of the space inside the padding, whatever the content wants.
+        VerticalLayout {
+            width: (root.width - 3 * Theme.spacing-md) * 0.42;
+            alignment: center;
+            spacing: 6px;
+            padding-left: Theme.spacing-md;
+            padding-right: Theme.spacing-md;
+            HorizontalLayout {
+                alignment: center;
+                Rectangle {
+                    property <length> side: Math.min(300px, Math.max(160px, root.width * 0.42 - 3 * Theme.spacing-md));
+                    width: self.side;
+                    height: self.side;
+                    border-radius: 18px;
+                    clip: true;
+                    background: Theme.bg-elevated;
+                    border-width: 1px;
+                    border-color: Theme.border-default;
+                    if root.cover.width == 0: Icon {
+                        width: 96px;
+                        height: 96px;
+                        d: Icons.music-note;
+                        color: Theme.text-muted;
+                    }
+                    Image {
+                        width: 100%;
+                        height: 100%;
+                        source: root.cover;
+                        image-fit: ImageFit.cover;
+                    }
+                }
+            }
+            Rectangle { height: 14px; }
+            Text {
+                text: root.title;
+                font-size: Theme.text-2xl;
+                font-weight: 700;
+                color: Theme.text-primary;
+                horizontal-alignment: center;
+                wrap: word-wrap;
+                overflow: elide;
+                max-height: Theme.text-2xl * 2.6;
+            }
+            Text {
+                text: root.artist;
+                font-size: Theme.text-lg;
+                color: Theme.text-secondary;
+                horizontal-alignment: center;
+                overflow: elide;
+            }
+            if root.credit != "": Text {
+                text: root.credit;
+                font-size: Theme.text-sm;
+                color: Theme.text-muted;
+                horizontal-alignment: center;
+                overflow: elide;
+            }
+            Rectangle { height: 8px; }
+            Bar {
+                value: root.duration-ms > 0 ? root.position-ms / root.duration-ms : 0;
+                picked(v) => { root.seek(v * root.duration-ms); }
+            }
+            HorizontalLayout {
+                Text {
+                    text: Fmt.time(root.position-ms);
+                    font-size: Theme.text-xs;
+                    color: Theme.text-secondary;
+                }
+                Text {
+                    horizontal-stretch: 1;
+                    horizontal-alignment: right;
+                    text: Fmt.time(root.duration-ms);
+                    font-size: Theme.text-xs;
+                    color: Theme.text-secondary;
+                }
+            }
+            Rectangle { height: 6px; }
+            HorizontalLayout {
+                alignment: space-around;
+                VerticalLayout {
+                    alignment: center;
+                    IconButton {
+                        width: 48px;
+                        height: 48px;
+                        border-radius: 24px;
+                        icon: Icons.shuffle;
+                        icon-size: 28px;
+                        active: root.shuffle;
+                        clicked => { root.toggle-shuffle(); }
+                    }
+                }
+                VerticalLayout {
+                    alignment: center;
+                    IconButton {
+                        width: 52px;
+                        height: 52px;
+                        border-radius: 26px;
+                        icon: Icons.previous;
+                        icon-size: 36px;
+                        clicked => { root.previous(); }
+                    }
+                }
+                Rectangle {
+                    width: 64px;
+                    height: 64px;
+                    border-radius: 32px;
+                    background: play-touch.pressed ? Theme.primary-dark
+                        : play-touch.has-hover ? @linear-gradient(135deg, Theme.primary-light 0%, Theme.primary 100%)
+                        : @linear-gradient(135deg, Theme.primary 0%, Theme.primary-dark 100%);
+                    border-width: 1px;
+                    border-color: Theme.text-primary.with-alpha(0.2);
+                    Icon {
+                        width: 36px;
+                        height: 36px;
+                        d: root.playing ? Icons.pause : Icons.play;
+                        color: Theme.bg-primary;
+                    }
+                    play-touch := TouchArea {
+                        mouse-cursor: pointer;
+                        clicked => { root.play-pause(); }
+                    }
+                }
+                VerticalLayout {
+                    alignment: center;
+                    IconButton {
+                        width: 52px;
+                        height: 52px;
+                        border-radius: 26px;
+                        icon: Icons.next;
+                        icon-size: 36px;
+                        clicked => { root.next(); }
+                    }
+                }
+                VerticalLayout {
+                    alignment: center;
+                    IconButton {
+                        width: 48px;
+                        height: 48px;
+                        border-radius: 24px;
+                        icon: root.repeat == 1 ? Icons.repeat-one : Icons.repeat;
+                        icon-size: 28px;
+                        active: root.repeat != 0;
+                        clicked => { root.cycle-repeat(); }
+                    }
+                }
+            }
+            Rectangle { height: 10px; }
+            HorizontalLayout {
+                alignment: center;
+                Rectangle {
+                    border-radius: 22px;
+                    border-width: 1px;
+                    border-color: fs-touch.has-hover ? Theme.primary : Theme.border-default;
+                    background: fs-touch.has-hover ? Theme.primary : Theme.bg-elevated.with-alpha(0.65);
+                    HorizontalLayout {
+                        padding-left: 18px;
+                        padding-right: 18px;
+                        padding-top: 10px;
+                        padding-bottom: 10px;
+                        spacing: 8px;
+                        Icon {
+                            width: 22px;
+                            height: 22px;
+                            d: root.fullscreen ? Icons.fullscreen-exit : Icons.fullscreen;
+                            color: fs-touch.has-hover ? Theme.bg-primary : Theme.text-primary;
+                        }
+                        Text {
+                            vertical-alignment: center;
+                            text: root.fullscreen ? "Exit" : "Fullscreen";
+                            font-weight: 600;
+                            color: fs-touch.has-hover ? Theme.bg-primary : Theme.text-primary;
+                        }
+                    }
+                    fs-touch := TouchArea {
+                        mouse-cursor: pointer;
+                        clicked => { root.toggle-fullscreen(); }
+                    }
+                }
+                Rectangle { width: 8px; }
+                IconButton {
+                    y: (parent.height - self.height) / 2;
+                    width: 44px;
+                    height: 44px;
+                    border-radius: 22px;
+                    icon: Icons.tune;
+                    clicked => { root.open-effects(); }
+                }
+                IconButton {
+                    y: (parent.height - self.height) / 2;
+                    width: 44px;
+                    height: 44px;
+                    border-radius: 22px;
+                    icon: Icons.stats;
+                    active: root.viz-on;
+                    clicked => { root.toggle-viz(); }
+                }
+                np-more := IconButton {
+                    y: (parent.height - self.height) / 2;
+                    width: 44px;
+                    height: 44px;
+                    border-radius: 22px;
+                    icon: Icons.more;
+                    clicked => {
+                        QueueActions.menu(-1, 0, self.absolute-position.x + self.width, self.absolute-position.y + self.height);
+                    }
+                }
+            }
+        }
+
+        // RIGHT: lyrics
+        VerticalLayout {
+            horizontal-stretch: 1;
+            spacing: 8px;
+            padding-left: Theme.spacing-md;
+            if root.status == 0: VerticalLayout {
+                alignment: center;
+                vertical-stretch: 1;
+                HorizontalLayout {
+                    alignment: center;
+                    Spinner {
+                        indeterminate: true;
+                        width: 36px;
+                        height: 36px;
+                    }
+                }
+                Text {
+                    horizontal-alignment: center;
+                    text: "Loading lyrics…";
+                    color: Theme.text-secondary;
+                }
+            }
+            if root.status == 2: VerticalLayout {
+                alignment: center;
+                vertical-stretch: 1;
+                Text {
+                    horizontal-alignment: center;
+                    text: root.message;
+                    color: Theme.text-secondary;
+                    wrap: word-wrap;
+                }
+            }
+            // Fixed frame so the Flickable's size never comes from its own content.
+            Rectangle {
+                visible: root.status == 1;
+                vertical-stretch: root.status == 1 ? 1 : 0;
+                flick := Flickable {
+                    x: 0;
+                    y: 0;
+                    width: parent.width;
+                    height: parent.height;
+                    content-height: column.preferred-height;
+                    animate content-y { duration: 250ms; easing: ease-out; }
+                    column := VerticalLayout {
+                        width: flick.width;
+                        // Room above and below so the first and last lines can sit centred.
+                        padding-top: flick.height / 2 - 24px;
+                        padding-bottom: flick.height / 2 - 24px;
+                        spacing: 16px;
+                        for line[i] in root.lines: Text {
+                            property <bool> is-active: root.synced && i == root.active;
+                            property <bool> is-past: root.synced && root.active >= 0 && i < root.active;
+                            changed is-active => {
+                                if self.is-active {
+                                    root.centre-lyric(self.y + self.height / 2);
+                                }
+                            }
+                            property <int> tick: root.recentre-tick;
+                            changed tick => {
+                                if self.is-active {
+                                    root.centre-lyric(self.y + self.height / 2);
+                                }
+                            }
+                            text: line;
+                            wrap: word-wrap;
+                            font-size: self.is-active ? Theme.text-2xl : Theme.text-xl;
+                            font-weight: self.is-active ? 700 : 600;
+                            color: Theme.text-primary;
+                            opacity: !root.synced || self.is-active ? 1 : self.is-past ? 0.35 : 0.55;
+                            TouchArea {
+                                enabled: root.synced;
+                                mouse-cursor: root.synced ? pointer : default;
+                                clicked => { root.seek-line(i); }
+                            }
+                        }
+                    }
+                }
+            }
+            if root.status == 1 && root.source-credit != "": Text {
+                text: root.source-credit;
+                font-size: Theme.text-xs;
+                color: Theme.text-secondary;
+            }
+        }
+    }
+}

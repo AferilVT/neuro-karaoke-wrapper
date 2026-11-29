@@ -1,0 +1,65 @@
+{
+ "won": false,
+ "attempts": [
+  {
+   "attemptNumber": 1,
+   "status": 2,
+   "guessedSongId": null,
+   "guessedSongTitle": null,
+   "clipLength": 1,
+   "attemptedAt": "2026-11-25T10:00:00Z"
+  },
+  {
+   "attemptNumber": 2,
+   "status": 2,
+   "guessedSongId": null,
+   "guessedSongTitle": null,
+   "clipLength": 2,
+   "attemptedAt": "2026-11-25T10:00:00Z"
+  },
+  {
+   "attemptNumber": 3,
+   "status": 2,
+   "guessedSongId": null,
+   "guessedSongTitle": null,
+   "clipLength": 3,
+   "attemptedAt": "2026-11-25T10:00:00Z"
+  },
+  {
+   "attemptNumber": 4,
+   "status": 2,
+   "guessedSongId": null,
+   "guessedSongTitle": null,
+   "clipLength": 4,
+   "attemptedAt": "2026-11-25T10:00:00Z"
+  },
+  {
+   "attemptNumber": 5,
+   "status": 2,
+   "guessedSongId": null,
+   "guessedSongTitle": null,
+   "clipLength": 5,
+   "attemptedAt": "2026-11-25T10:00:00Z"
+  },
+  {
+   "attemptNumber": 6,
+   "status": 2,
+   "guessedSongId": null,
+   "guessedSongTitle": null,
+   "clipLength": 6,
+   "attemptedAt": "2026-11-25T10:00:00Z"
+  }
+ ],
+ "mediaListDTO": null,
+ "attemptNumber": 6,
+ "songId": "song-c",
+ "songTitle": "愛属性 (Love Attribute)",
+ "artist": {
+  "id": "x",
+  "name": "PinocchioP"
+ },
+ "completedAt": "2026-11-25T10:01:00Z",
+ "timeSpent": "00:01:00",
+ "challengeDate": "2026-11-25T00:00:00Z",
+ "invalidChallengeReimbursement": 0
+}

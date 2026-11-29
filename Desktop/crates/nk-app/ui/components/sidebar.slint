@@ -1,0 +1,396 @@
+import { Theme, Icons, Icon } from "../theme.slint";
+
+export struct NavItem {
+    label: string,
+    icon: string,
+    enabled: bool,
+    // The screen it opens (the list order need not match screen numbers).
+    screen: int,
+    // Starts a new group with this heading (empty: same group as the row above).
+    section: string,
+}
+
+component NavRow inherits Rectangle {
+    in property <NavItem> item;
+    in property <bool> active;
+    in property <bool> collapsed;
+    callback clicked();
+    callback hover-changed(bool, string, length);
+
+    // Shrinks in short windows so all entries still fit above Settings.
+    min-height: 26px;
+    preferred-height: 36px;
+    max-height: 36px;
+    border-radius: 10px;
+    background: root.active ? Theme.primary-soft
+        : (touch.has-hover && item.enabled) ? Theme.surface-subtle : transparent;
+    animate background { duration: 120ms; }
+
+    property <bool> hovered: touch.has-hover;
+    changed hovered => {
+        root.hover-changed(self.hovered, root.item.label, self.absolute-position.y + self.height / 2);
+    }
+
+    if !root.collapsed: HorizontalLayout {
+        padding-left: 12px;
+        padding-right: 10px;
+        spacing: 14px;
+        alignment: start;
+        Icon {
+            y: (parent.height - self.height) / 2;
+            width: 19px;
+            height: 19px;
+            d: root.item.icon;
+            color: root.active ? Theme.primary
+                : touch.has-hover && root.item.enabled ? Theme.text-primary
+                : root.item.enabled ? Theme.text-secondary : Theme.text-muted;
+        }
+        Text {
+            vertical-alignment: center;
+            text: root.item.label;
+            font-size: Theme.text-sm;
+            font-weight: root.active ? 600 : 500;
+            color: root.active ? Theme.primary
+                : touch.has-hover && root.item.enabled ? Theme.text-primary
+                : root.item.enabled ? Theme.text-secondary : Theme.text-muted;
+            overflow: elide;
+        }
+    }
+
+    if root.collapsed: Icon {
+        x: (parent.width - self.width) / 2;
+        y: (parent.height - self.height) / 2;
+        width: 20px;
+        height: 20px;
+        d: root.item.icon;
+        color: root.active ? Theme.primary
+            : touch.has-hover && root.item.enabled ? Theme.text-primary
+            : root.item.enabled ? Theme.text-secondary : Theme.text-muted;
+    }
+
+    touch := TouchArea {
+        enabled: root.item.enabled;
+        mouse-cursor: root.item.enabled ? pointer : default;
+        clicked => { root.clicked(); }
+    }
+}
+
+export component Sidebar inherits Rectangle {
+    in property <[NavItem]> items;
+    in-out property <int> current;
+    in-out property <bool> collapsed: false;
+    in property <bool> signed-in;
+    in property <string> user-name;
+    in property <string> user-initials;
+    in property <image> user-avatar;
+    in property <int> user-level;
+    in property <bool> user-menu-open;
+    // Floating tooltip for collapsed rail mode (rendered in AppWindow above content).
+    out property <string> hover-tip: "";
+    out property <length> hover-tip-y: 0px;
+    callback navigate(int);
+    callback toggle-user-menu();
+    callback open-sign-in();
+
+    width: root.collapsed ? Theme.sidebar-collapsed-width : Theme.sidebar-width;
+    // A panel on the window canvas, like the page beside it.
+    background: Theme.bg-primary;
+    border-radius: Theme.panel-radius;
+
+    changed collapsed => {
+        root.hover-tip = "";
+    }
+
+    function report-hover(on: bool, label: string, cy: length) {
+        if on && root.collapsed {
+            root.hover-tip = label;
+            root.hover-tip-y = cy;
+        } else if !on && root.hover-tip == label {
+            root.hover-tip = "";
+        }
+    }
+
+    VerticalLayout {
+        padding-left: root.collapsed ? 10px : 12px;
+        padding-right: root.collapsed ? 10px : 12px;
+        padding-top: 8px;
+        padding-bottom: 10px;
+        spacing: 2px;
+
+        // Brand header + collapse toggle
+        if !root.collapsed: HorizontalLayout {
+            height: 52px;
+            padding-left: 6px;
+            padding-right: 2px;
+            padding-bottom: 6px;
+            spacing: 10px;
+            alignment: start;
+            Image {
+                y: (parent.height - self.height) / 2;
+                width: 32px;
+                height: 32px;
+                source: Theme.logo;
+                image-fit: contain;
+            }
+            Text {
+                horizontal-stretch: 1;
+                vertical-alignment: center;
+                text: "NeuroKaraoke";
+                font-size: Theme.text-lg;
+                font-weight: 700;
+                color: @linear-gradient(90deg, Theme.primary 0%, Theme.accent 100%);
+                overflow: elide;
+            }
+            Rectangle {
+                y: (parent.height - self.height) / 2;
+                width: 30px;
+                height: 30px;
+                border-radius: 8px;
+                background: col-touch.has-hover ? Theme.bg-hover : transparent;
+                Icon {
+                    width: 18px;
+                    height: 18px;
+                    d: Icons.sidebar-collapse;
+                    color: col-touch.has-hover ? Theme.text-primary : Theme.text-muted;
+                }
+                col-touch := TouchArea {
+                    mouse-cursor: pointer;
+                    clicked => { root.collapsed = true; }
+                }
+            }
+        }
+
+        if root.collapsed: VerticalLayout {
+            padding-top: 2px;
+            padding-bottom: 8px;
+            spacing: 8px;
+            HorizontalLayout {
+                alignment: center;
+                Rectangle {
+                    width: 36px;
+                    height: 36px;
+                    border-radius: 10px;
+                    background: logo-touch.has-hover ? Theme.surface-subtle : transparent;
+                    Image {
+                        width: 30px;
+                        height: 30px;
+                        source: Theme.logo;
+                        image-fit: contain;
+                    }
+                    logo-touch := TouchArea {
+                        mouse-cursor: pointer;
+                        clicked => { root.collapsed = false; }
+                    }
+                }
+            }
+            HorizontalLayout {
+                alignment: center;
+                Rectangle {
+                    width: 40px;
+                    height: 28px;
+                    border-radius: 8px;
+                    background: exp-touch.has-hover ? Theme.bg-hover : Theme.surface-subtle;
+                    border-width: 1px;
+                    border-color: Theme.border-subtle;
+                    property <bool> exp-hov: exp-touch.has-hover;
+                    changed exp-hov => {
+                        root.report-hover(self.exp-hov, "Expand sidebar", self.absolute-position.y + self.height / 2);
+                    }
+                    Icon {
+                        width: 18px;
+                        height: 18px;
+                        d: Icons.sidebar-expand;
+                        color: exp-touch.has-hover ? Theme.primary : Theme.text-secondary;
+                    }
+                    exp-touch := TouchArea {
+                        mouse-cursor: pointer;
+                        clicked => { root.collapsed = false; }
+                    }
+                }
+            }
+        }
+
+        // The items scroll when the window is too short even for their smallest size (the player
+        // bar and the account rows below always stay in view).
+        nav-flick := Flickable {
+            vertical-stretch: 1;
+            min-height: 0px;
+            // Rows shrink toward their minimum first; only below that does the list scroll.
+            content-height: nav.height;
+            nav := VerticalLayout {
+                width: parent.width;
+                height: Math.max(nav-flick.height, self.min-height);
+                spacing: 2px;
+                alignment: start;
+                for item in root.items: VerticalLayout {
+                    spacing: 2px;
+                    // Group heading; in the narrow rail a short line instead.
+                    if item.section != "" && !root.collapsed: HorizontalLayout {
+                        min-height: 18px;
+                        preferred-height: 30px;
+                        max-height: 30px;
+                        // Lines up with the rows' icons.
+                        padding-left: 12px;
+                        padding-bottom: 4px;
+                        Text {
+                            vertical-alignment: bottom;
+                            text: item.section;
+                            font-size: 11px;
+                            font-weight: 700;
+                            letter-spacing: 0.8px;
+                            color: Theme.text-muted;
+                        }
+                    }
+                    if item.section != "" && root.collapsed: Rectangle {
+                        height: 13px;
+                        Rectangle {
+                            x: 10px;
+                            y: 6px;
+                            width: parent.width - 20px;
+                            height: 1px;
+                            background: Theme.border-subtle;
+                        }
+                    }
+                    NavRow {
+                        item: item;
+                        active: item.screen == root.current;
+                        collapsed: root.collapsed;
+                        hover-changed(on, lbl, cy) => { root.report-hover(on, lbl, cy); }
+                        clicked => {
+                            root.current = item.screen;
+                            root.navigate(item.screen);
+                        }
+                    }
+                }
+            }
+        }
+
+        // Divider above user chip & Settings
+        Rectangle {
+            height: 7px;
+            Rectangle {
+                y: 3px;
+                height: 1px;
+                background: Theme.border-subtle;
+            }
+        }
+
+        // User chip above Settings (matches site's sidebar bottom card)
+        if root.signed-in: Rectangle {
+            height: root.collapsed ? 48px : 52px;
+            border-radius: 10px;
+            background: root.current == 16 ? Theme.primary-soft
+                : (user-touch.has-hover || root.user-menu-open) ? Theme.surface-subtle : transparent;
+
+            property <bool> user-hov: user-touch.has-hover;
+            changed user-hov => {
+                root.report-hover(self.user-hov, root.user-name == "" ? "Profile" : root.user-name, self.absolute-position.y + self.height / 2);
+            }
+
+            user-touch := TouchArea {
+                mouse-cursor: pointer;
+                clicked => { root.toggle-user-menu(); }
+            }
+
+            HorizontalLayout {
+                padding-left: root.collapsed ? 0px : 8px;
+                padding-right: root.collapsed ? 0px : 8px;
+                spacing: 10px;
+                alignment: root.collapsed ? center : stretch;
+                // Avatar with gradient ring + bottom-right level pill
+                Rectangle {
+                    y: (parent.height - self.height) / 2;
+                    width: 40px;
+                    height: 40px;
+                    Rectangle {
+                        x: 0;
+                        y: 0;
+                        width: 36px;
+                        height: 36px;
+                        border-radius: 18px;
+                        background: @linear-gradient(135deg, Theme.primary 0%, Theme.accent 100%);
+                        Rectangle {
+                            x: 2px;
+                            y: 2px;
+                            width: 32px;
+                            height: 32px;
+                            border-radius: 16px;
+                            clip: true;
+                            background: Theme.bg-elevated;
+                            if root.user-avatar.width == 0: Text {
+                                text: root.user-initials == "" ? "?" : root.user-initials;
+                                font-size: Theme.text-xs;
+                                font-weight: 700;
+                                color: Theme.text-primary;
+                            }
+                            if root.user-avatar.width > 0: Image {
+                                width: 100%;
+                                height: 100%;
+                                source: root.user-avatar;
+                                image-fit: ImageFit.cover;
+                            }
+                        }
+                    }
+                    if root.user-level > 0: Rectangle {
+                        width: Math.max(18px, chip-level.preferred-width + 8px);
+                        x: 38px - self.width;
+                        y: 22px;
+                        height: 16px;
+                        border-radius: 8px;
+                        background: Theme.primary;
+                        border-width: 1.5px;
+                        border-color: Theme.bg-secondary;
+                        HorizontalLayout {
+                            padding-left: 4px;
+                            padding-right: 4px;
+                            chip-level := Text {
+                                text: root.user-level;
+                                font-size: 9px;
+                                font-weight: 700;
+                                color: Theme.bg-primary;
+                                vertical-alignment: center;
+                                horizontal-alignment: center;
+                            }
+                        }
+                    }
+                }
+                if !root.collapsed: Text {
+                    horizontal-stretch: 1;
+                    vertical-alignment: center;
+                    text: root.user-name;
+                    font-size: Theme.text-sm;
+                    font-weight: 600;
+                    color: root.current == 16 ? Theme.primary : Theme.text-primary;
+                    overflow: elide;
+                }
+                if !root.collapsed: Icon {
+                    y: (parent.height - self.height) / 2;
+                    width: 16px;
+                    height: 16px;
+                    d: Icons.chevron-right;
+                    color: Theme.text-muted;
+                }
+            }
+        }
+
+        if !root.signed-in: NavRow {
+            item: { label: "Sign in", icon: Icons.person, enabled: true };
+            active: false;
+            collapsed: root.collapsed;
+            hover-changed(on, lbl, cy) => { root.report-hover(on, lbl, cy); }
+            clicked => { root.open-sign-in(); }
+        }
+
+        // Settings sits under the user chip (screen 12).
+        NavRow {
+            item: { label: "Settings", icon: Icons.settings, enabled: true };
+            active: root.current == 12;
+            collapsed: root.collapsed;
+            hover-changed(on, lbl, cy) => { root.report-hover(on, lbl, cy); }
+            clicked => {
+                root.current = 12;
+                root.navigate(12);
+            }
+        }
+    }
+}

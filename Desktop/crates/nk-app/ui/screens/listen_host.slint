@@ -1,0 +1,450 @@
+// Listen Along hosting dialogs: create a room, pick playlists, add songs, room settings.
+import { ListView, Spinner, SpinBox } from "std-widgets.slint";
+import { Theme, Icons, Icon } from "../theme.slint";
+import { PrimaryButton } from "../components/primary_button.slint";
+import { DialogCard } from "../components/dialogs.slint";
+import { Cover } from "../components/cover.slint";
+import { SongRow } from "../components/song_list.slint";
+import { GhostButton, Field } from "library.slint";
+import { Switch } from "settings.slint";
+
+export struct PickPlaylistRow {
+    id: string,
+    title: string,
+    count: string,
+    picked: bool,
+}
+
+// A labelled on/off row.
+component ToggleRow inherits HorizontalLayout {
+    in property <string> label;
+    in property <string> hint;
+    in property <bool> on;
+    in property <bool> enabled: true;
+    callback toggled(bool);
+    spacing: 16px;
+    VerticalLayout {
+        horizontal-stretch: 1;
+        alignment: center;
+        spacing: 2px;
+        Text {
+            text: root.label;
+            font-size: Theme.text-sm;
+            color: Theme.text-primary;
+        }
+        if root.hint != "": Text {
+            text: root.hint;
+            font-size: Theme.text-xs;
+            color: Theme.text-muted;
+            wrap: word-wrap;
+        }
+    }
+    Switch {
+        y: (parent.height - self.height) / 2;
+        on: root.on;
+        toggled(v) => { if root.enabled { root.toggled(v); } }
+    }
+}
+
+component Tab inherits Rectangle {
+    in property <string> text;
+    in property <bool> active;
+    callback clicked();
+    height: 30px;
+    width: tab-label.preferred-width + 24px;
+    border-radius: 15px;
+    background: root.active ? Theme.primary : touch.has-hover ? Theme.bg-hover : Theme.bg-elevated;
+    tab-label := Text {
+        text: root.text;
+        font-size: Theme.text-sm;
+        font-weight: 600;
+        color: root.active ? Theme.bg-primary : Theme.text-secondary;
+    }
+    touch := TouchArea {
+        mouse-cursor: pointer;
+        clicked => { root.clicked(); }
+    }
+}
+
+// Your playlists or a search of public ones; rows toggle on click.
+export component PlaylistPicker inherits VerticalLayout {
+    in property <[PickPlaylistRow]> mine;
+    in property <[PickPlaylistRow]> public-rows;
+    in property <bool> loading;
+    in property <int> picked-count;
+    in-out property <int> tab;
+    in-out property <string> query;
+    callback toggle(string, bool);
+    callback search(string);
+    spacing: 8px;
+
+    HorizontalLayout {
+        spacing: 8px;
+        alignment: start;
+        Tab {
+            text: "Your playlists";
+            active: root.tab == 0;
+            clicked => { root.tab = 0; }
+        }
+        Tab {
+            text: "Public";
+            active: root.tab == 1;
+            clicked => {
+                root.tab = 1;
+                root.search(root.query);
+            }
+        }
+        Text {
+            horizontal-stretch: 1;
+            horizontal-alignment: right;
+            vertical-alignment: center;
+            text: root.picked-count == 0 ? "" : root.picked-count == 1 ? "1 chosen" : root.picked-count + " chosen";
+            font-size: Theme.text-xs;
+            color: Theme.text-muted;
+        }
+    }
+    if root.tab == 1: Field {
+        placeholder: "Search public playlists";
+        text <=> root.query;
+        edited => { root.search(self.text); }
+    }
+    Rectangle {
+        height: 200px;
+        border-radius: 10px;
+        background: Theme.bg-elevated;
+        ListView {
+            for row in (root.tab == 0 ? root.mine : root.public-rows): Rectangle {
+                height: 40px;
+                background: row-touch.has-hover ? Theme.bg-hover : transparent;
+                HorizontalLayout {
+                    padding-left: 12px;
+                    padding-right: 12px;
+                    spacing: 10px;
+                    Rectangle {
+                        width: 18px;
+                        height: 18px;
+                        y: (parent.height - self.height) / 2;
+                        border-radius: 4px;
+                        border-width: 1px;
+                        border-color: row.picked ? Theme.primary : Theme.text-muted;
+                        background: row.picked ? Theme.primary : transparent;
+                        if row.picked: Icon {
+                            width: 14px;
+                            height: 14px;
+                            d: Icons.check;
+                            color: Theme.bg-primary;
+                        }
+                    }
+                    Text {
+                        horizontal-stretch: 1;
+                        vertical-alignment: center;
+                        text: row.title;
+                        font-size: Theme.text-sm;
+                        color: Theme.text-primary;
+                        overflow: elide;
+                    }
+                    Text {
+                        vertical-alignment: center;
+                        text: row.count;
+                        font-size: Theme.text-xs;
+                        color: Theme.text-muted;
+                    }
+                }
+                row-touch := TouchArea {
+                    mouse-cursor: pointer;
+                    clicked => { root.toggle(row.id, root.tab == 1); }
+                }
+            }
+        }
+        if root.loading: Spinner {
+            width: 28px;
+            height: 28px;
+            indeterminate: true;
+        }
+        if !root.loading && (root.tab == 0 ? root.mine.length : root.public-rows.length) == 0: Text {
+            text: root.tab == 0 ? "You have no playlists yet." : "No playlists found.";
+            font-size: Theme.text-sm;
+            color: Theme.text-muted;
+        }
+    }
+}
+
+// Name, visibility, listener permissions and optional starting playlists.
+export component CreateRoomDialog inherits DialogCard {
+    in property <bool> busy;
+    in property <string> message;
+    in-out property <string> name;
+    in-out property <bool> public: true;
+    in-out property <bool> listeners-add;
+    in-out property <bool> listeners-control;
+    in property <[PickPlaylistRow]> mine;
+    in property <[PickPlaylistRow]> public-rows;
+    in property <bool> pick-loading;
+    in property <int> picked-count;
+    in-out property <int> pick-tab;
+    in-out property <string> pick-query;
+    in property <bool> name-ok;
+    callback name-edited(string);
+    callback create();
+    callback cancel();
+    callback pick-toggle(string, bool);
+    callback pick-search(string);
+    title: "Create a room";
+    init => { name-field.focus-input(); }
+
+    name-field := Field {
+        placeholder: "Room name";
+        text <=> root.name;
+        enabled: !root.busy;
+        edited(t) => { root.name-edited(t); }
+        accepted => { if !root.busy && root.name-ok { root.create(); } }
+    }
+    ToggleRow {
+        label: "Public";
+        hint: root.public ? "Shown in the room list." : "Only people with the invite code can join.";
+        on: root.public;
+        enabled: !root.busy;
+        toggled(v) => { root.public = v; }
+    }
+    ToggleRow {
+        label: "Listeners can add songs";
+        on: root.listeners-add;
+        enabled: !root.busy;
+        toggled(v) => { root.listeners-add = v; }
+    }
+    ToggleRow {
+        label: "Listeners can control playback";
+        hint: "Play a song from the queue and skip.";
+        on: root.listeners-control;
+        enabled: !root.busy;
+        toggled(v) => { root.listeners-control = v; }
+    }
+    Text {
+        text: "Start with playlists (optional)";
+        font-size: Theme.text-sm;
+        font-weight: 600;
+        color: Theme.text-secondary;
+    }
+    PlaylistPicker {
+        mine: root.mine;
+        public-rows: root.public-rows;
+        loading: root.pick-loading;
+        picked-count: root.picked-count;
+        tab <=> root.pick-tab;
+        query <=> root.pick-query;
+        toggle(id, p) => { if !root.busy { root.pick-toggle(id, p); } }
+        search(q) => { root.pick-search(q); }
+    }
+    if root.message != "": Text {
+        text: root.message;
+        font-size: Theme.text-sm;
+        color: Theme.accent;
+        wrap: word-wrap;
+    }
+    HorizontalLayout {
+        alignment: end;
+        spacing: 10px;
+        GhostButton {
+            y: (parent.height - self.height) / 2;
+            text: "Cancel";
+            clicked => { root.cancel(); }
+        }
+        PrimaryButton {
+            text: root.busy ? "Creating…" : "Create room";
+            clicked => { if !root.busy && root.name-ok { root.create(); } }
+        }
+    }
+}
+
+// Catalog search; a row click adds the song to the room's queue.
+export component AddSongDialog inherits DialogCard {
+    in property <[SongRow]> results;
+    in property <[bool]> added;
+    in-out property <string> query;
+    callback search(string);
+    callback pick(int);
+    callback close();
+    title: "Add a song";
+    init => { search-field.focus-input(); }
+
+    search-field := Field {
+        placeholder: "Search songs";
+        text <=> root.query;
+        edited(t) => { root.search(t); }
+    }
+    Rectangle {
+        height: 320px;
+        border-radius: 10px;
+        background: Theme.bg-elevated;
+        ListView {
+            for s[i] in root.results: Rectangle {
+                height: 52px;
+                background: row-touch.has-hover ? Theme.bg-hover : transparent;
+                row-touch := TouchArea {
+                    mouse-cursor: pointer;
+                    clicked => { root.pick(i); }
+                }
+                HorizontalLayout {
+                    padding-left: 10px;
+                    padding-right: 12px;
+                    spacing: 10px;
+                    Cover {
+                        y: (parent.height - self.height) / 2;
+                        size: 36px;
+                        source: s.cover;
+                    }
+                    VerticalLayout {
+                        horizontal-stretch: 1;
+                        alignment: center;
+                        spacing: 1px;
+                        Text {
+                            text: s.title;
+                            font-size: Theme.text-sm;
+                            font-weight: 600;
+                            color: Theme.text-primary;
+                            overflow: elide;
+                        }
+                        if s.artist != "": Text {
+                            text: s.artist;
+                            font-size: Theme.text-xs;
+                            color: Theme.text-secondary;
+                            overflow: elide;
+                        }
+                    }
+                    Text {
+                        vertical-alignment: center;
+                        text: root.added[i] ? "Added" : "Add";
+                        font-size: Theme.text-sm;
+                        font-weight: 600;
+                        color: root.added[i] ? Theme.text-muted : Theme.primary;
+                    }
+                }
+            }
+        }
+        if root.results.length == 0: Text {
+            text: root.query == "" ? "Search the catalog to add a song." : "No songs found.";
+            font-size: Theme.text-sm;
+            color: Theme.text-muted;
+        }
+    }
+    HorizontalLayout {
+        alignment: end;
+        PrimaryButton {
+            text: "Done";
+            clicked => { root.close(); }
+        }
+    }
+}
+
+// Visibility and listener permissions of the current room.
+export component RoomSettingsDialog inherits DialogCard {
+    in-out property <bool> public;
+    in-out property <bool> listeners-add;
+    in-out property <bool> listeners-control;
+    // Shown only when the server told us the room's cap (else it's left as is).
+    in property <bool> max-known;
+    in-out property <int> max-listeners;
+    callback save();
+    callback cancel();
+    title: "Room settings";
+
+    ToggleRow {
+        label: "Public";
+        hint: root.public ? "Shown in the room list." : "Only people with the invite code can join.";
+        on: root.public;
+        toggled(v) => { root.public = v; }
+    }
+    ToggleRow {
+        label: "Listeners can add songs";
+        on: root.listeners-add;
+        toggled(v) => { root.listeners-add = v; }
+    }
+    ToggleRow {
+        label: "Listeners can control playback";
+        hint: "Play a song from the queue and skip.";
+        on: root.listeners-control;
+        toggled(v) => { root.listeners-control = v; }
+    }
+    if root.max-known: HorizontalLayout {
+        spacing: 16px;
+        Text {
+            horizontal-stretch: 1;
+            vertical-alignment: center;
+            text: "Max listeners";
+            font-size: Theme.text-sm;
+            color: Theme.text-primary;
+        }
+        SpinBox {
+            width: 120px;
+            minimum: 1;
+            maximum: 1000;
+            value <=> root.max-listeners;
+        }
+    }
+    HorizontalLayout {
+        alignment: end;
+        spacing: 10px;
+        GhostButton {
+            y: (parent.height - self.height) / 2;
+            text: "Cancel";
+            clicked => { root.cancel(); }
+        }
+        PrimaryButton {
+            text: "Save";
+            clicked => { root.save(); }
+        }
+    }
+}
+
+// Set the room's queue from playlists (the site's "Add playlist").
+export component AddPlaylistsDialog inherits DialogCard {
+    in property <bool> busy;
+    in property <string> message;
+    in property <[PickPlaylistRow]> mine;
+    in property <[PickPlaylistRow]> public-rows;
+    in property <bool> pick-loading;
+    in property <int> picked-count;
+    in-out property <int> pick-tab;
+    in-out property <string> pick-query;
+    callback submit();
+    callback cancel();
+    callback pick-toggle(string, bool);
+    callback pick-search(string);
+    title: "Add playlists";
+
+    Text {
+        text: "Replaces the room's queue with the chosen playlists.";
+        font-size: Theme.text-sm;
+        color: Theme.text-secondary;
+        wrap: word-wrap;
+    }
+    PlaylistPicker {
+        mine: root.mine;
+        public-rows: root.public-rows;
+        loading: root.pick-loading;
+        picked-count: root.picked-count;
+        tab <=> root.pick-tab;
+        query <=> root.pick-query;
+        toggle(id, p) => { if !root.busy { root.pick-toggle(id, p); } }
+        search(q) => { root.pick-search(q); }
+    }
+    if root.message != "": Text {
+        text: root.message;
+        font-size: Theme.text-sm;
+        color: Theme.accent;
+        wrap: word-wrap;
+    }
+    HorizontalLayout {
+        alignment: end;
+        spacing: 10px;
+        GhostButton {
+            y: (parent.height - self.height) / 2;
+            text: "Cancel";
+            clicked => { root.cancel(); }
+        }
+        PrimaryButton {
+            text: root.busy ? "Loading…" : "Set queue";
+            clicked => { if !root.busy && root.picked-count > 0 { root.submit(); } }
+        }
+    }
+}

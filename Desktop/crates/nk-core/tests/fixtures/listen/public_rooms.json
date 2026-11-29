@@ -1,0 +1,30 @@
+[
+  {
+    "roomId": "room-001",
+    "roomName": "Host's test room",
+    "inviteCode": "PN2VJD",
+    "isPublic": true,
+    "hostUserId": "user-host-1",
+    "hostDisplayName": "Host",
+    "hostAvatarUrl": "https://images.neurokaraoke.com/avatar/host.webp",
+    "listenerCount": 3,
+    "maxListeners": 50,
+    "nowPlaying": {
+      "queueItemId": "qi-1",
+      "songId": "song-101",
+      "title": "Sample Track One"
+    }
+  },
+  {
+    "roomId": "room-002",
+    "roomName": "Guest Lounge",
+    "inviteCode": "ABC123",
+    "isPublic": true,
+    "hostUserId": "user-host-2",
+    "hostDisplayName": "Guest",
+    "hostAvatarUrl": null,
+    "listenerCount": 1,
+    "maxListeners": 20,
+    "nowPlaying": null
+  }
+]

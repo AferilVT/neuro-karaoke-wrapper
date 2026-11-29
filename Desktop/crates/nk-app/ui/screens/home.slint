@@ -1,0 +1,454 @@
+import { Spinner } from "std-widgets.slint";
+import { Theme, Icons, Icon } from "../theme.slint";
+import { SongItem, SongRow } from "../components/song_list.slint";
+
+export struct DistPart {
+    label: string,
+    count: int,
+    fraction: float,
+    color: color,
+}
+
+export struct GenreRow {
+    name: string,
+    count: int,
+    fraction: float, // of the biggest genre
+}
+
+component SectionTitle inherits HorizontalLayout {
+    in property <string> text;
+    in property <string> action;
+    callback clicked();
+    Text {
+        horizontal-stretch: 1;
+        vertical-alignment: center;
+        text: root.text;
+        font-size: Theme.text-xl;
+        font-weight: 700;
+        color: Theme.text-primary;
+    }
+    if root.action != "": Rectangle {
+        horizontal-stretch: 0;
+        width: act-row.preferred-width;
+        border-radius: 16px;
+        background: act.has-hover ? Theme.primary-soft : Theme.primary-softer;
+        animate background { duration: 120ms; }
+        act-row := HorizontalLayout {
+            padding-left: 12px;
+            padding-right: 8px;
+            padding-top: 5px;
+            padding-bottom: 5px;
+            spacing: 2px;
+            Text {
+                vertical-alignment: center;
+                text: root.action;
+                font-size: Theme.text-xs;
+                font-weight: 600;
+                color: Theme.primary;
+            }
+            Icon {
+                y: (parent.height - self.height) / 2;
+                width: 16px;
+                height: 16px;
+                d: Icons.chevron-right;
+                color: Theme.primary;
+            }
+        }
+        act := TouchArea {
+            mouse-cursor: pointer;
+            clicked => { root.clicked(); }
+        }
+    }
+}
+
+// Surface contrast instead of an outline.
+component Card inherits Rectangle {
+    border-radius: Theme.panel-radius;
+    background: Theme.bg-secondary.with-alpha(0.7);
+}
+
+// Home: live radio, the newest setlist, this week's trending songs and catalog stats
+// (the website's start page).
+export component HomeScreen inherits Rectangle {
+    // Radio card (the Radio screen's data)
+    in property <int> radio-state; // 0 loading, 1 ready, 2 message
+    in property <string> radio-title;
+    in property <string> radio-artist;
+    in property <string> radio-playlist;
+    in property <string> radio-listeners;
+    in property <string> radio-next;
+    in property <image> radio-cover;
+    in property <bool> radio-live;
+    callback open-radio();
+    callback listen();
+
+    // Recent setlist
+    in property <string> recent-title;
+    in property <string> recent-subtitle;
+    in property <[SongRow]> recent-songs;
+    callback open-recent();
+    callback play-recent(int);
+
+    // Trending + stats
+    in property <int> trending-state; // 0 loading, 1 ready, 2 message
+    in property <string> trending-message;
+    in property <[SongRow]> trending;
+    in property <int> dist-total;
+    in property <[DistPart]> dist;
+    in property <[GenreRow]> genres;
+    callback play-trending(int);
+    callback retry();
+    callback open-search();
+
+    // Explicit size, so the Flickable's height never comes from its own content.
+    Flickable {
+        x: 0;
+        y: 0;
+        width: root.width;
+        height: root.height;
+        content-height: page.preferred-height;
+        page := VerticalLayout {
+            width: parent.width;
+            padding: Theme.spacing-md;
+            spacing: Theme.spacing-md;
+
+            // ---- Radio ----
+            Card {
+                height: 140px;
+                background: @linear-gradient(115deg, Theme.primary-soft 0%, Theme.bg-secondary 58%, Theme.accent-soft 100%);
+                border-color: radio-touch.has-hover ? Theme.primary : Theme.border-accent;
+                radio-touch := TouchArea {
+                    mouse-cursor: pointer;
+                    clicked => { root.open-radio(); }
+                }
+                HorizontalLayout {
+                    padding: 16px;
+                    spacing: 18px;
+                    Rectangle {
+                        width: 104px;
+                        height: 104px;
+                        border-radius: 12px;
+                        clip: true;
+                        background: Theme.bg-elevated;
+                        Icon {
+                            width: 48px;
+                            height: 48px;
+                            d: Icons.radio;
+                            color: Theme.text-muted;
+                        }
+                        Image {
+                            width: 100%;
+                            height: 100%;
+                            source: root.radio-cover;
+                            image-fit: ImageFit.cover;
+                        }
+                    }
+                    VerticalLayout {
+                        horizontal-stretch: 1;
+                        alignment: center;
+                        spacing: 4px;
+                        HorizontalLayout {
+                            spacing: 8px;
+                            alignment: start;
+                            Rectangle {
+                                border-radius: 9px;
+                                background: Theme.accent;
+                                HorizontalLayout {
+                                    padding-left: 8px;
+                                    padding-right: 8px;
+                                    padding-top: 2px;
+                                    padding-bottom: 2px;
+                                    Text {
+                                        text: "LIVE";
+                                        font-size: Theme.text-xs;
+                                        font-weight: 700;
+                                        color: Theme.bg-primary;
+                                    }
+                                }
+                            }
+                            Text {
+                                vertical-alignment: center;
+                                text: root.radio-listeners != "" ? "Radio · " + root.radio-listeners : "Radio";
+                                font-size: Theme.text-sm;
+                                color: Theme.text-secondary;
+                            }
+                        }
+                        Text {
+                            text: root.radio-state == 0 ? "Tuning in…" : root.radio-title;
+                            font-size: Theme.text-xl;
+                            font-weight: 700;
+                            color: Theme.text-primary;
+                            overflow: elide;
+                        }
+                        if root.radio-artist != "": Text {
+                            text: root.radio-artist;
+                            font-size: Theme.text-sm;
+                            color: Theme.text-secondary;
+                            overflow: elide;
+                        }
+                        if root.radio-next != "": Text {
+                            text: "Up next: " + root.radio-next;
+                            font-size: Theme.text-xs;
+                            color: Theme.text-muted;
+                            overflow: elide;
+                        }
+                    }
+                    VerticalLayout {
+                        alignment: center;
+                        horizontal-stretch: 0;
+                        Rectangle {
+                            horizontal-stretch: 0;
+                            border-radius: 22px;
+                            background: root.radio-live ? Theme.bg-elevated : listen-touch.has-hover ? Theme.primary-light : Theme.primary;
+                            HorizontalLayout {
+                                padding-left: 18px;
+                                padding-right: 20px;
+                                padding-top: 10px;
+                                padding-bottom: 10px;
+                                spacing: 6px;
+                                Icon {
+                                    width: 20px;
+                                    height: 20px;
+                                    d: root.radio-live ? Icons.radio : Icons.play;
+                                    color: root.radio-live ? Theme.primary : Theme.bg-primary;
+                                }
+                                Text {
+                                    vertical-alignment: center;
+                                    text: root.radio-live ? "Listening" : "Listen";
+                                    font-weight: 700;
+                                    color: root.radio-live ? Theme.primary : Theme.bg-primary;
+                                }
+                            }
+                            listen-touch := TouchArea {
+                                enabled: !root.radio-live;
+                                mouse-cursor: root.radio-live ? default : pointer;
+                                clicked => { root.listen(); }
+                            }
+                        }
+                    }
+                }
+            }
+
+            // ---- Recent setlist ----
+            if root.recent-title != "": VerticalLayout {
+                spacing: 10px;
+                SectionTitle {
+                    text: "Recent setlist";
+                    action: "Show all";
+                    clicked => { root.open-recent(); }
+                }
+                Card {
+                    VerticalLayout {
+                        padding: 8px;
+                        spacing: 2px;
+                        VerticalLayout {
+                            padding-left: 12px;
+                            padding-top: 6px;
+                            padding-bottom: 6px;
+                            Text {
+                                text: root.recent-title;
+                                font-size: Theme.text-lg;
+                                font-weight: 700;
+                                color: Theme.text-primary;
+                                overflow: elide;
+                            }
+                            Text {
+                                text: root.recent-subtitle;
+                                font-size: Theme.text-xs;
+                                color: Theme.text-secondary;
+                            }
+                        }
+                        for song[i] in root.recent-songs: SongItem {
+                            song: song;
+                            index: i;
+                            list: 0;
+                            activated => { root.play-recent(i); }
+                        }
+                    }
+                }
+            }
+
+            // ---- Trending ----
+            VerticalLayout {
+                spacing: 10px;
+                SectionTitle {
+                    text: "Trending this week";
+                    action: "Search all songs";
+                    clicked => { root.open-search(); }
+                }
+                Text {
+                    text: "The most played songs of the past 7 days. Click one to play the list from there.";
+                    font-size: Theme.text-sm;
+                    color: Theme.text-secondary;
+                    wrap: word-wrap;
+                }
+                if root.trending-state == 0: HorizontalLayout {
+                    alignment: center;
+                    padding: 24px;
+                    Spinner {
+                        indeterminate: true;
+                        width: 32px;
+                        height: 32px;
+                    }
+                }
+                if root.trending-state == 2: Card {
+                    HorizontalLayout {
+                        padding: 16px;
+                        spacing: 12px;
+                        Text {
+                            horizontal-stretch: 1;
+                            vertical-alignment: center;
+                            text: root.trending-message;
+                            color: Theme.text-secondary;
+                            wrap: word-wrap;
+                        }
+                        Rectangle {
+                            border-radius: 18px;
+                            background: retry-touch.has-hover ? Theme.primary-light : Theme.primary;
+                            HorizontalLayout {
+                                padding-left: 16px;
+                                padding-right: 16px;
+                                padding-top: 8px;
+                                padding-bottom: 8px;
+                                Text {
+                                    text: "Retry";
+                                    font-weight: 700;
+                                    color: Theme.bg-primary;
+                                }
+                            }
+                            retry-touch := TouchArea {
+                                mouse-cursor: pointer;
+                                clicked => { root.retry(); }
+                            }
+                        }
+                    }
+                }
+                if root.trending-state == 1: Card {
+                    VerticalLayout {
+                        padding: 8px;
+                        spacing: 2px;
+                        for song[i] in root.trending: SongItem {
+                            song: song;
+                            index: i;
+                            list: 1;
+                            activated => { root.play-trending(i); }
+                        }
+                    }
+                }
+            }
+
+            // ---- Stats ----
+            if root.dist-total > 0 || root.genres.length > 0: HorizontalLayout {
+                spacing: Theme.spacing-md;
+                alignment: stretch;
+                if root.dist-total > 0: Card {
+                    horizontal-stretch: 1;
+                    VerticalLayout {
+                        padding: 18px;
+                        spacing: 12px;
+                        alignment: start;
+                        HorizontalLayout {
+                            Text {
+                                horizontal-stretch: 1;
+                                text: "Cover distribution";
+                                font-size: Theme.text-lg;
+                                font-weight: 700;
+                                color: Theme.text-primary;
+                            }
+                            Text {
+                                text: root.dist-total + " songs";
+                                font-size: Theme.text-sm;
+                                color: Theme.text-secondary;
+                            }
+                        }
+                        // One stacked bar
+                        Rectangle {
+                            height: 14px;
+                            border-radius: 7px;
+                            clip: true;
+                            background: Theme.bg-elevated;
+                            HorizontalLayout {
+                                // Shares split by stretch alone (zero preferred widths).
+                                for part in root.dist: Rectangle {
+                                    preferred-width: 0px;
+                                    min-width: 0px;
+                                    horizontal-stretch: part.fraction;
+                                    background: part.color;
+                                }
+                            }
+                        }
+                        for part in root.dist: HorizontalLayout {
+                            spacing: 10px;
+                            Rectangle {
+                                y: (parent.height - self.height) / 2;
+                                width: 12px;
+                                height: 12px;
+                                border-radius: 6px;
+                                background: part.color;
+                            }
+                            Text {
+                                horizontal-stretch: 1;
+                                text: part.label;
+                                font-size: Theme.text-sm;
+                                color: Theme.text-primary;
+                            }
+                            Text {
+                                text: part.count + "  ·  " + Math.round(part.fraction * 100) + "%";
+                                font-size: Theme.text-sm;
+                                color: Theme.text-secondary;
+                            }
+                        }
+                    }
+                }
+                if root.genres.length > 0: Card {
+                    horizontal-stretch: 1;
+                    VerticalLayout {
+                        padding: 18px;
+                        spacing: 10px;
+                        alignment: start;
+                        Text {
+                            text: "Top genres";
+                            font-size: Theme.text-lg;
+                            font-weight: 700;
+                            color: Theme.text-primary;
+                        }
+                        for g in root.genres: VerticalLayout {
+                            spacing: 4px;
+                            HorizontalLayout {
+                                Text {
+                                    horizontal-stretch: 1;
+                                    text: g.name;
+                                    font-size: Theme.text-sm;
+                                    color: Theme.text-primary;
+                                    overflow: elide;
+                                }
+                                Text {
+                                    text: g.count + " songs";
+                                    font-size: Theme.text-sm;
+                                    color: Theme.text-secondary;
+                                }
+                            }
+                            Rectangle {
+                                height: 6px;
+                                border-radius: 3px;
+                                background: Theme.bg-elevated;
+                                Rectangle {
+                                    x: 0;
+                                    width: parent.width * g.fraction;
+                                    border-radius: 3px;
+                                    background: @linear-gradient(90deg, Theme.primary 0%, Theme.accent 100%);
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+            Text {
+                text: "Stats come from the NeuroKaraoke database and may not cover the whole catalog.";
+                font-size: Theme.text-xs;
+                color: Theme.text-muted;
+                wrap: word-wrap;
+            }
+        }
+    }
+}

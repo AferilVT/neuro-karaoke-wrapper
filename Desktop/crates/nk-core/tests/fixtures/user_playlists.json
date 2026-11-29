@@ -1,0 +1,73 @@
+[
+ {
+  "id": "p1",
+  "name": "My mix",
+  "description": "",
+  "isPublic": true,
+  "isSetList": false,
+  "songCount": 2,
+  "playCount": 3,
+  "media": {
+   "id": "f7e858fb-2f03-4c20-96ae-2beee18f7439",
+   "fileName": "art.jpg",
+   "contentType": "image/jpeg",
+   "description": "",
+   "isAnimated": false,
+   "credit": "",
+   "cloudflareId": null,
+   "mediaStorageType": null,
+   "absolutePath": "/WxURxyML82UkE7gY-PiBKw/41bd7f0a-de3b-4d81-50d4-97c190956800",
+   "artist": null,
+   "upvotes": 0,
+   "tagString": null,
+   "mediaTag": 0,
+   "isSensitive": false
+  },
+  "mosaicMedia": [
+   {
+    "id": "17a64cb3-5c6a-43d9-ac9d-de1a2b0c09aa",
+    "fileName": "GqF6WmiasAAtXdY.jpg",
+    "contentType": "image/jpeg",
+    "description": "good cat\nhttps://twitter.com/owo_uou/status/1918949447507042450",
+    "isAnimated": false,
+    "credit": null,
+    "cloudflareId": "6d57e305-5c4e-4c13-0a00-d1458135a600",
+    "mediaStorageType": 1,
+    "absolutePath": "/WxURxyML82UkE7gY-PiBKw/6d57e305-5c4e-4c13-0a00-d1458135a600",
+    "artist": null,
+    "upvotes": 21,
+    "tagString": "1girl, animal_ears, tail, solo, cat_ears, thighhighs, skirt, school_uniform, sitting, long_hair, bandaid_on_leg, bow, heart_hair_ornament, cat_tail, serafuku, ahoge, bandaid, virtual_youtuber, single_thighhigh, brown_hair, loafers, black_thighhighs, pleated_skirt, brown_footwear, bowtie, bandaid_on_knee, heart, long_sleeves, hair_ornament, looking_at_viewer, asymmetrical_legwear, white_background, shoes, uneven_legwear, sailor_collar, simple_background, green_eyes, blue_skirt, full_body, cat_girl, wariza, :3, drop_shadow, green_bowtie, shadow, animal_ear_fluff, blue_bow, socks, blush_stickers, closed_mouth, red_ribbon, ribbon, aqua_bow, hair_ribbon, aqua_eyes, two_side_up, blue_sailor_collar",
+    "mediaTag": 0,
+    "isSensitive": false
+   }
+  ]
+ },
+ {
+  "id": "p2",
+  "name": "Car songs",
+  "description": "for driving",
+  "isPublic": false,
+  "isSetList": false,
+  "songCount": 5,
+  "playCount": 0,
+  "media": null,
+  "mosaicMedia": [
+   {
+    "id": "17a64cb3-5c6a-43d9-ac9d-de1a2b0c09aa",
+    "fileName": "GqF6WmiasAAtXdY.jpg",
+    "contentType": "image/jpeg",
+    "description": "good cat\nhttps://twitter.com/owo_uou/status/1918949447507042450",
+    "isAnimated": false,
+    "credit": null,
+    "cloudflareId": "6d57e305-5c4e-4c13-0a00-d1458135a600",
+    "mediaStorageType": 1,
+    "absolutePath": "/WxURxyML82UkE7gY-PiBKw/6d57e305-5c4e-4c13-0a00-d1458135a600",
+    "artist": null,
+    "upvotes": 21,
+    "tagString": "1girl, animal_ears, tail, solo, cat_ears, thighhighs, skirt, school_uniform, sitting, long_hair, bandaid_on_leg, bow, heart_hair_ornament, cat_tail, serafuku, ahoge, bandaid, virtual_youtuber, single_thighhigh, brown_hair, loafers, black_thighhighs, pleated_skirt, brown_footwear, bowtie, bandaid_on_knee, heart, long_sleeves, hair_ornament, looking_at_viewer, asymmetrical_legwear, white_background, shoes, uneven_legwear, sailor_collar, simple_background, green_eyes, blue_skirt, full_body, cat_girl, wariza, :3, drop_shadow, green_bowtie, shadow, animal_ear_fluff, blue_bow, socks, blush_stickers, closed_mouth, red_ribbon, ribbon, aqua_bow, hair_ribbon, aqua_eyes, two_side_up, blue_sailor_collar",
+    "mediaTag": 0,
+    "isSensitive": false
+   }
+  ]
+ }
+]

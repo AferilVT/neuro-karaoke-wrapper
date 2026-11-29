@@ -1,0 +1,162 @@
+import { ListView } from "std-widgets.slint";
+import { Theme, Icons, Icon } from "../theme.slint";
+import { Chip, SearchBox, LoadingFill, MessageFill, LoadMore, LinkButton } from "../components/controls.slint";
+
+export struct QuoteRow {
+    who: string,
+    who-color: color,
+    date: string,
+    text: string,
+    upvotes: string,
+    submitter: string,
+    has-clip: bool,
+    has-source: bool,
+}
+
+component QuoteCard inherits Rectangle {
+    in property <QuoteRow> quote;
+    callback open-clip();
+    callback open-source();
+    border-radius: 14px;
+    background: Theme.bg-secondary;
+    border-width: 1px;
+    border-color: root.quote.who-color.transparentize(0.7);
+    VerticalLayout {
+        padding: 16px;
+        spacing: 10px;
+        HorizontalLayout {
+            spacing: 8px;
+            Text {
+                text: root.quote.who;
+                font-size: Theme.text-sm;
+                font-weight: 700;
+                color: root.quote.who-color;
+            }
+            Text {
+                horizontal-stretch: 1;
+                text: root.quote.date;
+                font-size: Theme.text-xs;
+                vertical-alignment: center;
+                color: Theme.text-muted;
+            }
+            Icon {
+                y: (parent.height - self.height) / 2;
+                width: 15px;
+                height: 15px;
+                d: Icons.thumb-up;
+                color: Theme.text-muted;
+            }
+            Text {
+                vertical-alignment: center;
+                text: root.quote.upvotes;
+                font-size: Theme.text-xs;
+                color: Theme.text-secondary;
+            }
+        }
+        Text {
+            text: "“" + root.quote.text + "”";
+            font-size: Theme.text-lg;
+            color: Theme.text-primary;
+            wrap: word-wrap;
+        }
+        HorizontalLayout {
+            spacing: 8px;
+            Text {
+                horizontal-stretch: 1;
+                vertical-alignment: center;
+                text: root.quote.submitter == "" ? "" : "Submitted by " + root.quote.submitter;
+                font-size: Theme.text-xs;
+                color: Theme.text-muted;
+                overflow: elide;
+            }
+            if root.quote.has-clip: LinkButton {
+                text: "Watch clip";
+                icon: Icons.play;
+                clicked => { root.open-clip(); }
+            }
+            if root.quote.has-source: LinkButton {
+                text: "Source";
+                clicked => { root.open-source(); }
+            }
+        }
+    }
+}
+
+// Quotes (the website's /quotes): things the twins said on stream, submitted by the community.
+export component QuotesScreen inherits Rectangle {
+    in-out property <string> query;
+    in property <int> character; // chip: 0 all, 1 Neuro, 2 Evil, 3 Neuro (Hiyori)
+    in property <int> load-state; // 0 loading, 1 ready, 2 error (Retry), 3 nothing found
+    in property <string> message;
+    in property <string> summary;
+    in property <[QuoteRow]> rows;
+    in property <bool> can-load-more;
+    in property <bool> loading-more;
+    callback search(string);
+    callback set-character(int);
+    callback load-more();
+    callback open-clip(int);
+    callback open-source(int);
+    callback retry();
+
+    VerticalLayout {
+        padding-left: Theme.spacing-md;
+        padding-right: Theme.spacing-md;
+        padding-top: Theme.spacing-md;
+        padding-bottom: 12px;
+        spacing: 14px;
+        HorizontalLayout {
+            spacing: 12px;
+            Text {
+                text: "Quotes";
+                font-size: Theme.text-2xl;
+                font-weight: 700;
+                color: Theme.text-primary;
+            }
+            Text {
+                horizontal-stretch: 1;
+                vertical-alignment: center;
+                text: root.summary;
+                font-size: Theme.text-sm;
+                color: Theme.text-muted;
+            }
+        }
+        HorizontalLayout {
+            spacing: 10px;
+            SearchBox {
+                horizontal-stretch: 1;
+                text <=> root.query;
+                placeholder: "Search quotes, press Enter";
+                accepted(t) => { root.search(t); }
+            }
+            for label[i] in ["All", "Neuro", "Evil", "Neuro (Hiyori)"]: Chip {
+                y: (parent.height - self.height) / 2;
+                text: label;
+                active: root.character == i;
+                clicked => { root.set-character(i); }
+            }
+        }
+        if root.load-state == 0: LoadingFill { }
+        if root.load-state >= 2: MessageFill {
+            text: root.message;
+            retry: root.load-state == 2;
+            retry-clicked => { root.retry(); }
+        }
+        if root.load-state == 1: ListView {
+            vertical-stretch: 1;
+            for quote[i] in root.rows: VerticalLayout {
+                padding-bottom: 12px;
+                padding-right: 12px;
+                QuoteCard {
+                    quote: quote;
+                    open-clip => { root.open-clip(i); }
+                    open-source => { root.open-source(i); }
+                }
+            }
+        }
+        if root.load-state == 1 && root.can-load-more: LoadMore {
+            loading: root.loading-more;
+            clicked => { root.load-more(); }
+        }
+    }
+}

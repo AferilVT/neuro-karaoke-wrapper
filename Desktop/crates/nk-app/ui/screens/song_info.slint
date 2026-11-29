@@ -1,0 +1,190 @@
+import { Spinner } from "std-widgets.slint";
+import { Theme, Icons, Icon } from "../theme.slint";
+import { Cover } from "../components/cover.slint";
+import { SongItem, SongRow, QueueActions } from "../components/song_list.slint";
+import { PrimaryButton } from "../components/primary_button.slint";
+import { IconButton } from "../components/player_bar.slint";
+
+component TagLine inherits VerticalLayout {
+    in property <string> label;
+    in property <string> text;
+    spacing: 2px;
+    Text {
+        text: root.label;
+        font-size: Theme.text-xs;
+        font-weight: 700;
+        color: Theme.text-muted;
+    }
+    Text {
+        text: root.text;
+        font-size: Theme.text-sm;
+        color: Theme.text-secondary;
+        wrap: word-wrap;
+    }
+}
+
+// One song's page: credits, setlist, bio, tags and similar songs (list 1 for the row actions).
+export component SongInfoScreen inherits Rectangle {
+    in property <int> load-state; // 0 loading, 1 ready, 2 message
+    in property <string> message;
+    in property <image> cover;
+    in property <string> title;
+    in property <string> credit; // "Cover by … · Original by …"
+    in property <string> setlist;
+    in property <string> meta; // "2:05 · 427 plays"
+    in property <string> bio;
+    in property <string> genres;
+    in property <string> moods;
+    in property <string> themes;
+    in property <[SongRow]> similar;
+    callback back();
+    callback play();
+    callback play-similar(int);
+
+    VerticalLayout {
+        padding: Theme.spacing-md;
+        spacing: 12px;
+        HorizontalLayout {
+            alignment: start;
+            Rectangle {
+                width: 36px;
+                height: 36px;
+                border-radius: 18px;
+                border-width: 1px;
+                border-color: back-touch.has-hover ? Theme.border-accent : Theme.border-subtle;
+                background: back-touch.has-hover ? Theme.bg-hover : Theme.bg-elevated;
+                Icon {
+                    width: 20px;
+                    height: 20px;
+                    d: Icons.back;
+                    color: Theme.text-primary;
+                }
+                back-touch := TouchArea {
+                    mouse-cursor: pointer;
+                    clicked => { root.back(); }
+                }
+            }
+        }
+        if root.load-state != 1: VerticalLayout {
+            vertical-stretch: 1;
+            alignment: center;
+            if root.load-state == 0: HorizontalLayout {
+                alignment: center;
+                Spinner {
+                    indeterminate: true;
+                    width: 36px;
+                    height: 36px;
+                }
+            }
+            if root.load-state == 2: Text {
+                horizontal-alignment: center;
+                text: root.message;
+                color: Theme.text-muted;
+                wrap: word-wrap;
+            }
+        }
+        if root.load-state == 1: Flickable {
+            vertical-stretch: 1;
+            content-height: page.preferred-height;
+            page := VerticalLayout {
+                width: parent.width;
+                spacing: 18px;
+                alignment: start;
+                HorizontalLayout {
+                    spacing: 20px;
+                    Cover {
+                        size: 168px;
+                        radius: 14px;
+                        source: root.cover;
+                    }
+                    VerticalLayout {
+                        horizontal-stretch: 1;
+                        alignment: center;
+                        spacing: 6px;
+                        Text {
+                            text: root.title;
+                            font-size: Theme.text-2xl;
+                            font-weight: 700;
+                            color: Theme.text-primary;
+                            wrap: word-wrap;
+                        }
+                        Text {
+                            text: root.credit;
+                            font-size: Theme.text-sm;
+                            color: Theme.text-secondary;
+                            wrap: word-wrap;
+                        }
+                        if root.setlist != "": Text {
+                            text: root.setlist;
+                            font-size: Theme.text-xs;
+                            color: Theme.primary;
+                            wrap: word-wrap;
+                        }
+                        Text {
+                            text: root.meta;
+                            font-size: Theme.text-xs;
+                            color: Theme.text-muted;
+                        }
+                        HorizontalLayout {
+                            alignment: start;
+                            spacing: 8px;
+                            padding-top: 6px;
+                            PrimaryButton {
+                                text: "▶  Play";
+                                clicked => { root.play(); }
+                            }
+                            more := IconButton {
+                                y: (parent.height - self.height) / 2;
+                                icon: Icons.more;
+                                clicked => {
+                                    QueueActions.menu(-2, 0, self.absolute-position.x + self.width + 272px - 36px, self.absolute-position.y + self.height);
+                                }
+                            }
+                        }
+                    }
+                }
+                if root.bio != "": VerticalLayout {
+                    spacing: 6px;
+                    Text {
+                        text: "About the song";
+                        font-size: Theme.text-lg;
+                        font-weight: 700;
+                        color: Theme.text-primary;
+                    }
+                    Text {
+                        text: root.bio;
+                        font-size: Theme.text-sm;
+                        color: Theme.text-secondary;
+                        wrap: word-wrap;
+                    }
+                }
+                if root.genres != "": TagLine {
+                    label: "GENRES";
+                    text: root.genres;
+                }
+                if root.moods != "": TagLine {
+                    label: "MOODS";
+                    text: root.moods;
+                }
+                if root.themes != "": TagLine {
+                    label: "THEMES";
+                    text: root.themes;
+                }
+                if root.similar.length > 0: Text {
+                    text: "Similar songs";
+                    font-size: Theme.text-lg;
+                    font-weight: 700;
+                    color: Theme.text-primary;
+                }
+                VerticalLayout {
+                    for song[i] in root.similar: SongItem {
+                        song: song;
+                        index: i;
+                        list: 1;
+                        activated => { root.play-similar(i); }
+                    }
+                }
+            }
+        }
+    }
+}

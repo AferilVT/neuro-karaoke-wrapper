@@ -1,0 +1,91 @@
+{
+  "type": "RoomState",
+  "payload": {
+    "room": {
+      "roomId": "room-001",
+      "roomName": "Host's test room",
+      "inviteCode": "PN2VJD",
+      "isPublic": true,
+      "hostUserId": "user-host-1",
+      "hostDisplayName": "Host",
+      "hostAvatarUrl": "https://images.neurokaraoke.com/avatar/host.webp",
+      "listenerCount": 3,
+      "maxListeners": 50,
+      "coHosts": [],
+      "createdAt": "2026-11-25T12:00:00Z",
+      "nowPlaying": {
+        "queueItemId": "qi-1",
+        "songId": "song-101",
+        "title": "Sample Track One",
+        "audioUrl": "https://storage.neurokaraoke.com/audio/sample-one.m4a",
+        "hlsUrl": null,
+        "coverUrl": "https://images.neurokaraoke.com/cover/sample-one.webp",
+        "coverMedia": null,
+        "artists": ["Neuro-sama"],
+        "positionSeconds": 115.994,
+        "durationSeconds": 655,
+        "isPlaying": true,
+        "serverTimestampMs": 1764072000000
+      }
+    },
+    "queue": [
+      {
+        "queueItemId": "qi-1",
+        "songId": "song-101",
+        "title": "Sample Track One",
+        "audioUrl": "https://storage.neurokaraoke.com/audio/sample-one.m4a",
+        "hlsUrl": null,
+        "coverUrl": "https://images.neurokaraoke.com/cover/sample-one.webp",
+        "coverMedia": null,
+        "artists": ["Neuro-sama"],
+        "duration": 655,
+        "order": 0
+      },
+      {
+        "queueItemId": "qi-2",
+        "songId": "song-102",
+        "title": "Sample Track Two",
+        "audioUrl": "https://storage.neurokaraoke.com/audio/sample-two.m4a",
+        "hlsUrl": null,
+        "coverUrl": "/img/nosource.png",
+        "coverMedia": null,
+        "artists": ["Evil Neuro"],
+        "duration": 210,
+        "order": 1
+      }
+    ],
+    "listeners": [
+      {
+        "userId": "user-host-1",
+        "displayName": "Host",
+        "avatarUrl": "https://images.neurokaraoke.com/avatar/host.webp",
+        "level": 10,
+        "isHost": true,
+        "isCoHost": false
+      },
+      {
+        "userId": "guest_001",
+        "displayName": "Guest",
+        "avatarUrl": "/img/gymbag.webp",
+        "level": 0,
+        "isHost": false,
+        "isCoHost": false
+      }
+    ],
+    "nowPlaying": {
+      "queueItemId": "qi-1",
+      "songId": "song-101",
+      "title": "Sample Track One",
+      "audioUrl": "https://storage.neurokaraoke.com/audio/sample-one.m4a",
+      "hlsUrl": null,
+      "coverUrl": "https://images.neurokaraoke.com/cover/sample-one.webp",
+      "coverMedia": null,
+      "artists": ["Neuro-sama"],
+      "positionSeconds": 115.994,
+      "durationSeconds": 655,
+      "isPlaying": true,
+      "serverTimestampMs": 1764072000000
+    },
+    "repeatMode": "none"
+  }
+}

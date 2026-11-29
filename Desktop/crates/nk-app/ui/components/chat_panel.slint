@@ -1,0 +1,531 @@
+import { ListView } from "std-widgets.slint";
+import { Theme, Icons, Icon } from "../theme.slint";
+import { Cover } from "cover.slint";
+import { IconButton } from "player_bar.slint";
+
+// A piece of a message line: text, or an emote drawn from `frames[slot]`.
+export struct ChatRun {
+    emote: bool,
+    text: string,
+    slot: int,
+}
+
+export struct ChatLine {
+    runs: [ChatRun],
+}
+
+export struct ChatRow {
+    id: string,
+    avatar: image,
+    initials: string,
+    color: color,
+    name: string,
+    // 0 user, 1 admin, 2 Neuro bot, 3 Evil bot
+    kind: int,
+    level: int,
+    time: string,
+    deleted: bool,
+    system: bool,
+    system-text: string,
+    reply-name: string,
+    reply-text: string,
+    lines: [ChatLine],
+}
+
+export struct ChatEmoteCell {
+    name: string,
+    slot: int,
+}
+
+global ChatColors {
+    out property <color> admin: #FFD54F;
+    out property <color> neuro: #FF8FC8;
+    out property <color> evil: #FF5A5F;
+}
+
+export component ChatRuns inherits HorizontalLayout {
+    in property <[ChatRun]> runs;
+    in property <[image]> frames;
+    in property <color> color: Theme.text-secondary;
+    alignment: start;
+    spacing: 0px;
+    for run in root.runs: HorizontalLayout {
+        if run.emote: VerticalLayout {
+            alignment: center;
+            Image {
+                height: 24px;
+                width: self.source.width > 0 ? 24px * self.source.width / self.source.height : 24px;
+                source: root.frames[run.slot];
+                image-fit: contain;
+            }
+        }
+        if !run.emote: Text {
+            vertical-alignment: center;
+            text: run.text;
+            wrap: word-wrap;
+            font-size: Theme.text-sm;
+            color: root.color;
+        }
+    }
+}
+
+component UserMessageItem inherits Rectangle {
+    in property <ChatRow> msg;
+    in property <[image]> frames;
+    callback reply();
+    property <bool> hovered: touch.has-hover || reply-btn.hovered;
+    border-radius: 8px;
+    background: root.hovered ? Theme.bg-hover.transparentize(0.5) : transparent;
+    touch := TouchArea { }
+    HorizontalLayout {
+        padding: 6px;
+        spacing: 10px;
+        Rectangle {
+            y: 6px;
+            width: 32px;
+            height: 32px;
+            border-radius: 16px;
+            clip: true;
+            background: root.msg.color;
+            if root.msg.avatar.width == 0: Text {
+                text: root.msg.initials;
+                font-size: Theme.text-xs;
+                font-weight: 700;
+                color: #FFFFFF;
+            }
+            if root.msg.avatar.width > 0: Image {
+                width: 100%;
+                height: 100%;
+                source: root.msg.avatar;
+                image-fit: ImageFit.cover;
+            }
+        }
+        VerticalLayout {
+            horizontal-stretch: 1;
+            spacing: 2px;
+            HorizontalLayout {
+                spacing: 6px;
+                Text {
+                    text: root.msg.name;
+                    font-size: Theme.text-sm;
+                    font-weight: 600;
+                    overflow: elide;
+                    color: root.msg.kind == 1 ? ChatColors.admin : root.msg.kind == 2 ? ChatColors.neuro : root.msg.kind == 3 ? ChatColors.evil : Theme.text-primary;
+                }
+                if root.msg.kind == 1: Rectangle {
+                    y: (parent.height - self.height) / 2;
+                    height: 16px;
+                    border-radius: 4px;
+                    background: Theme.primary;
+                    HorizontalLayout {
+                        padding-left: 5px;
+                        padding-right: 5px;
+                        Text { text: "ADMIN"; font-size: 10px; font-weight: 700; color: Theme.bg-primary; vertical-alignment: center; }
+                    }
+                }
+                if root.msg.kind >= 2: Rectangle {
+                    border-radius: 4px;
+                    background: Theme.bg-elevated;
+                    HorizontalLayout {
+                        padding-left: 4px;
+                        padding-right: 4px;
+                        Text { text: "bot"; font-size: 11px; color: Theme.text-secondary; vertical-alignment: center; }
+                    }
+                }
+                if root.msg.level > 0: Text {
+                    vertical-alignment: center;
+                    text: "Lv " + root.msg.level;
+                    font-size: 11px;
+                    color: Theme.text-muted;
+                }
+                Rectangle { horizontal-stretch: 1; }
+                if !root.hovered: Text {
+                    vertical-alignment: center;
+                    text: root.msg.time;
+                    font-size: 11px;
+                    color: Theme.text-muted;
+                }
+                reply-btn := IconButton {
+                    visible: root.hovered && !root.msg.deleted;
+                    width: 24px;
+                    height: 20px;
+                    icon: Icons.reply;
+                    icon-size: 16px;
+                    clicked => { root.reply(); }
+                }
+            }
+            if root.msg.reply-name != "": Text {
+                text: "↳ Replying to " + root.msg.reply-name + ": " + root.msg.reply-text;
+                font-size: Theme.text-xs;
+                color: Theme.text-muted;
+                overflow: elide;
+            }
+            if root.msg.deleted: Text {
+                text: "Message deleted";
+                font-size: Theme.text-sm;
+                font-italic: true;
+                color: Theme.text-muted;
+            }
+            for line in root.msg.lines: ChatRuns {
+                runs: line.runs;
+                frames: root.frames;
+            }
+        }
+    }
+}
+
+export component ChatMessageItem inherits VerticalLayout {
+    in property <ChatRow> msg;
+    in property <[image]> frames;
+    callback reply();
+    if root.msg.system: HorizontalLayout {
+        padding-top: 3px;
+        padding-bottom: 3px;
+        padding-left: 8px;
+        padding-right: 8px;
+        Text {
+            horizontal-stretch: 1;
+            horizontal-alignment: center;
+            text: root.msg.system-text;
+            font-size: Theme.text-xs;
+            font-italic: true;
+            color: Theme.text-muted;
+            wrap: word-wrap;
+        }
+    }
+    if !root.msg.system: UserMessageItem {
+        msg: root.msg;
+        frames: root.frames;
+        reply => { root.reply(); }
+    }
+}
+
+// The radio chat drawer, on the right like the queue.
+export component ChatPanel inherits Rectangle {
+    in property <[ChatRow]> rows;
+    in property <[image]> frames;
+    in property <int> lang;
+    in property <int> count;
+    in property <string> status;
+    in property <string> np-title;
+    in property <string> np-artist;
+    in property <string> np-next;
+    in property <image> np-art;
+    in property <bool> signed-in;
+    in-out property <string> draft;
+    in property <[ChatRun]> draft-runs;
+    in property <string> reply-name;
+    in property <string> notice;
+    in property <bool> new-below;
+    in property <bool> picker-open;
+    in property <[ChatEmoteCell]> picker;
+    // Bumped by the app to scroll to the newest message.
+    in property <int> scroll-tick;
+    callback close();
+    callback pick-lang(int);
+    callback reply(string);
+    callback cancel-reply();
+    callback send();
+    callback backspace-emote();
+    callback toggle-picker();
+    callback picker-search(string);
+    callback pick-emote(string);
+    callback jump-bottom();
+    callback scrolled(bool);
+
+    width: 380px;
+    background: Theme.bg-secondary;
+    drop-shadow-blur: 12px;
+    drop-shadow-color: #00000070;
+
+    // Crisp left hairline divider
+    Rectangle {
+        x: 0;
+        y: 0;
+        width: 1px;
+        height: parent.height;
+        background: Theme.border-default;
+    }
+
+    changed scroll-tick => {
+        list.content-y = min(0px, list.visible-height - list.content-height);
+    }
+
+    // Swallow clicks so they don't reach the backdrop behind the panel.
+    TouchArea { }
+
+    VerticalLayout {
+        padding: 16px;
+        spacing: 8px;
+        HorizontalLayout {
+            spacing: 6px;
+            Text {
+                horizontal-stretch: 1;
+                vertical-alignment: center;
+                text: "Radio chat";
+                font-size: Theme.text-xl;
+                font-weight: 700;
+                color: Theme.text-primary;
+            }
+            Icon {
+                y: (parent.height - self.height) / 2;
+                width: 16px;
+                height: 16px;
+                d: Icons.person;
+                color: Theme.text-secondary;
+            }
+            Text {
+                vertical-alignment: center;
+                text: root.count;
+                font-size: Theme.text-sm;
+                color: Theme.text-secondary;
+            }
+            IconButton {
+                icon: Icons.close;
+                clicked => { root.close(); }
+            }
+        }
+
+        HorizontalLayout {
+            alignment: start;
+            spacing: 6px;
+            for label[i] in ["EN", "JP", "CN"]: Rectangle {
+                width: 48px;
+                height: 28px;
+                border-radius: 14px;
+                background: i == root.lang ? Theme.primary : tab-touch.has-hover ? Theme.bg-hover : Theme.bg-elevated;
+                Text {
+                    text: label;
+                    font-size: Theme.text-sm;
+                    font-weight: 600;
+                    color: i == root.lang ? Theme.bg-primary : Theme.text-secondary;
+                }
+                tab-touch := TouchArea {
+                    mouse-cursor: pointer;
+                    clicked => { root.pick-lang(i); }
+                }
+            }
+        }
+
+        if root.np-title != "": Rectangle {
+            height: 58px;
+            border-radius: 10px;
+            background: Theme.primary-soft;
+            border-width: 1px;
+            border-color: Theme.primary.with-alpha(0.28);
+            HorizontalLayout {
+                padding-left: 8px;
+                padding-right: 8px;
+                spacing: 12px;
+                Cover {
+                    y: (parent.height - self.height) / 2;
+                    size: 40px;
+                    source: root.np-art;
+                }
+                VerticalLayout {
+                    horizontal-stretch: 1;
+                    alignment: center;
+                    spacing: 2px;
+                    Text {
+                        text: root.np-title;
+                        font-size: Theme.text-sm;
+                        font-weight: 600;
+                        color: Theme.primary;
+                        overflow: elide;
+                    }
+                    Text {
+                        text: root.np-artist + (root.np-next != "" ? " · Next: " + root.np-next : "");
+                        font-size: Theme.text-xs;
+                        color: Theme.text-secondary;
+                        overflow: elide;
+                    }
+                }
+            }
+        }
+
+        if root.status != "": Text {
+            text: root.status;
+            font-size: Theme.text-sm;
+            color: Theme.text-muted;
+        }
+
+        list := ListView {
+            vertical-stretch: 1;
+            changed content-y => {
+                root.scrolled(self.content-y <= self.visible-height - self.content-height + 24px);
+            }
+            for row in root.rows: ChatMessageItem {
+                msg: row;
+                frames: root.frames;
+                reply => { root.reply(row.id); }
+            }
+        }
+
+        if root.new-below: Rectangle {
+            height: 28px;
+            border-radius: 14px;
+            background: Theme.primary;
+            Text {
+                text: "New messages ↓";
+                font-size: Theme.text-sm;
+                font-weight: 600;
+                color: Theme.bg-primary;
+            }
+            TouchArea {
+                mouse-cursor: pointer;
+                clicked => { root.jump-bottom(); }
+            }
+        }
+
+        if root.picker-open: Rectangle {
+            height: 220px;
+            border-radius: 8px;
+            background: Theme.bg-elevated;
+            VerticalLayout {
+                padding: 8px;
+                spacing: 6px;
+                Rectangle {
+                    height: 30px;
+                    border-radius: 6px;
+                    background: Theme.bg-secondary;
+                    HorizontalLayout {
+                        padding-left: 8px;
+                        padding-right: 8px;
+                        search := TextInput {
+                            vertical-alignment: center;
+                            single-line: true;
+                            color: Theme.text-primary;
+                            font-size: Theme.text-sm;
+                            edited => { root.picker-search(self.text); }
+                        }
+                    }
+                    if search.text == "": Text {
+                        x: 8px;
+                        vertical-alignment: center;
+                        text: "Search emotes";
+                        font-size: Theme.text-sm;
+                        color: Theme.text-muted;
+                    }
+                }
+                Flickable {
+                    vertical-stretch: 1;
+                    content-height: Math.ceil(root.picker.length / 8) * 40px;
+                    for cell[i] in root.picker: Rectangle {
+                        x: Math.mod(i, 8) * 40px;
+                        y: Math.floor(i / 8) * 40px;
+                        width: 38px;
+                        height: 38px;
+                        border-radius: 6px;
+                        background: cell-touch.has-hover ? Theme.bg-hover : transparent;
+                        Image {
+                            width: 28px;
+                            height: 28px;
+                            source: root.frames[cell.slot];
+                            image-fit: contain;
+                        }
+                        cell-touch := TouchArea {
+                            mouse-cursor: pointer;
+                            clicked => { root.pick-emote(cell.name); }
+                        }
+                    }
+                }
+            }
+        }
+
+        if root.reply-name != "": HorizontalLayout {
+            spacing: 6px;
+            Text {
+                horizontal-stretch: 1;
+                vertical-alignment: center;
+                text: "Replying to " + root.reply-name;
+                font-size: Theme.text-xs;
+                color: Theme.text-secondary;
+                overflow: elide;
+            }
+            IconButton {
+                width: 24px;
+                height: 24px;
+                icon: Icons.close;
+                icon-size: 14px;
+                clicked => { root.cancel-reply(); }
+            }
+        }
+
+        if root.notice != "": Text {
+            text: root.notice;
+            font-size: Theme.text-xs;
+            color: Theme.accent;
+        }
+
+        Rectangle {
+            height: 44px;
+            border-radius: 22px;
+            background: Theme.bg-elevated;
+            HorizontalLayout {
+                padding-left: 14px;
+                padding-right: 4px;
+                spacing: 2px;
+                if root.signed-in: Rectangle {
+                    horizontal-stretch: 1;
+                    input := TextInput {
+                        width: 100%;
+                        height: 100%;
+                        vertical-alignment: center;
+                        single-line: true;
+                        text <=> root.draft;
+                        color: Theme.text-primary;
+                        font-size: Theme.text-sm;
+                        accepted => { root.send(); }
+                    }
+                    if root.draft == "": Text {
+                        x: 0;
+                        height: 100%;
+                        vertical-alignment: center;
+                        text: "Say something...";
+                        font-size: Theme.text-sm;
+                        color: Theme.text-muted;
+                    }
+                }
+                if !root.signed-in: Rectangle {
+                    horizontal-stretch: 1;
+                    clip: true;
+                    if root.draft-runs.length == 0: Text {
+                        x: 0;
+                        height: 100%;
+                        vertical-alignment: center;
+                        text: "Guests can send emotes";
+                        font-size: Theme.text-sm;
+                        color: Theme.text-muted;
+                    }
+                    ChatRuns {
+                        x: 0;
+                        y: (parent.height - self.height) / 2;
+                        height: 24px;
+                        runs: root.draft-runs;
+                        frames: root.frames;
+                    }
+                }
+                if !root.signed-in && root.draft-runs.length > 0: IconButton {
+                    y: (parent.height - self.height) / 2;
+                    icon: Icons.backspace;
+                    icon-size: 18px;
+                    clicked => { root.backspace-emote(); }
+                }
+                IconButton {
+                    y: (parent.height - self.height) / 2;
+                    icon: Icons.mood;
+                    icon-size: 20px;
+                    active: root.picker-open;
+                    clicked => { root.toggle-picker(); }
+                }
+                IconButton {
+                    y: (parent.height - self.height) / 2;
+                    icon: Icons.send;
+                    icon-size: 20px;
+                    enabled: root.signed-in ? root.draft != "" : root.draft-runs.length > 0;
+                    clicked => { root.send(); }
+                }
+            }
+        }
+    }
+}

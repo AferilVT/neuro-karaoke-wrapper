@@ -1,0 +1,24 @@
+{
+ "weekNumber": 48,
+ "year": 2026,
+ "mode": 0,
+ "totalPlayers": 1,
+ "entries": [
+  {
+   "gamesPlayed": 3,
+   "gamesWon": 3,
+   "totalScore": 35585,
+   "averageAttempt": 1,
+   "perfectScores": 3,
+   "weeklyStreak": 3,
+   "winRate": 100,
+   "userId": "u1",
+   "username": "player_one",
+   "userAvatarUrl": "https://example.invalid/a1.png",
+   "rank": 1,
+   "score": 35585,
+   "badge": "",
+   "frameTheme": 0
+  }
+ ]
+}

@@ -1,0 +1,394 @@
+import { Theme, Icons, Icon } from "../theme.slint";
+import { Cover } from "cover.slint";
+
+export global Fmt {
+    // m:ss
+    public pure function time(ms: int) -> string {
+        let total = Math.max(0, Math.floor(ms / 1000));
+        let secs = Math.mod(total, 60);
+        return Math.floor(total / 60) + ":" + (secs < 10 ? "0" : "") + secs;
+    }
+}
+
+export component IconButton inherits Rectangle {
+    in property <string> icon;
+    in property <bool> active;
+    in property <length> icon-size: 22px;
+    in property <bool> enabled: true;
+    out property <bool> hovered: touch.has-hover;
+    callback clicked();
+    width: 36px;
+    height: 36px;
+    border-radius: 18px;
+    background: !root.enabled ? transparent
+        : touch.has-hover ? Theme.bg-hover
+        : root.active ? Theme.primary-softer : transparent;
+    Icon {
+        width: root.icon-size;
+        height: root.icon-size;
+        d: root.icon;
+        color: !root.enabled ? Theme.text-muted
+            : root.active ? Theme.primary
+            : touch.has-hover ? Theme.text-primary : Theme.text-secondary;
+    }
+    // Subtle active indicator dot
+    if root.active && root.enabled: Rectangle {
+        x: (parent.width - self.width) / 2;
+        y: parent.height - 5px;
+        width: 4px;
+        height: 4px;
+        border-radius: 2px;
+        background: Theme.primary;
+    }
+    touch := TouchArea {
+        enabled: root.enabled;
+        mouse-cursor: root.enabled ? pointer : default;
+        clicked => { root.clicked(); }
+    }
+}
+
+// Thin bar with a gradient fill; click (or release after a drag) to pick a value in 0..1.
+export component Bar inherits Rectangle {
+    in property <float> value;
+    callback picked(float);
+    property <float> shown: touch.pressed ? Math.clamp(touch.mouse-x / self.width, 0, 1) : Math.clamp(root.value, 0, 1);
+    property <bool> hot: touch.has-hover || touch.pressed;
+    height: 16px;
+    Rectangle {
+        y: (parent.height - self.height) / 2;
+        height: root.hot ? 6px : 4px;
+        border-radius: self.height / 2;
+        background: Theme.bg-hover;
+        clip: true;
+        Rectangle {
+            x: 0;
+            width: parent.width * root.shown;
+            height: parent.height;
+            border-radius: parent.border-radius;
+            background: @linear-gradient(90deg, Theme.primary 0%, Theme.accent 100%);
+        }
+    }
+    Rectangle {
+        visible: root.hot;
+        width: 13px;
+        height: 13px;
+        border-radius: 6.5px;
+        x: Math.clamp(root.width * root.shown - self.width / 2, 0px, Math.max(0px, root.width - self.width));
+        y: (root.height - self.height) / 2;
+        background: Theme.text-primary;
+        border-width: 2px;
+        border-color: Theme.primary;
+    }
+    touch := TouchArea {
+        mouse-cursor: pointer;
+        pointer-event(e) => {
+            if e.kind == PointerEventKind.up {
+                root.picked(Math.clamp(self.mouse-x / self.width, 0, 1));
+            }
+        }
+    }
+}
+
+export component PlayerBar inherits Rectangle {
+    in property <string> title;
+    in property <string> artist;
+    in property <image> cover;
+    in property <bool> playing;
+    in property <bool> shuffle;
+    in property <int> repeat; // 0 off, 1 one, 2 all
+    in property <int> position-ms;
+    in property <int> duration-ms;
+    in property <float> volume: 0.8;
+    in property <string> error;
+    // Live radio: no shuffle/skip/repeat/seek; the progress row becomes a LIVE pill.
+    in property <bool> live;
+    in property <string> live-label;
+    // Listen Along host/co-host: the transport drives the room, so it stays enabled.
+    in property <bool> room-leader;
+    // Listen Along listener allowed to skip.
+    in property <bool> room-skip;
+    property <bool> locked: root.live && !root.room-leader;
+    // Equalizer on: the Sound button is highlighted.
+    in property <bool> eq-on;
+    // Sleep timer: time left ("25 min"), empty when off.
+    in property <string> sleep-left;
+    callback open-sleep(length, length);
+    callback open-sound();
+    in property <bool> queue-open;
+    callback toggle-queue();
+    // Favourite heart: shown when signed in, clickable when the song has a server id.
+    in property <bool> fav-visible;
+    in property <bool> fav-enabled;
+    in property <bool> fav-on;
+    callback toggle-favorite();
+    in property <bool> now-playing-open;
+    callback open-now-playing();
+    in property <bool> song-info-enabled;
+    callback open-song-info();
+
+    callback play-pause();
+    callback next();
+    callback previous();
+    callback seek(int);
+    callback set-volume(float);
+    callback toggle-shuffle();
+    callback cycle-repeat();
+
+    height: Theme.player-height;
+    // A panel on the window canvas, under the page.
+    background: Theme.bg-primary;
+    border-radius: Theme.panel-radius;
+
+    HorizontalLayout {
+        padding-left: 16px;
+        padding-right: 20px;
+        spacing: 16px;
+
+        // Now playing (click cover: Now Playing; click title: Song Info)
+        Rectangle {
+            width: 28%;
+            HorizontalLayout {
+                spacing: 12px;
+                alignment: start;
+                Rectangle {
+                    y: (parent.height - self.height) / 2;
+                    width: 56px;
+                    height: 56px;
+                    border-radius: 10px;
+                    Cover {
+                        size: 56px;
+                        radius: 10px;
+                        source: root.cover;
+                    }
+                    if cover-touch.has-hover && root.title != "": Rectangle {
+                        width: 100%;
+                        height: 100%;
+                        border-radius: 10px;
+                        background: #00000055;
+                        border-width: 1.5px;
+                        border-color: Theme.primary;
+                        Icon {
+                            width: 22px;
+                            height: 22px;
+                            d: Icons.fullscreen;
+                            color: #FFFFFF;
+                        }
+                    }
+                    cover-touch := TouchArea {
+                        enabled: root.title != "";
+                        mouse-cursor: root.title != "" ? pointer : default;
+                        clicked => { root.open-now-playing(); }
+                    }
+                }
+                VerticalLayout {
+                    horizontal-stretch: 1;
+                    alignment: center;
+                    spacing: 3px;
+                    Rectangle {
+                        height: title-text.preferred-height;
+                        title-text := Text {
+                            width: 100%;
+                            text: root.title == "" ? "Nothing playing" : root.title;
+                            font-size: Theme.text-sm;
+                            font-weight: 600;
+                            color: title-touch.has-hover && root.song-info-enabled ? Theme.primary : Theme.text-primary;
+                            overflow: elide;
+                        }
+                        title-touch := TouchArea {
+                            enabled: root.song-info-enabled;
+                            mouse-cursor: root.song-info-enabled ? pointer : default;
+                            clicked => { root.open-song-info(); }
+                        }
+                    }
+                    Text {
+                        text: root.error != "" ? root.error : root.artist;
+                        font-size: Theme.text-xs;
+                        color: root.error != "" ? Theme.accent : Theme.text-secondary;
+                        overflow: elide;
+                    }
+                }
+            }
+        }
+
+        // Transport + progress
+        VerticalLayout {
+            alignment: center;
+            spacing: 4px;
+            HorizontalLayout {
+                alignment: center;
+                spacing: 8px;
+                IconButton {
+                    y: (parent.height - self.height) / 2;
+                    icon: Icons.shuffle;
+                    icon-size: 19px;
+                    active: root.shuffle && !root.live;
+                    enabled: !root.locked;
+                    clicked => { root.toggle-shuffle(); }
+                }
+                IconButton {
+                    y: (parent.height - self.height) / 2;
+                    icon: Icons.previous;
+                    enabled: !root.locked;
+                    clicked => { root.previous(); }
+                }
+                Rectangle {
+                    width: 42px;
+                    height: 42px;
+                    border-radius: 21px;
+                    background: play-touch.pressed ? Theme.primary-dark
+                        : play-touch.has-hover ? @linear-gradient(135deg, Theme.primary-light 0%, Theme.primary 100%)
+                        : @linear-gradient(135deg, Theme.primary 0%, Theme.primary-dark 100%);
+                    border-width: 1px;
+                    border-color: Theme.text-primary.with-alpha(0.2);
+                    Icon {
+                        width: 25px;
+                        height: 25px;
+                        d: root.playing ? Icons.pause : Icons.play;
+                        color: Theme.bg-primary;
+                    }
+                    play-touch := TouchArea {
+                        mouse-cursor: pointer;
+                        clicked => { root.play-pause(); }
+                    }
+                }
+                IconButton {
+                    y: (parent.height - self.height) / 2;
+                    icon: Icons.next;
+                    enabled: !root.locked || root.room-skip;
+                    clicked => { root.next(); }
+                }
+                IconButton {
+                    y: (parent.height - self.height) / 2;
+                    icon: root.repeat == 1 ? Icons.repeat-one : Icons.repeat;
+                    icon-size: 19px;
+                    active: root.repeat != 0 && !root.locked;
+                    enabled: !root.locked;
+                    clicked => { root.cycle-repeat(); }
+                }
+                if root.fav-visible: IconButton {
+                    y: (parent.height - self.height) / 2;
+                    icon: root.fav-on ? Icons.heart : Icons.heart-outline;
+                    icon-size: 19px;
+                    active: root.fav-on;
+                    enabled: root.fav-enabled;
+                    clicked => { root.toggle-favorite(); }
+                }
+            }
+            if root.locked: HorizontalLayout {
+                alignment: center;
+                spacing: 10px;
+                height: 18px;
+                Rectangle {
+                    width: live-text.preferred-width + 16px;
+                    height: 18px;
+                    y: (parent.height - self.height) / 2;
+                    border-radius: 9px;
+                    background: Theme.accent;
+                    live-text := Text {
+                        text: "● LIVE";
+                        font-size: 11px;
+                        font-weight: 700;
+                        color: Theme.bg-primary;
+                    }
+                }
+                Text {
+                    vertical-alignment: center;
+                    text: root.live-label;
+                    font-size: Theme.text-xs;
+                    color: Theme.text-secondary;
+                }
+            }
+            if !root.locked: HorizontalLayout {
+                spacing: 10px;
+                Text {
+                    width: 40px;
+                    horizontal-alignment: right;
+                    vertical-alignment: center;
+                    text: Fmt.time(root.position-ms);
+                    font-size: 12px;
+                    color: Theme.text-muted;
+                }
+                Bar {
+                    y: (parent.height - self.height) / 2;
+                    value: root.duration-ms > 0 ? root.position-ms / root.duration-ms : 0;
+                    picked(v) => { root.seek(v * root.duration-ms); }
+                }
+                Text {
+                    width: 40px;
+                    vertical-alignment: center;
+                    text: Fmt.time(root.duration-ms);
+                    font-size: 12px;
+                    color: Theme.text-muted;
+                }
+            }
+        }
+
+        // Right controls + volume (matches left width so transport stays centred)
+        HorizontalLayout {
+            width: 28%;
+            alignment: end;
+            spacing: 6px;
+            IconButton {
+                y: (parent.height - self.height) / 2;
+                icon: Icons.fullscreen;
+                icon-size: 19px;
+                active: root.now-playing-open;
+                enabled: root.title != "";
+                clicked => { root.open-now-playing(); }
+            }
+            sleep-btn := IconButton {
+                y: (parent.height - self.height) / 2;
+                icon: Icons.timer;
+                icon-size: 19px;
+                active: root.sleep-left != "";
+                clicked => {
+                    root.open-sleep(self.absolute-position.x + self.width, self.absolute-position.y - 6px);
+                }
+            }
+            if root.sleep-left != "": Rectangle {
+                y: (parent.height - self.height) / 2;
+                height: 22px;
+                width: sleep-lbl.preferred-width + 14px;
+                border-radius: 11px;
+                background: Theme.primary-soft;
+                border-width: 1px;
+                border-color: Theme.primary.with-alpha(0.35);
+                sleep-lbl := Text {
+                    text: root.sleep-left;
+                    font-size: 11px;
+                    font-weight: 600;
+                    color: Theme.primary;
+                }
+            }
+            IconButton {
+                y: (parent.height - self.height) / 2;
+                icon: Icons.queue;
+                icon-size: 21px;
+                active: root.queue-open;
+                clicked => { root.toggle-queue(); }
+            }
+            IconButton {
+                y: (parent.height - self.height) / 2;
+                icon: Icons.equalizer;
+                icon-size: 19px;
+                active: root.eq-on;
+                clicked => { root.open-sound(); }
+            }
+            Icon {
+                y: (parent.height - self.height) / 2;
+                width: 19px;
+                height: 19px;
+                d: root.volume <= 0.001 ? Icons.volume-mute
+                    : root.volume < 0.4 ? Icons.volume-low
+                    : Icons.volume;
+                color: root.volume <= 0.001 ? Theme.text-muted : Theme.text-secondary;
+            }
+            Bar {
+                y: (parent.height - self.height) / 2;
+                width: 100px;
+                value: root.volume;
+                picked(v) => { root.set-volume(v); }
+            }
+        }
+    }
+}

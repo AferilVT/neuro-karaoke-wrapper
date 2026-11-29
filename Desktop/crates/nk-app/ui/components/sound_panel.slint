@@ -1,0 +1,482 @@
+import { Theme, Icons, Icon } from "../theme.slint";
+
+// Vertical gain slider, -12..+12 dB; reports while dragging and once on release.
+component GainSlider inherits Rectangle {
+    in property <float> value;
+    in property <bool> active;
+    callback changed(float);
+    callback released();
+    width: 32px;
+    property <length> track-top: 8px;
+    property <length> track-height: self.height - 16px;
+    property <length> knob-y: root.track-top + (1 - (root.value + 12) / 24) * root.track-height;
+    property <length> center-y: root.track-top + root.track-height / 2;
+
+    function pick(y: length) {
+        let v = (1 - (y - root.track-top) / root.track-height) * 24 - 12;
+        root.changed(Math.round(Math.clamp(v, -12, 12) * 2) / 2);
+    }
+
+    Rectangle {
+        x: (parent.width - self.width) / 2;
+        y: root.track-top;
+        width: 4px;
+        height: root.track-height;
+        border-radius: 2px;
+        background: Theme.bg-hover;
+    }
+    Rectangle {
+        x: (parent.width - self.width) / 2;
+        y: min(root.knob-y, root.center-y);
+        width: 4px;
+        height: abs(root.knob-y - root.center-y);
+        border-radius: 2px;
+        background: root.active ? Theme.primary : Theme.text-muted;
+    }
+    Rectangle {
+        x: (parent.width - self.width) / 2;
+        y: root.knob-y - self.height / 2;
+        width: 14px;
+        height: 14px;
+        border-radius: 7px;
+        background: touch.pressed || touch.has-hover ? Theme.text-primary : Theme.text-secondary;
+    }
+    touch := TouchArea {
+        mouse-cursor: pointer;
+        pointer-event(e) => {
+            if e.kind == PointerEventKind.down {
+                root.pick(self.mouse-y);
+            } else if e.kind == PointerEventKind.up {
+                root.released();
+            }
+        }
+        moved => {
+            if self.pressed {
+                root.pick(self.mouse-y);
+            }
+        }
+    }
+}
+
+// Horizontal 0..12 s slider for the crossfade.
+component SecondsSlider inherits Rectangle {
+    in property <int> value;
+    callback changed(int);
+    callback released();
+    height: 20px;
+    property <float> frac: root.value / 12;
+    function pick(x: length) {
+        root.changed(Math.round(Math.clamp(x / self.width, 0, 1) * 12));
+    }
+    Rectangle {
+        y: (parent.height - self.height) / 2;
+        height: 4px;
+        border-radius: 2px;
+        background: Theme.bg-hover;
+        Rectangle {
+            x: 0;
+            width: parent.width * root.frac;
+            border-radius: 2px;
+            background: Theme.primary;
+        }
+    }
+    Rectangle {
+        x: root.width * root.frac - self.width / 2;
+        y: (root.height - self.height) / 2;
+        width: 14px;
+        height: 14px;
+        border-radius: 7px;
+        background: Theme.text-primary;
+    }
+    touch := TouchArea {
+        mouse-cursor: pointer;
+        pointer-event(e) => {
+            if e.kind == PointerEventKind.down {
+                root.pick(self.mouse-x);
+            } else if e.kind == PointerEventKind.up {
+                root.released();
+            }
+        }
+        moved => {
+            if self.pressed {
+                root.pick(self.mouse-x);
+            }
+        }
+    }
+}
+
+// Horizontal slider over `lo`..`hi`, snapped to `step`, for the effects.
+component RangeSlider inherits Rectangle {
+    in property <float> value;
+    in property <float> lo;
+    in property <float> hi;
+    in property <float> step: 1;
+    // Where the filled part starts (the neutral value).
+    in property <float> origin;
+    callback changed(float);
+    callback released();
+    height: 20px;
+    property <float> frac: (root.value - root.lo) / (root.hi - root.lo);
+    property <float> origin-frac: (root.origin - root.lo) / (root.hi - root.lo);
+    function pick(x: length) {
+        let v = root.lo + Math.clamp(x / self.width, 0, 1) * (root.hi - root.lo);
+        root.changed(Math.round(v / root.step) * root.step);
+    }
+    Rectangle {
+        y: (parent.height - self.height) / 2;
+        height: 4px;
+        border-radius: 2px;
+        background: Theme.bg-hover;
+        Rectangle {
+            x: parent.width * min(root.frac, root.origin-frac);
+            width: parent.width * abs(root.frac - root.origin-frac);
+            border-radius: 2px;
+            background: Theme.primary;
+        }
+    }
+    Rectangle {
+        x: root.width * root.frac - self.width / 2;
+        y: (root.height - self.height) / 2;
+        width: 14px;
+        height: 14px;
+        border-radius: 7px;
+        background: Theme.text-primary;
+    }
+    TouchArea {
+        mouse-cursor: pointer;
+        pointer-event(e) => {
+            if e.kind == PointerEventKind.down {
+                root.pick(self.mouse-x);
+            } else if e.kind == PointerEventKind.up {
+                root.released();
+            }
+        }
+        moved => {
+            if self.pressed {
+                root.pick(self.mouse-x);
+            }
+        }
+    }
+}
+
+// One effect: name, current value and its slider.
+component EffectRow inherits VerticalLayout {
+    in property <string> label;
+    in property <string> shown;
+    in property <float> value;
+    in property <float> lo;
+    in property <float> hi;
+    in property <float> step: 1;
+    in property <float> origin;
+    callback changed(float);
+    callback released();
+    spacing: 8px;
+    HorizontalLayout {
+        Text {
+            text: root.label;
+            font-weight: 600;
+            color: Theme.text-primary;
+            horizontal-stretch: 1;
+        }
+        Text {
+            text: root.shown;
+            color: Theme.text-secondary;
+        }
+    }
+    RangeSlider {
+        value: root.value;
+        lo: root.lo;
+        hi: root.hi;
+        step: root.step;
+        origin: root.origin;
+        changed(v) => { root.changed(v); }
+        released => { root.released(); }
+    }
+}
+
+component Tab inherits Rectangle {
+    in property <string> text;
+    in property <bool> active;
+    callback clicked();
+    height: 32px;
+    width: tab-label.preferred-width + 28px;
+    border-radius: 16px;
+    background: root.active ? Theme.primary : (tab-touch.has-hover ? Theme.bg-hover : transparent);
+    tab-label := Text {
+        text: root.text;
+        font-weight: 600;
+        color: root.active ? Theme.bg-primary : Theme.text-secondary;
+    }
+    tab-touch := TouchArea {
+        mouse-cursor: pointer;
+        clicked => { root.clicked(); }
+    }
+}
+
+component Switch inherits Rectangle {
+    in property <bool> on;
+    callback toggled(bool);
+    width: 44px;
+    height: 24px;
+    border-radius: 12px;
+    background: root.on ? Theme.primary : Theme.bg-hover;
+    Rectangle {
+        x: root.on ? parent.width - self.width - 3px : 3px;
+        y: 3px;
+        width: 18px;
+        height: 18px;
+        border-radius: 9px;
+        background: root.on ? Theme.bg-primary : Theme.text-secondary;
+        animate x { duration: 120ms; }
+    }
+    TouchArea {
+        mouse-cursor: pointer;
+        clicked => { root.toggled(!root.on); }
+    }
+}
+
+component Chip inherits Rectangle {
+    in property <string> text;
+    callback clicked();
+    height: 30px;
+    width: label.preferred-width + 24px;
+    border-radius: 15px;
+    border-width: 1px;
+    border-color: touch.has-hover ? Theme.primary : Theme.bg-hover;
+    background: touch.has-hover ? Theme.bg-hover : transparent;
+    label := Text {
+        text: root.text;
+        font-size: Theme.text-sm;
+        color: Theme.text-primary;
+    }
+    touch := TouchArea {
+        mouse-cursor: pointer;
+        clicked => { root.clicked(); }
+    }
+}
+
+export component SoundPanel inherits Rectangle {
+    in property <int> crossfade-secs;
+    in property <bool> eq-enabled;
+    in property <[float]> eq-gains;
+    in property <[string]> presets;
+    // 0 equalizer, 1 effects
+    in-out property <int> tab;
+    in property <float> fx-bass;
+    in property <float> fx-speed;
+    in property <int> fx-pitch;
+    in property <float> fx-reverb;
+    callback set-fx(int, float);
+    callback fx-released();
+    callback reset-fx();
+    callback close();
+    callback set-crossfade(int);
+    callback crossfade-released();
+    callback set-eq-enabled(bool);
+    callback set-eq-gain(int, float);
+    callback eq-gain-released();
+    callback apply-preset(int);
+    callback reset-eq();
+
+    property <[string]> labels: ["31", "62", "125", "250", "500", "1k", "2k", "4k", "8k", "16k"];
+
+    width: 620px;
+    height: layout.preferred-height;
+    border-radius: 16px;
+    background: Theme.bg-secondary;
+    border-width: 1px;
+    border-color: Theme.border-default;
+    drop-shadow-blur: 14px;
+    drop-shadow-color: #00000080;
+
+    // Swallow clicks so they don't reach the backdrop behind the panel.
+    TouchArea { }
+
+    layout := VerticalLayout {
+        padding: 24px;
+        spacing: 18px;
+
+        HorizontalLayout {
+            Text {
+                text: "Sound";
+                font-size: Theme.text-xl;
+                font-weight: 700;
+                color: Theme.text-primary;
+                horizontal-stretch: 1;
+            }
+            Rectangle {
+                width: 32px;
+                height: 32px;
+                border-radius: 16px;
+                background: close-touch.has-hover ? Theme.bg-hover : transparent;
+                Icon {
+                    width: 18px;
+                    height: 18px;
+                    d: Icons.close;
+                    color: close-touch.has-hover ? Theme.text-primary : Theme.text-secondary;
+                }
+                close-touch := TouchArea {
+                    mouse-cursor: pointer;
+                    clicked => { root.close(); }
+                }
+            }
+        }
+
+        VerticalLayout {
+            spacing: 8px;
+            HorizontalLayout {
+                Text {
+                    text: "Crossfade";
+                    font-weight: 600;
+                    color: Theme.text-primary;
+                    horizontal-stretch: 1;
+                }
+                Text {
+                    text: root.crossfade-secs == 0 ? "Off" : root.crossfade-secs + " s";
+                    color: Theme.text-secondary;
+                }
+            }
+            SecondsSlider {
+                value: root.crossfade-secs;
+                changed(v) => { root.set-crossfade(v); }
+                released => { root.crossfade-released(); }
+            }
+        }
+
+        Rectangle { height: 1px; background: Theme.bg-hover; }
+
+        HorizontalLayout {
+            spacing: 8px;
+            alignment: start;
+            Tab {
+                text: "Equalizer";
+                active: root.tab == 0;
+                clicked => { root.tab = 0; }
+            }
+            Tab {
+                text: "Effects";
+                active: root.tab == 1;
+                clicked => { root.tab = 1; }
+            }
+        }
+
+        if root.tab == 1: VerticalLayout {
+            spacing: 18px;
+            EffectRow {
+                label: "Bass boost";
+                shown: Math.round(root.fx-bass) + "%";
+                value: root.fx-bass;
+                lo: 0;
+                hi: 100;
+                changed(v) => { root.set-fx(0, v); }
+                released => { root.fx-released(); }
+            }
+            EffectRow {
+                label: "Speed";
+                shown: (Math.round(root.fx-speed * 100) / 100) + "×";
+                value: root.fx-speed;
+                lo: 0.5;
+                hi: 1.5;
+                step: 0.05;
+                origin: 1;
+                changed(v) => { root.set-fx(1, v); }
+                released => { root.fx-released(); }
+            }
+            EffectRow {
+                label: "Pitch";
+                shown: root.fx-pitch == 0 ? "0" : (root.fx-pitch > 0 ? "+" : "") + root.fx-pitch + " st";
+                value: root.fx-pitch;
+                lo: -12;
+                hi: 12;
+                changed(v) => { root.set-fx(2, v); }
+                released => { root.fx-released(); }
+            }
+            EffectRow {
+                label: "Reverb";
+                shown: Math.round(root.fx-reverb) + "%";
+                value: root.fx-reverb;
+                lo: 0;
+                hi: 100;
+                changed(v) => { root.set-fx(3, v); }
+                released => { root.fx-released(); }
+            }
+            Text {
+                text: "Pitch also changes the tempo, like on the website. Speed keeps the pitch.";
+                font-size: Theme.text-xs;
+                color: Theme.text-muted;
+                wrap: word-wrap;
+            }
+            HorizontalLayout {
+                alignment: end;
+                Chip {
+                    text: "Reset all effects";
+                    clicked => { root.reset-fx(); }
+                }
+            }
+        }
+
+        if root.tab == 0: HorizontalLayout {
+            spacing: 12px;
+            Text {
+                // The tab above already says "Equalizer".
+                text: root.eq-enabled ? "On" : "Off";
+                font-weight: 600;
+                color: Theme.text-primary;
+                vertical-alignment: center;
+                horizontal-stretch: 1;
+            }
+            Switch {
+                on: root.eq-enabled;
+                toggled(v) => { root.set-eq-enabled(v); }
+            }
+        }
+
+        if root.tab == 0: HorizontalLayout {
+            spacing: 8px;
+            alignment: start;
+            for name[i] in root.presets: Chip {
+                text: name;
+                clicked => { root.apply-preset(i); }
+            }
+        }
+
+        if root.tab == 0: HorizontalLayout {
+            spacing: 6px;
+            height: 220px;
+            for gain[i] in root.eq-gains: VerticalLayout {
+                spacing: 4px;
+                horizontal-stretch: 1;
+                Text {
+                    horizontal-alignment: center;
+                    text: (gain > 0 ? "+" : "") + Math.round(gain * 10) / 10;
+                    font-size: Theme.text-xs;
+                    color: root.eq-enabled ? Theme.text-secondary : Theme.text-muted;
+                }
+                HorizontalLayout {
+                    alignment: center;
+                    vertical-stretch: 1;
+                    GainSlider {
+                        value: gain;
+                        active: root.eq-enabled;
+                        changed(v) => { root.set-eq-gain(i, v); }
+                        released => { root.eq-gain-released(); }
+                    }
+                }
+                Text {
+                    horizontal-alignment: center;
+                    text: root.labels[i];
+                    font-size: Theme.text-xs;
+                    color: Theme.text-muted;
+                }
+            }
+        }
+
+        if root.tab == 0: HorizontalLayout {
+            alignment: end;
+            Chip {
+                text: "Reset";
+                clicked => { root.reset-eq(); }
+            }
+        }
+    }
+}

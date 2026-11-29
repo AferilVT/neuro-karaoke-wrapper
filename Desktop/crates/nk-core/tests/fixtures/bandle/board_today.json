@@ -1,0 +1,43 @@
+{
+ "date": "2026-11-25T00:00:00Z",
+ "mode": 0,
+ "songId": "",
+ "songTitle": "",
+ "totalPlayers": 2,
+ "totalPlaysIncludingGuests": 3,
+ "totalWins": 2,
+ "totalLosses": 1,
+ "winRate": 66.666,
+ "lossRate": 33.333,
+ "averageAttempt": 1.5,
+ "entries": [
+  {
+   "date": "2026-11-25T00:00:00",
+   "attemptNumber": 1,
+   "timeSpent": "00:00:05.3063697",
+   "completedAt": "2026-11-25T00:00:11Z",
+   "isPerfect": true,
+   "userId": "u1",
+   "username": "player_one",
+   "userAvatarUrl": "https://example.invalid/a1.png",
+   "rank": 1,
+   "score": 1000,
+   "badge": "",
+   "frameTheme": 0
+  },
+  {
+   "date": "2026-11-25T00:00:00",
+   "attemptNumber": 2,
+   "timeSpent": "00:01:15.5",
+   "completedAt": "2026-11-25T00:02:00Z",
+   "isPerfect": false,
+   "userId": "u2",
+   "username": "player_two",
+   "userAvatarUrl": null,
+   "rank": 2,
+   "score": 800,
+   "badge": "",
+   "frameTheme": 0
+  }
+ ]
+}

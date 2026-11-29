@@ -1,0 +1,53 @@
+[package]
+name = "nk-app"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[lib]
+path = "src/lib.rs"
+
+[[bin]]
+name = "neurokaraoke"
+path = "src/main.rs"
+
+[dependencies]
+nk-audio = { version = "1.9.0", path = "../nk-audio" }
+nk-core = { version = "1.9.0", path = "../nk-core" }
+# Software renderer: ~20 MB private vs ~158 MB with femtovg/OpenGL (driver allocations); see PERF.md.
+slint = { version = "1.19.0", default-features = false, features = ["std", "backend-default", "renderer-software", "accessibility", "compat-1-2", "system-tray", "raw-window-handle-06", "unstable-winit-030"] }
+
+# OS media controls: SMTC on Windows, Now Playing on macOS, MPRIS on Linux (zbus: pure Rust,
+# no libdbus needed).
+souvlaki = { version = "0.9.3", default-features = false, features = ["use_zbus"] }
+# Dev screenshots without a window (feature "shots", see src/shot.rs).
+png = { version = "0.18", optional = true }
+
+[features]
+shots = ["dep:png"]
+
+[target.'cfg(unix)'.dependencies]
+libc = "0.2"
+dirs = "6"
+
+[target.'cfg(target_os = "linux")'.dependencies]
+# Asks the session bus whether the desktop shows tray icons (already pulled in by souvlaki).
+zbus = "5"
+
+[target.'cfg(target_os = "macos")'.dependencies]
+# Receives neurokaraoke:// links (Apple Events); already in the tree through the audio crates.
+objc2 = "0.6"
+
+[target.'cfg(windows)'.dependencies]
+# The window's HWND for SMTC (through slint's raw-window-handle-06 feature).
+raw-window-handle = "0.6"
+windows-sys = { version = "0.61", features = ["Win32_Foundation", "Win32_Graphics_Dwm", "Win32_Security", "Win32_System_Registry", "Win32_System_Time", "Win32_UI_Shell", "Win32_UI_WindowsAndMessaging"] }
+
+[build-dependencies]
+slint-build = "1.19.0"
+# Exe icon and version info (rc.exe from the Windows SDK).
+embed-resource = "3"
+
+[dev-dependencies]
+base64 = "0.22"
+serde_json = "1.0.154"

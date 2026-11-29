@@ -1,0 +1,93 @@
+import { Theme } from "../theme.slint";
+
+// Custom window frame (no OS frame): draggable bar with OS-specific window controls.
+// Windows / Linux: right-aligned minimize / maximize-restore / close buttons.
+// macOS: left-aligned traffic lights (close / minimize / expand) with group-hover glyphs.
+
+component WinCaptionButton inherits Rectangle {
+    in property <string> glyph;
+    in property <bool> danger;
+    callback clicked();
+    width: 46px;
+    height: 100%;
+    background: touch.pressed ? (root.danger ? #F1707A : Theme.bg-hover)
+        : touch.has-hover ? (root.danger ? #E81123 : Theme.bg-hover.with-alpha(0.75)) : transparent;
+    Path {
+        x: (parent.width - self.width) / 2;
+        y: (parent.height - self.height) / 2;
+        width: 10px;
+        height: 10px;
+        viewbox-width: 10;
+        viewbox-height: 10;
+        commands: root.glyph;
+        stroke: root.danger && (touch.has-hover || touch.pressed) ? #FFFFFF
+            : touch.has-hover ? Theme.text-primary : Theme.text-secondary;
+        stroke-width: 1.1px;
+        fill: transparent;
+    }
+    touch := TouchArea {
+        clicked => { root.clicked(); }
+    }
+}
+
+export component TitleBar inherits Rectangle {
+    in property <bool> maximized;
+    // Width of the sidebar panel below, so the status text centres over the page.
+    in property <length> sidebar-width;
+    in property <string> status-text: "NeuroKaraoke";
+    in property <bool> is-macos: Theme.is-macos;
+    callback drag();
+    callback minimize();
+    callback toggle-maximize();
+    callback close();
+    height: Theme.title-height;
+    // Sits on the window canvas between the panels: no strip or hairline of its own.
+    background: transparent;
+
+    // Subtle centered track / app status in the main area
+    if root.status-text != "": Text {
+        x: root.sidebar-width + 2 * Theme.panel-gap;
+        y: 0;
+        width: Math.max(0px, parent.width - root.sidebar-width - 2 * Theme.panel-gap - (root.is-macos ? 16px : 146px));
+        height: parent.height;
+        horizontal-alignment: center;
+        vertical-alignment: center;
+        text: root.status-text;
+        font-size: 12px;
+        font-weight: 500;
+        color: Theme.text-muted;
+        overflow: elide;
+    }
+
+    // Draggable region across the bar (window buttons sit above this)
+    TouchArea {
+        pointer-event(e) => {
+            if e.kind == PointerEventKind.down && e.button == PointerEventButton.left {
+                root.drag();
+            }
+        }
+        double-clicked => { root.toggle-maximize(); }
+    }
+
+    // macOS draws its own traffic lights over this corner (see frame.rs).
+
+    // Windows / Linux caption buttons (right-aligned: minimize, maximize/restore, close)
+    if !root.is-macos: HorizontalLayout {
+        alignment: end;
+        WinCaptionButton {
+            glyph: "M 0.5 5 L 9.5 5";
+            clicked => { root.minimize(); }
+        }
+        WinCaptionButton {
+            glyph: root.maximized
+                ? "M 2.5 0.5 L 9.5 0.5 L 9.5 7.5 M 0.5 2.5 L 7.5 2.5 L 7.5 9.5 L 0.5 9.5 Z"
+                : "M 0.5 0.5 L 9.5 0.5 L 9.5 9.5 L 0.5 9.5 Z";
+            clicked => { root.toggle-maximize(); }
+        }
+        WinCaptionButton {
+            glyph: "M 1 1 L 9 9 M 9 1 L 1 9";
+            danger: true;
+            clicked => { root.close(); }
+        }
+    }
+}

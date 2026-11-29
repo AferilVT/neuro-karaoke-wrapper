@@ -1,0 +1,78 @@
+import { ListView } from "std-widgets.slint";
+import { Theme } from "../theme.slint";
+import { SongItem, SongRow } from "../components/song_list.slint";
+import { Chip, SearchBox, LoadingFill, MessageFill, LoadMore } from "../components/controls.slint";
+
+// Soundbites (the website's /soundbites): short clips, filtered by who is in them.
+export component SoundbitesScreen inherits Rectangle {
+    in-out property <string> query;
+    in property <int> tag; // 0 all, 1 Neuro, 2 Evil, 3 Vedal, 4 Other
+    in property <int> load-state; // 0 loading, 1 ready, 2 error (Retry), 3 nothing found
+    in property <string> message;
+    in property <string> summary;
+    in property <[SongRow]> rows;
+    in property <bool> can-load-more;
+    in property <bool> loading-more;
+    callback search(string);
+    callback set-tag(int);
+    callback load-more();
+    callback play(int);
+    callback retry();
+
+    VerticalLayout {
+        padding-left: Theme.spacing-md;
+        padding-right: Theme.spacing-md;
+        padding-top: Theme.spacing-md;
+        padding-bottom: 12px;
+        spacing: 14px;
+        HorizontalLayout {
+            spacing: 12px;
+            Text {
+                text: "Soundbites";
+                font-size: Theme.text-2xl;
+                font-weight: 700;
+                color: Theme.text-primary;
+            }
+            Text {
+                horizontal-stretch: 1;
+                vertical-alignment: center;
+                text: root.summary;
+                font-size: Theme.text-sm;
+                color: Theme.text-muted;
+            }
+        }
+        HorizontalLayout {
+            spacing: 10px;
+            SearchBox {
+                horizontal-stretch: 1;
+                text <=> root.query;
+                placeholder: "Search soundbites, press Enter";
+                accepted(t) => { root.search(t); }
+            }
+            for label[i] in ["All", "Neuro", "Evil", "Vedal", "Other"]: Chip {
+                y: (parent.height - self.height) / 2;
+                text: label;
+                active: root.tag == i;
+                clicked => { root.set-tag(i); }
+            }
+        }
+        if root.load-state == 0: LoadingFill { }
+        if root.load-state >= 2: MessageFill {
+            text: root.message;
+            retry: root.load-state == 2;
+            retry-clicked => { root.retry(); }
+        }
+        if root.load-state == 1: ListView {
+            vertical-stretch: 1;
+            for row[i] in root.rows: SongItem {
+                song: row;
+                index: i;
+                activated => { root.play(i); }
+            }
+        }
+        if root.load-state == 1 && root.can-load-more: LoadMore {
+            loading: root.loading-more;
+            clicked => { root.load-more(); }
+        }
+    }
+}

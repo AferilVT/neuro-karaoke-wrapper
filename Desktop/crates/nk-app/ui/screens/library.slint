@@ -1,0 +1,598 @@
+import { PlaylistTools } from "../components/playlist_tools.slint";
+import { Spinner } from "std-widgets.slint";
+import { Theme, Icons, Icon } from "../theme.slint";
+import { SongList, SongRow } from "../components/song_list.slint";
+import { CardGrid, CardRow } from "../components/card_grid.slint";
+import { PrimaryButton } from "../components/primary_button.slint";
+
+component Tab inherits Rectangle {
+    in property <string> text;
+    in property <bool> active;
+    callback clicked();
+    height: 36px;
+    width: label.preferred-width + 8px;
+    label := Text {
+        y: 6px;
+        text: root.text;
+        font-size: Theme.text-base;
+        font-weight: root.active ? 700 : 500;
+        color: root.active ? Theme.text-primary : touch.has-hover ? Theme.text-secondary : Theme.text-muted;
+    }
+    Rectangle {
+        y: parent.height - 3px;
+        height: 3px;
+        border-radius: 1.5px;
+        background: root.active ? Theme.primary : transparent;
+    }
+    touch := TouchArea {
+        mouse-cursor: pointer;
+        clicked => { root.clicked(); }
+    }
+}
+
+export component GhostButton inherits Rectangle {
+    in property <string> text;
+    callback clicked();
+    height: 36px;
+    width: label.preferred-width + 32px;
+    border-radius: 18px;
+    border-width: 1px;
+    border-color: touch.has-hover ? Theme.border-default : Theme.border-subtle;
+    background: touch.has-hover ? Theme.bg-hover : Theme.bg-elevated;
+    label := Text {
+        text: root.text;
+        font-size: Theme.text-sm;
+        font-weight: 600;
+        color: touch.has-hover ? Theme.text-primary : Theme.text-secondary;
+    }
+    touch := TouchArea {
+        mouse-cursor: pointer;
+        clicked => { root.clicked(); }
+    }
+}
+
+component Centered inherits VerticalLayout {
+    in property <bool> busy;
+    in property <string> message;
+    alignment: center;
+    vertical-stretch: 1;
+    if root.busy: HorizontalLayout {
+        alignment: center;
+        Spinner {
+            indeterminate: true;
+            width: 36px;
+            height: 36px;
+        }
+    }
+    if !root.busy: Text {
+        horizontal-alignment: center;
+        text: root.message;
+        color: Theme.text-muted;
+        wrap: word-wrap;
+    }
+}
+
+// One text field of the sign-in card. `password` hides the text behind an eye toggle.
+export component Field inherits Rectangle {
+    in property <string> placeholder;
+    in property <string> icon;
+    in property <bool> password;
+    in property <bool> enabled: true;
+    in property <length> font-size: Theme.text-base;
+    in property <length> letter-spacing: 0px;
+    in-out property <string> text;
+    property <bool> revealed;
+    public function focus-input() { input.focus(); }
+    callback accepted();
+    callback edited(string);
+    height: 48px;
+    border-radius: 10px;
+    background: Theme.bg-elevated;
+    border-width: input.has-focus ? 1.5px : 1px;
+    border-color: input.has-focus ? Theme.primary : Theme.border-subtle;
+    property <length> left: root.icon != "" ? 44px : 16px;
+    property <length> right: root.password ? 48px : 16px;
+    if root.icon != "": Icon {
+        x: 14px;
+        width: 20px;
+        height: 20px;
+        d: root.icon;
+        color: input.has-focus ? Theme.primary : Theme.text-muted;
+    }
+    input := TextInput {
+        x: root.left;
+        width: parent.width - root.left - root.right;
+        height: 100%;
+        vertical-alignment: center;
+        text <=> root.text;
+        single-line: true;
+        enabled: root.enabled;
+        input-type: root.password && !root.revealed ? InputType.password : InputType.text;
+        color: Theme.text-primary;
+        font-size: root.font-size;
+        letter-spacing: root.letter-spacing;
+        accepted => { root.accepted(); }
+        edited => { root.edited(self.text); }
+    }
+    if root.text == "": Text {
+        x: root.left;
+        height: 100%;
+        vertical-alignment: center;
+        text: root.placeholder;
+        font-size: Theme.text-base;
+        color: Theme.text-muted;
+    }
+    if root.password: Rectangle {
+        x: parent.width - 44px;
+        width: 36px;
+        height: 36px;
+        border-radius: 18px;
+        background: eye.has-hover ? Theme.bg-hover : transparent;
+        Icon {
+            width: 20px;
+            height: 20px;
+            d: root.revealed ? Icons.visibility-off : Icons.visibility;
+            color: Theme.text-muted;
+        }
+        eye := TouchArea {
+            mouse-cursor: pointer;
+            clicked => { root.revealed = !root.revealed; }
+        }
+    }
+}
+
+component TextLink inherits Text {
+    callback clicked();
+    font-size: Theme.text-sm;
+    font-weight: 600;
+    color: link.has-hover ? Theme.primary-light : Theme.primary;
+    link := TouchArea {
+        mouse-cursor: pointer;
+        clicked => { root.clicked(); }
+    }
+}
+
+// Signed-out panel, after the website's: username and password, Discord, or a pairing code.
+component SignInCard inherits Rectangle {
+    in property <bool> busy;
+    in property <bool> waiting; // Discord: waiting for the browser to come back
+    in property <string> message;
+    in-out property <string> username;
+    in-out property <string> password;
+    in-out property <string> code;
+    in-out property <bool> show-code;
+    callback password-submit(string, string);
+    callback code-submit(string);
+    callback discord();
+    callback discord-again();
+    callback discord-cancel();
+    callback open-site();
+    width: 440px;
+    height: layout.preferred-height;
+    border-radius: 20px;
+    background: Theme.bg-secondary.with-alpha(0.8);
+    layout := VerticalLayout {
+        padding: 32px;
+        spacing: 14px;
+        HorizontalLayout {
+            alignment: center;
+            Image {
+                width: 52px;
+                height: 52px;
+                source: Theme.logo;
+                image-fit: contain;
+            }
+        }
+        Text {
+            horizontal-alignment: center;
+            text: "Sign in to your account";
+            font-size: Theme.text-2xl;
+            font-weight: 700;
+            color: Theme.text-primary;
+        }
+        if root.waiting: VerticalLayout {
+            spacing: 14px;
+            Text {
+                horizontal-alignment: center;
+                text: "Finish signing in with Discord in your browser.";
+                color: Theme.text-secondary;
+                wrap: word-wrap;
+            }
+            HorizontalLayout {
+                alignment: center;
+                Spinner {
+                    indeterminate: true;
+                    width: 32px;
+                    height: 32px;
+                }
+            }
+            HorizontalLayout {
+                alignment: center;
+                spacing: 12px;
+                GhostButton {
+                    text: "Open the page again";
+                    clicked => { root.discord-again(); }
+                }
+                GhostButton {
+                    text: "Cancel";
+                    clicked => { root.discord-cancel(); }
+                }
+            }
+        }
+        if !root.waiting: VerticalLayout {
+            spacing: 14px;
+            Field {
+                placeholder: "Username";
+                icon: Icons.person;
+                enabled: !root.busy;
+                text <=> root.username;
+                accepted => { root.password-submit(root.username, root.password); }
+            }
+            Field {
+                placeholder: "Password";
+                password: true;
+                enabled: !root.busy;
+                text <=> root.password;
+                accepted => { root.password-submit(root.username, root.password); }
+            }
+            Rectangle {
+                height: 44px;
+                border-radius: 10px;
+                background: sign-in-touch.has-hover ? Theme.primary-light : Theme.primary;
+                Text {
+                    text: root.busy ? "Signing in…" : "Sign in";
+                    font-weight: 700;
+                    color: Theme.bg-primary;
+                }
+                sign-in-touch := TouchArea {
+                    mouse-cursor: pointer;
+                    clicked => {
+                        if !root.busy {
+                            root.password-submit(root.username, root.password);
+                        }
+                    }
+                }
+            }
+            HorizontalLayout {
+                alignment: center;
+                spacing: 6px;
+                Text {
+                    text: "No account yet?";
+                    font-size: Theme.text-sm;
+                    color: Theme.text-secondary;
+                }
+                TextLink {
+                    text: "Create one on neurokaraoke.com";
+                    clicked => { root.open-site(); }
+                }
+            }
+            HorizontalLayout {
+                spacing: 12px;
+                alignment: stretch;
+                Rectangle {
+                    height: 1px;
+                    y: (parent.height - 1px) / 2;
+                    background: Theme.bg-elevated;
+                    horizontal-stretch: 1;
+                }
+                Text {
+                    text: "or";
+                    font-size: Theme.text-sm;
+                    color: Theme.text-muted;
+                }
+                Rectangle {
+                    height: 1px;
+                    y: (parent.height - 1px) / 2;
+                    background: Theme.bg-elevated;
+                    horizontal-stretch: 1;
+                }
+            }
+            Rectangle {
+                height: 44px;
+                border-radius: 10px;
+                background: discord-touch.has-hover ? #4752C4 : #5865F2;
+                Text {
+                    text: "Continue with Discord";
+                    font-weight: 700;
+                    color: white;
+                }
+                discord-touch := TouchArea {
+                    mouse-cursor: pointer;
+                    clicked => {
+                        if !root.busy {
+                            root.discord();
+                        }
+                    }
+                }
+            }
+            if !root.show-code: HorizontalLayout {
+                alignment: center;
+                TextLink {
+                    text: "Have a pairing code?";
+                    clicked => { root.show-code = true; }
+                }
+            }
+            if root.show-code: VerticalLayout {
+                spacing: 10px;
+                Text {
+                    text: "On a device where you're signed in to neurokaraoke.com, create a pairing code and enter it here. Codes last five minutes and work once.";
+                    font-size: Theme.text-sm;
+                    color: Theme.text-secondary;
+                    wrap: word-wrap;
+                }
+                HorizontalLayout {
+                    spacing: 10px;
+                    Field {
+                        horizontal-stretch: 1;
+                        placeholder: "Pairing code";
+                        enabled: !root.busy;
+                        font-size: Theme.text-lg;
+                        letter-spacing: 3px;
+                        text <=> root.code;
+                        accepted => { root.code-submit(root.code); }
+                    }
+                    GhostButton {
+                        y: (48px - 36px) / 2;
+                        text: "Use code";
+                        clicked => {
+                            if !root.busy {
+                                root.code-submit(root.code);
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        if root.message != "": Text {
+            horizontal-alignment: center;
+            text: root.message;
+            font-size: Theme.text-sm;
+            color: Theme.accent;
+            wrap: word-wrap;
+        }
+    }
+}
+
+export component LibraryScreen inherits Rectangle {
+    in property <int> session; // 0 signed out, 1 signing in, 2 signed in, 3 waiting for the browser
+    in property <string> sign-in-message;
+    in-out property <string> code;
+    in-out property <string> username;
+    in-out property <string> password;
+    in-out property <bool> show-code;
+    in property <string> user-name;
+    in property <image> avatar;
+    in property <int> tab; // 0 favourites, 1 playlists
+    in property <string> favorites-label;
+    in property <string> playlists-label;
+    in property <int> favorites-state; // 0 loading, 1 ready, 2 message
+    in property <string> favorites-message;
+    in property <[SongRow]> favorites;
+    in property <int> playlists-state; // 0 loading, 1 ready, 2 message
+    in property <string> playlists-message;
+    in property <[CardRow]> playlist-rows;
+    in property <bool> showing-songs;
+    in property <string> open-title;
+    in property <string> open-subtitle;
+    in property <int> songs-state;
+    in property <string> songs-message;
+    in property <[SongRow]> songs;
+    callback sign-in(string);
+    callback password-sign-in(string, string);
+    callback discord-sign-in();
+    callback discord-again();
+    callback discord-cancel();
+    callback open-site();
+    callback sign-out();
+    callback set-tab(int);
+    callback play-favorite(int);
+    callback play-all();
+    callback open(int);
+    callback back();
+    callback play(int);
+    callback new-playlist();
+    callback edit-playlist();
+    callback delete-playlist();
+    in-out property <string> pl-query;
+    callback play-order(bool);
+    callback shuffle-play();
+    callback pl-search(string);
+
+    // Centred when it fits; scrolls in a short window (the card is taller than the minimum
+    // window height once the pairing-code field is open).
+    if root.session != 2: Rectangle {
+        x: 0;
+        y: 0;
+        width: parent.width;
+        height: parent.height;
+        sign-in-flick := Flickable {
+            x: 0;
+            y: 0;
+            width: parent.width;
+            height: parent.height;
+            content-height: max(self.height, card.height + 32px);
+            card := SignInCard {
+                x: (sign-in-flick.width - self.width) / 2;
+                y: max(16px, (sign-in-flick.height - self.height) / 2);
+                busy: root.session == 1;
+                waiting: root.session == 3;
+                message: root.sign-in-message;
+                code <=> root.code;
+                username <=> root.username;
+                password <=> root.password;
+                show-code <=> root.show-code;
+                code-submit(c) => { root.sign-in(c); }
+                password-submit(u, p) => { root.password-sign-in(u, p); }
+                discord => { root.discord-sign-in(); }
+                discord-again => { root.discord-again(); }
+                discord-cancel => { root.discord-cancel(); }
+                open-site => { root.open-site(); }
+            }
+        }
+    }
+
+    if root.session == 2 && !root.showing-songs: VerticalLayout {
+        padding-left: Theme.spacing-md;
+        padding-right: Theme.spacing-md;
+        padding-top: Theme.spacing-md;
+        padding-bottom: 12px;
+        spacing: 14px;
+        HorizontalLayout {
+            spacing: 14px;
+            Rectangle {
+                width: 44px;
+                height: 44px;
+                border-radius: 22px;
+                clip: true;
+                background: Theme.bg-elevated;
+                Image {
+                    width: 100%;
+                    height: 100%;
+                    source: root.avatar;
+                    image-fit: cover;
+                }
+            }
+            VerticalLayout {
+                alignment: center;
+                horizontal-stretch: 1;
+                Text {
+                    text: "Library";
+                    font-size: Theme.text-2xl;
+                    font-weight: 700;
+                    color: Theme.text-primary;
+                }
+                Text {
+                    text: root.user-name;
+                    font-size: Theme.text-sm;
+                    color: Theme.text-muted;
+                    overflow: elide;
+                }
+            }
+            VerticalLayout {
+                alignment: center;
+                GhostButton {
+                    text: "Sign out";
+                    clicked => { root.sign-out(); }
+                }
+            }
+        }
+        HorizontalLayout {
+            spacing: 24px;
+            alignment: start;
+            Tab {
+                text: root.favorites-label;
+                active: root.tab == 0;
+                clicked => { root.set-tab(0); }
+            }
+            Tab {
+                text: root.playlists-label;
+                active: root.tab == 1;
+                clicked => { root.set-tab(1); }
+            }
+        }
+        if root.tab == 0 && root.favorites-state == 1: HorizontalLayout {
+            alignment: start;
+            PrimaryButton {
+                text: "▶  Play all";
+                clicked => { root.play-all(); }
+            }
+        }
+        if root.tab == 0 && root.favorites-state != 1: Centered {
+            busy: root.favorites-state == 0;
+            message: root.favorites-message;
+        }
+        if root.tab == 0 && root.favorites-state == 1: SongList {
+            vertical-stretch: 1;
+            songs: root.favorites;
+            play(i) => { root.play-favorite(i); }
+        }
+        if root.tab == 1 && root.playlists-state != 0: HorizontalLayout {
+            alignment: start;
+            PrimaryButton {
+                text: "+  New playlist";
+                clicked => { root.new-playlist(); }
+            }
+        }
+        if root.tab == 1 && root.playlists-state != 1: Centered {
+            busy: root.playlists-state == 0;
+            message: root.playlists-message;
+        }
+        if root.tab == 1 && root.playlists-state == 1: CardGrid {
+            vertical-stretch: 1;
+            card-rows: root.playlist-rows;
+            open(i) => { root.open(i); }
+        }
+    }
+
+    // One playlist's songs
+    if root.session == 2 && root.showing-songs: VerticalLayout {
+        padding-left: Theme.spacing-md;
+        padding-right: Theme.spacing-md;
+        padding-top: Theme.spacing-md;
+        spacing: 12px;
+        HorizontalLayout {
+            spacing: 12px;
+            alignment: start;
+            Rectangle {
+                width: 36px;
+                height: 36px;
+                border-radius: 18px;
+                border-width: 1px;
+                border-color: back-touch.has-hover ? Theme.border-accent : Theme.border-subtle;
+                background: back-touch.has-hover ? Theme.bg-hover : Theme.bg-elevated;
+                Icon {
+                    width: 20px;
+                    height: 20px;
+                    d: Icons.back;
+                    color: Theme.text-primary;
+                }
+                back-touch := TouchArea {
+                    mouse-cursor: pointer;
+                    clicked => { root.back(); }
+                }
+            }
+            VerticalLayout {
+                alignment: center;
+                horizontal-stretch: 1;
+                Text {
+                    text: root.open-title;
+                    font-size: Theme.text-xl;
+                    font-weight: 700;
+                    color: Theme.text-primary;
+                    overflow: elide;
+                }
+                Text {
+                    text: root.open-subtitle;
+                    font-size: Theme.text-xs;
+                    color: Theme.text-muted;
+                    overflow: elide;
+                }
+            }
+            GhostButton {
+                y: (parent.height - self.height) / 2;
+                text: "Edit";
+                clicked => { root.edit-playlist(); }
+            }
+            GhostButton {
+                y: (parent.height - self.height) / 2;
+                text: "Delete";
+                clicked => { root.delete-playlist(); }
+            }
+        }
+        if root.songs-state != 0: PlaylistTools {
+            query <=> root.pl-query;
+            play(last) => { root.play-order(last); }
+            shuffle => { root.shuffle-play(); }
+            search(q) => { root.pl-search(q); }
+        }
+        if root.songs-state != 1: Centered {
+            busy: root.songs-state == 0;
+            message: root.songs-message;
+        }
+        if root.songs-state == 1: SongList {
+            vertical-stretch: 1;
+            songs: root.songs;
+            play(i) => { root.play(i); }
+        }
+    }
+}

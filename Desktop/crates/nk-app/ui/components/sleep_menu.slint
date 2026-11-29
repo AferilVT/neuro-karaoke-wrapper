@@ -1,0 +1,156 @@
+import { Theme, Icons, Icon } from "../theme.slint";
+
+component Choice inherits Rectangle {
+    in property <string> text;
+    in property <bool> active;
+    callback clicked();
+    height: 34px;
+    border-radius: 8px;
+    background: touch.has-hover ? Theme.bg-hover : transparent;
+    Text {
+        x: 12px;
+        text: root.text;
+        font-size: Theme.text-sm;
+        font-weight: root.active ? 700 : 400;
+        color: root.active ? Theme.primary : Theme.text-primary;
+    }
+    touch := TouchArea {
+        mouse-cursor: pointer;
+        clicked => { root.clicked(); }
+    }
+}
+
+// The sleep timer's choices: opened from the player bar's timer button or Settings' "Custom…".
+export component SleepMenu inherits Rectangle {
+    // The card's bottom-right corner sits here (window coordinates), kept inside the window.
+    in property <length> at-x;
+    in property <length> at-y;
+    // The running length in minutes (0 off) and the time left ("25 min").
+    in property <int> minutes;
+    in property <string> remaining;
+    in property <string> message;
+    in-out property <string> custom;
+    callback pick(int); // minutes, 0 turns it off
+    callback start-custom(string);
+    callback close();
+
+    TouchArea {
+        clicked => { root.close(); }
+    }
+    card := Rectangle {
+        width: 228px;
+        height: list.preferred-height;
+        x: Math.max(8px, Math.min(root.at-x - self.width, root.width - self.width - 8px));
+        y: Math.max(8px, Math.min(root.at-y - self.height, root.height - self.height - 8px));
+        border-radius: 12px;
+        background: Theme.bg-elevated;
+        border-width: 1px;
+        border-color: Theme.border-default;
+        drop-shadow-blur: 14px;
+        drop-shadow-color: #00000080;
+        TouchArea { }
+        list := VerticalLayout {
+            padding: 6px;
+            spacing: 2px;
+            HorizontalLayout {
+                padding: 8px;
+                spacing: 8px;
+                Icon {
+                    width: 18px;
+                    height: 18px;
+                    y: (parent.height - self.height) / 2;
+                    d: Icons.timer;
+                    color: Theme.primary;
+                }
+                Text {
+                    text: root.remaining != "" ? "Sleep timer · " + root.remaining + " left" : "Sleep timer";
+                    font-size: Theme.text-sm;
+                    font-weight: 700;
+                    color: Theme.text-primary;
+                    overflow: elide;
+                }
+            }
+            for c in [
+                { m: 5, t: "5 minutes" },
+                { m: 10, t: "10 minutes" },
+                { m: 15, t: "15 minutes" },
+                { m: 30, t: "30 minutes" },
+                { m: 45, t: "45 minutes" },
+                { m: 60, t: "1 hour" },
+                { m: 120, t: "2 hours" },
+            ]: Choice {
+                text: c.t;
+                active: root.minutes == c.m;
+                clicked => { root.pick(c.m); }
+            }
+            Rectangle {
+                height: 9px;
+                Rectangle {
+                    y: 4px;
+                    height: 1px;
+                    background: Theme.bg-hover;
+                }
+            }
+            HorizontalLayout {
+                padding-left: 6px;
+                padding-right: 2px;
+                spacing: 6px;
+                height: 36px;
+                Rectangle {
+                    horizontal-stretch: 1;
+                    border-radius: 8px;
+                    background: Theme.bg-primary;
+                    border-width: input.has-focus ? 1px : 0px;
+                    border-color: Theme.primary;
+                    input := TextInput {
+                        x: 10px;
+                        width: parent.width - 20px;
+                        vertical-alignment: center;
+                        single-line: true;
+                        input-type: InputType.number;
+                        text <=> root.custom;
+                        font-size: Theme.text-sm;
+                        color: Theme.text-primary;
+                        accepted => { root.start-custom(root.custom); }
+                    }
+                    if root.custom == "": Text {
+                        x: 10px;
+                        text: "Custom minutes";
+                        font-size: Theme.text-sm;
+                        color: Theme.text-muted;
+                    }
+                }
+                Rectangle {
+                    width: 56px;
+                    border-radius: 8px;
+                    background: go.has-hover ? Theme.primary-light : Theme.primary;
+                    Text {
+                        text: "Start";
+                        font-size: Theme.text-sm;
+                        font-weight: 700;
+                        color: Theme.bg-primary;
+                    }
+                    go := TouchArea {
+                        mouse-cursor: pointer;
+                        clicked => { root.start-custom(root.custom); }
+                    }
+                }
+            }
+            if root.message != "": HorizontalLayout {
+                padding-left: 10px;
+                padding-right: 10px;
+                Text {
+                    text: root.message;
+                    font-size: Theme.text-xs;
+                    color: Theme.accent;
+                    wrap: word-wrap;
+                }
+            }
+            Choice {
+                text: "Turn off";
+                active: false;
+                clicked => { root.pick(0); }
+            }
+        }
+    }
+}

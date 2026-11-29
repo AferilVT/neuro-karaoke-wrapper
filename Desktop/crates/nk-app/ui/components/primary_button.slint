@@ -1,0 +1,21 @@
+import { Theme } from "../theme.slint";
+
+export component PrimaryButton inherits Rectangle {
+    in property <string> text;
+    callback clicked();
+    height: 40px;
+    width: label.preferred-width + 40px;
+    border-radius: 20px;
+    background: touch.pressed ? Theme.primary-dark
+        : touch.has-hover ? @linear-gradient(135deg, Theme.primary-light 0%, Theme.primary 100%)
+        : @linear-gradient(135deg, Theme.primary 0%, Theme.primary-dark 100%);
+    label := Text {
+        text: root.text;
+        font-weight: 700;
+        color: Theme.bg-primary;
+    }
+    touch := TouchArea {
+        mouse-cursor: pointer;
+        clicked => { root.clicked(); }
+    }
+}

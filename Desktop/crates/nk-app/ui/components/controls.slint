@@ -1,0 +1,174 @@
+import { Theme, Icons, Icon } from "../theme.slint";
+import { PrimaryButton } from "primary_button.slint";
+import { Spinner } from "std-widgets.slint";
+
+// Shared by the list screens (Explore, Soundbites, Quotes, Videos, Stats).
+export component Chip inherits Rectangle {
+    in property <string> text;
+    in property <bool> active;
+    callback clicked();
+    height: 34px;
+    width: label.preferred-width + 28px;
+    border-radius: 17px;
+    background: root.active ? Theme.primary
+        : touch.has-hover ? Theme.bg-hover : Theme.bg-elevated;
+    animate background { duration: 120ms; }
+    label := Text {
+        text: root.text;
+        font-size: Theme.text-sm;
+        font-weight: root.active ? 700 : 500;
+        color: root.active ? Theme.bg-primary
+            : touch.has-hover ? Theme.text-primary : Theme.text-secondary;
+    }
+    touch := TouchArea {
+        mouse-cursor: pointer;
+        clicked => { root.clicked(); }
+    }
+}
+
+export component SearchBox inherits Rectangle {
+    in-out property <string> text;
+    in property <string> placeholder: "Search, press Enter";
+    callback accepted(string);
+    height: 40px;
+    border-radius: 20px;
+    background: Theme.bg-elevated;
+    border-width: input.has-focus ? 1.5px : 1px;
+    border-color: input.has-focus ? Theme.primary : Theme.border-subtle;
+    HorizontalLayout {
+        padding-left: 14px;
+        padding-right: 10px;
+        spacing: 8px;
+        Icon {
+            y: (parent.height - self.height) / 2;
+            width: 18px;
+            height: 18px;
+            d: Icons.search;
+            color: input.has-focus ? Theme.primary : Theme.text-muted;
+        }
+        Rectangle {
+            horizontal-stretch: 1;
+            input := TextInput {
+                width: 100%;
+                height: 100%;
+                vertical-alignment: center;
+                text <=> root.text;
+                single-line: true;
+                color: Theme.text-primary;
+                font-size: Theme.text-sm;
+                accepted => { root.accepted(self.text); }
+            }
+            if root.text == "": Text {
+                x: 0;
+                height: 100%;
+                vertical-alignment: center;
+                text: root.placeholder;
+                font-size: Theme.text-sm;
+                color: Theme.text-muted;
+            }
+        }
+        if root.text != "": Rectangle {
+            y: (parent.height - self.height) / 2;
+            width: 24px;
+            height: 24px;
+            border-radius: 12px;
+            background: clr-touch.has-hover ? Theme.bg-hover : transparent;
+            Icon {
+                width: 15px;
+                height: 15px;
+                d: Icons.close;
+                color: clr-touch.has-hover ? Theme.text-primary : Theme.text-muted;
+            }
+            clr-touch := TouchArea {
+                mouse-cursor: pointer;
+                clicked => {
+                    root.text = "";
+                    root.accepted("");
+                }
+            }
+        }
+    }
+}
+
+// Centered spinner that fills the space it is given.
+export component LoadingFill inherits VerticalLayout {
+    alignment: center;
+    vertical-stretch: 1;
+    HorizontalLayout {
+        alignment: center;
+        Spinner {
+            indeterminate: true;
+            width: 36px;
+            height: 36px;
+        }
+    }
+}
+
+// A message with an optional Retry, centered in the space it is given.
+export component MessageFill inherits VerticalLayout {
+    in property <string> text;
+    in property <bool> retry;
+    callback retry-clicked();
+    alignment: center;
+    vertical-stretch: 1;
+    spacing: 14px;
+    Text {
+        horizontal-alignment: center;
+        text: root.text;
+        color: Theme.text-muted;
+        wrap: word-wrap;
+    }
+    if root.retry: HorizontalLayout {
+        alignment: center;
+        PrimaryButton {
+            text: "Retry";
+            clicked => { root.retry-clicked(); }
+        }
+    }
+}
+
+// "Load more" under a paged list.
+export component LoadMore inherits HorizontalLayout {
+    in property <bool> loading;
+    callback clicked();
+    alignment: center;
+    PrimaryButton {
+        text: root.loading ? "Loading…" : "Load more";
+        clicked => { if !root.loading { root.clicked(); } }
+    }
+}
+
+// Small outlined pill that opens something in the browser.
+export component LinkButton inherits Rectangle {
+    in property <string> text;
+    in property <string> icon: Icons.open-in-new;
+    callback clicked();
+    height: 32px;
+    width: row.preferred-width + 24px;
+    border-radius: 16px;
+    border-width: 1px;
+    border-color: touch.has-hover ? Theme.primary : Theme.border-accent;
+    background: touch.has-hover ? Theme.primary-soft : transparent;
+    row := HorizontalLayout {
+        x: 12px;
+        spacing: 6px;
+        Icon {
+            y: (parent.height - self.height) / 2;
+            width: 15px;
+            height: 15px;
+            d: root.icon;
+            color: Theme.primary;
+        }
+        Text {
+            vertical-alignment: center;
+            text: root.text;
+            font-size: Theme.text-xs;
+            font-weight: 600;
+            color: Theme.primary;
+        }
+    }
+    touch := TouchArea {
+        mouse-cursor: pointer;
+        clicked => { root.clicked(); }
+    }
+}
