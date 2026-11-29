@@ -18,8 +18,7 @@ fn release(tag: &str, assets: &[&str]) -> Value {
 }
 
 fn windows_release(version: &str) -> Value {
-    let exe = format!("NeuroKaraoke-{version}-windows-x64.exe");
-    release(&format!("v{version}"), &[&exe, "SHA256SUMS"])
+    release(&format!("v{version}"), &["Neuro.Karaoke.Setup.exe", "SHA256SUMS"])
 }
 
 #[test]
@@ -35,12 +34,15 @@ fn versions_parse_and_order_by_number() {
 
 #[test]
 fn asset_names_match_what_packaging_writes() {
-    let ver = v("1.9.1");
-    assert_eq!(Target::Windows.asset_name(ver), "NeuroKaraoke-1.9.1-windows-x64.exe");
-    assert_eq!(Target::AppImage.asset_name(ver), "NeuroKaraoke-1.9.1-x86_64.AppImage");
-    assert_eq!(Target::LinuxBinary.asset_name(ver), "neurokaraoke-1.9.1-linux-x86_64");
-    assert_eq!(Target::LinuxPackage.asset_name(ver), "neurokaraoke_1.9.1_amd64.deb");
-    assert_eq!(Target::Mac.asset_name(ver), "NeuroKaraokePlayer-1.9.1-macos.dmg");
+    // Fixed names, without a version: the website links to them.
+    assert_eq!(Target::Windows.asset_name("x86_64"), "Neuro.Karaoke.Setup.exe");
+    assert_eq!(Target::Mac.asset_name("aarch64"), "Neuro.Karaoke.Player.Setup.dmg");
+    assert_eq!(Target::AppImage.asset_name("x86_64"), "Neuro.Karaoke.Player-x86_64.AppImage");
+    assert_eq!(Target::LinuxBinary.asset_name("x86_64"), "Neuro.Karaoke.Player-x86_64.bin");
+    assert_eq!(Target::LinuxPackage.asset_name("x86_64"), "Neuro.Karaoke.Player-x86_64.deb");
+    assert_eq!(Target::AppImage.asset_name("aarch64"), "Neuro.Karaoke.Player-arm64.AppImage");
+    assert_eq!(Target::LinuxBinary.asset_name("aarch64"), "Neuro.Karaoke.Player-arm64.bin");
+    assert_eq!(Target::LinuxPackage.asset_name("aarch64"), "Neuro.Karaoke.Player-arm64.deb");
 }
 
 #[test]
@@ -48,8 +50,8 @@ fn picks_the_highest_newer_release_with_its_links() {
     let feed = json!([windows_release("1.9.1"), windows_release("1.10.0"), windows_release("1.9.0")]);
     let got = pick(&feed, v("1.9.0"), Target::Windows).unwrap().unwrap();
     assert_eq!(got.version, v("1.10.0"));
-    assert_eq!(got.asset_name, "NeuroKaraoke-1.10.0-windows-x64.exe");
-    assert_eq!(got.asset_url, "https://example.invalid/v1.10.0/NeuroKaraoke-1.10.0-windows-x64.exe");
+    assert_eq!(got.asset_name, "Neuro.Karaoke.Setup.exe");
+    assert_eq!(got.asset_url, "https://example.invalid/v1.10.0/Neuro.Karaoke.Setup.exe");
     assert_eq!(got.sums_url.as_deref(), Some("https://example.invalid/v1.10.0/SHA256SUMS"));
     assert_eq!(got.page_url, "https://example.invalid/releases/v1.10.0");
 }
@@ -67,7 +69,7 @@ fn drafts_prereleases_and_other_tags_are_never_offered() {
     draft["draft"] = json!(true);
     let mut pre = windows_release("2.1.0");
     pre["prerelease"] = json!(true);
-    let beta = release("v2.2.0-beta", &["NeuroKaraoke-2.2.0-windows-x64.exe"]);
+    let beta = release("v2.2.0-beta", &["Neuro.Karaoke.Setup.exe"]);
     let android = release("android-9.0", &["Neuro.Karaoke.Player.apk"]);
     let feed = json!([draft, pre, beta, android]);
     assert_eq!(pick(&feed, v("1.9.0"), Target::Windows).unwrap(), None);

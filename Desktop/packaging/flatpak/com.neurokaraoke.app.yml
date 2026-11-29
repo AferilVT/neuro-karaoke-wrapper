@@ -1,0 +1,45 @@
+# Wraps the released Linux binary (see build.sh); nothing is compiled here except the clipboard
+# tools. The app id is the old desktop app's, so installing this replaces it.
+app-id: com.neurokaraoke.app
+runtime: org.freedesktop.Platform
+runtime-version: "26.08"
+sdk: org.freedesktop.Sdk
+command: neurokaraoke
+finish-args:
+  - --share=ipc
+  - --share=network
+  - --socket=wayland
+  - --socket=fallback-x11
+  - --socket=pulseaudio
+  # Media keys, the tray icon (the app is process 2 in its sandbox).
+  - --own-name=org.mpris.MediaPlayer2.neurokaraoke
+  - --talk-name=org.kde.StatusNotifierWatcher
+  - --own-name=org.kde.StatusNotifierItem-2-1
+  # Discord status, for a Discord installed normally or as a Flatpak.
+  - --filesystem=xdg-run/discord-ipc-0
+  - --filesystem=xdg-run/app/com.discordapp.Discord
+modules:
+  # The app copies text with wl-copy or xclip, which the runtime doesn't have.
+  - name: wl-clipboard
+    buildsystem: meson
+    sources:
+      - type: git
+        url: https://github.com/bugaevc/wl-clipboard.git
+        tag: v2.2.1
+        commit: 3eb912c274042cd5deed6b478b39908a12f37498
+  - name: neurokaraoke
+    buildsystem: simple
+    build-commands:
+      - install -Dm755 neurokaraoke /app/bin/neurokaraoke
+      - install -Dm644 com.neurokaraoke.app.desktop /app/share/applications/com.neurokaraoke.app.desktop
+      - install -Dm644 icon.png /app/share/icons/hicolor/256x256/apps/com.neurokaraoke.app.png
+      - install -Dm644 LICENSE /app/share/licenses/com.neurokaraoke.app/LICENSE
+    sources:
+      - type: file
+        path: stage/neurokaraoke
+      - type: file
+        path: stage/com.neurokaraoke.app.desktop
+      - type: file
+        path: stage/icon.png
+      - type: file
+        path: stage/LICENSE

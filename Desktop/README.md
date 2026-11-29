@@ -20,16 +20,17 @@ and uses about 40–60 MB of memory.
 
 | System | File | How |
 |---|---|---|
-| Windows 10/11 (x64) | `NeuroKaraoke-<version>-windows-x64.exe` | Run it. It installs itself for your user (Start menu, desktop shortcut, Apps & features) and can be uninstalled from there. |
-| Debian, Ubuntu, Mint, Pop!_OS | `neurokaraoke_<version>_amd64.deb` | `sudo apt install ./neurokaraoke_<version>_amd64.deb` |
-| Fedora, openSUSE | `neurokaraoke-<version>-1.x86_64.rpm` | `sudo dnf install ./neurokaraoke-<version>-1.x86_64.rpm` (openSUSE: `sudo zypper install`) |
-| Arch, CachyOS, EndeavourOS, Manjaro | `neurokaraoke-<version>-1-x86_64.pkg.tar.zst` | `sudo pacman -U neurokaraoke-<version>-1-x86_64.pkg.tar.zst` |
-| Any Linux | `NeuroKaraoke-<version>-x86_64.AppImage` | `chmod +x` it and run it; nothing to install. |
-| Any Linux | `neurokaraoke-<version>-linux-x86_64.tar.gz` | Unpack and run `./install.sh` (installs to `~/.local`, no root). |
-| macOS (Intel and Apple silicon) | `NeuroKaraokePlayer-<version>-macos.dmg` | Open it and drag the app to Applications. It isn't notarized: on first start, allow it under System Settings, Privacy & Security. |
-| macOS (Apple silicon only, smaller) | `NeuroKaraokePlayer-<version>-macos-apple-silicon.zip` | Unzip and move the app to Applications. |
+| Windows 10/11 (x64) | `Neuro.Karaoke.Setup.exe` | Run it. It installs itself for your user (Start menu, desktop shortcut, Apps & features) and can be uninstalled from there. |
+| Debian, Ubuntu, Mint, Pop!_OS | `Neuro.Karaoke.Player-<cpu>.deb` | `sudo apt install ./Neuro.Karaoke.Player-<cpu>.deb` |
+| Fedora, openSUSE | `Neuro.Karaoke.Player-<cpu>.rpm` | `sudo dnf install ./Neuro.Karaoke.Player-<cpu>.rpm` (openSUSE: `sudo zypper install`) |
+| Arch, CachyOS, EndeavourOS, Manjaro | `Neuro.Karaoke.Player-x86_64.pkg.tar.zst` | `sudo pacman -U Neuro.Karaoke.Player-x86_64.pkg.tar.zst` |
+| Any Linux | `Neuro.Karaoke.Player-<cpu>.AppImage` | `chmod +x` it and run it; nothing to install. |
+| Any Linux | `Neuro.Karaoke.Player-<cpu>.tar.gz` | Unpack and run `./install.sh` (installs to `~/.local`, no root). |
+| Any Linux (Flatpak) | `Neuro.Karaoke.Player-<cpu>.flatpak` | `flatpak install --user ./Neuro.Karaoke.Player-<cpu>.flatpak` |
+| macOS (Intel and Apple silicon) | `Neuro.Karaoke.Player.Setup.dmg` | Open it and drag the app to Applications. It isn't notarized: on first start, allow it under System Settings, Privacy & Security. |
+| macOS (Apple silicon only, smaller) | `Neuro.Karaoke.Player.Setup.Apple.Silicon.zip` | Unzip and move the app to Applications. |
 
-The Linux builds run on glibc 2.31 or newer (Ubuntu 20.04, Debian 11, Fedora 32 and later). Every
+In Linux file names, `<cpu>` is `x86_64` (most PCs) or `arm64`. The Linux builds run on glibc 2.31 or newer (Ubuntu 20.04, Debian 11, Fedora 32 and later). Every
 Linux build expects ALSA (PipeWire and PulseAudio provide it), fontconfig, a CJK font for
 Japanese titles (such as Noto Sans CJK) and `xdg-utils`; the packages pull these in. For
 copying, install `wl-clipboard` (Wayland) or `xclip` (X11). The tray icon needs a
@@ -43,7 +44,7 @@ Windows builds aren't code-signed yet, so SmartScreen may ask you to confirm the
 The app looks for a newer release shortly after starting and once a day (turn this off in
 Settings), and installs nothing without asking. After "Update now" it downloads the new version,
 checks it against the release's `SHA256SUMS`, replaces itself and restarts. That works for the
-installed Windows copy, the AppImage and the tarball install. The `.deb`, `.rpm`, Arch and macOS
+installed Windows copy, the AppImage and the tarball install. The `.deb`, `.rpm`, Arch, Flatpak, Nix and macOS
 builds, and a Windows exe that wasn't installed, get a button to the download page instead.
 
 ## Your data
@@ -58,6 +59,8 @@ Uninstalling on Windows offers to remove this folder too.
 - Windows: `packaging/windows/package.ps1` (MSVC toolchain).
 - Linux: `packaging/linux/package.sh` builds every Linux format; `packaging/linux/BUILD-LINUX.md`
   explains a plain build. On Arch, `makepkg` with `packaging/arch/PKGBUILD` works too.
+- Flatpak: `packaging/flatpak/build.sh`, after the Linux script.
+- Nix: `nix build` in the repository root.
 - macOS: `packaging/macos/BUILD-MAC.md`.
 
 Run the tests with `cargo test --workspace`.

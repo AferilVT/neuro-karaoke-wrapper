@@ -47,13 +47,19 @@ pub enum Target {
 }
 
 impl Target {
-    pub fn asset_name(&self, v: Version) -> String {
+    /// The release file's name. It carries no version: the website links to these names.
+    /// `arch` is `std::env::consts::ARCH`; only the Linux files differ by it.
+    pub fn asset_name(&self, arch: &str) -> &'static str {
+        let arm = arch == "aarch64";
         match self {
-            Target::Windows => format!("NeuroKaraoke-{v}-windows-x64.exe"),
-            Target::AppImage => format!("NeuroKaraoke-{v}-x86_64.AppImage"),
-            Target::LinuxBinary => format!("neurokaraoke-{v}-linux-x86_64"),
-            Target::LinuxPackage => format!("neurokaraoke_{v}_amd64.deb"),
-            Target::Mac => format!("NeuroKaraokePlayer-{v}-macos.dmg"),
+            Target::Windows => "Neuro.Karaoke.Setup.exe",
+            Target::Mac => "Neuro.Karaoke.Player.Setup.dmg",
+            Target::AppImage if arm => "Neuro.Karaoke.Player-arm64.AppImage",
+            Target::AppImage => "Neuro.Karaoke.Player-x86_64.AppImage",
+            Target::LinuxBinary if arm => "Neuro.Karaoke.Player-arm64.bin",
+            Target::LinuxBinary => "Neuro.Karaoke.Player-x86_64.bin",
+            Target::LinuxPackage if arm => "Neuro.Karaoke.Player-arm64.deb",
+            Target::LinuxPackage => "Neuro.Karaoke.Player-x86_64.deb",
         }
     }
 }
@@ -89,13 +95,13 @@ fn candidate(r: &Value, current: Version, target: Target) -> Option<Release> {
             .and_then(|a| a.get("browser_download_url")?.as_str())
             .map(str::to_owned)
     };
-    let asset_name = target.asset_name(version);
+    let asset_name = target.asset_name(std::env::consts::ARCH);
     Some(Release {
         version,
         page_url: r.get("html_url").and_then(Value::as_str).unwrap_or_default().to_owned(),
-        asset_url: url_of(&asset_name)?,
+        asset_url: url_of(asset_name)?,
         sums_url: url_of(SUMS_NAME),
-        asset_name,
+        asset_name: asset_name.to_owned(),
     })
 }
 

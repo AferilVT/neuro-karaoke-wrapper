@@ -87,7 +87,11 @@ jobs:
 
   build-linux:
     needs: test-desktop
-    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, ubuntu-24.04-arm]
+    runs-on: ${{ matrix.os }}
     permissions:
       contents: read
     defaults:
@@ -100,8 +104,6 @@ jobs:
 
       - name: Install Rust
         uses: dtolnay/rust-toolchain@stable
-        with:
-          targets: x86_64-unknown-linux-gnu
 
       - name: Cache cargo
         uses: Swatinem/rust-cache@v2
@@ -129,32 +131,37 @@ jobs:
       - name: Install Linux build deps
         run: |
           sudo apt-get update
-          sudo apt-get install -y build-essential pkg-config rpm libasound2-dev libfontconfig1-dev \
+          sudo apt-get install -y build-essential pkg-config rpm flatpak flatpak-builder libasound2-dev libfontconfig1-dev \
             libxkbcommon-dev libwayland-dev libx11-dev libxcursor-dev libxrandr-dev libxi-dev
 
       - name: Install appimagetool
         run: |
           mkdir -p ~/.local/appimage
+          cpu=$(uname -m)
           curl -fsSL -o ~/.local/appimage/appimagetool \
-            https://github.com/AppImage/appimagetool/releases/download/continuous/appimagetool-x86_64.AppImage
-          curl -fsSL -o ~/.local/appimage/runtime-x86_64 \
-            https://github.com/AppImage/type2-runtime/releases/download/continuous/runtime-x86_64
+            "https://github.com/AppImage/appimagetool/releases/download/continuous/appimagetool-$cpu.AppImage"
+          curl -fsSL -o ~/.local/appimage/runtime-$cpu \
+            "https://github.com/AppImage/type2-runtime/releases/download/continuous/runtime-$cpu"
           chmod +x ~/.local/appimage/appimagetool
 
       - name: Build
         run: bash packaging/linux/package.sh
 
+      - name: Build Flatpak
+        run: bash packaging/flatpak/build.sh
+
       - name: Upload Linux artifacts
         uses: actions/upload-artifact@v7
         with:
-          name: dist-Linux-x64
+          name: dist-Linux-${{ runner.arch }}
           path: |
             Desktop/dist/*.tar.gz
             Desktop/dist/*.deb
             Desktop/dist/*.rpm
             Desktop/dist/*.AppImage
             Desktop/dist/*.pkg.tar.zst
-            Desktop/dist/neurokaraoke-*-linux-x86_64
+            Desktop/dist/*.bin
+            Desktop/dist/*.flatpak
           if-no-files-found: error
 
   build-macos:
@@ -192,6 +199,27 @@ jobs:
             Desktop/dist/*.dmg
             Desktop/dist/*.zip
           if-no-files-found: error
+
+  # ---- Nix (the flake at the repository root) ---------------------------------------------
+  build-nix:
+    needs: test-desktop
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, ubuntu-24.04-arm]
+    runs-on: ${{ matrix.os }}
+    permissions:
+      contents: read
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v6
+
+      - name: Install Nix
+        uses: cachix/install-nix-action@v31
+
+      - name: Build the flake
+        run: nix build .#default --print-build-logs
 
   # ---- Android ------------------------------------------------------------------------------
   build-android:

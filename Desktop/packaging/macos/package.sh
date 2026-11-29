@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Builds a universal (Apple silicon + Intel) "Neuro Karaoke Player.app" and packs it into
-#   dist/NeuroKaraokePlayer-<version>-macos.dmg                  any Mac
-#   dist/NeuroKaraokePlayer-<version>-macos-apple-silicon.zip    the app for Apple silicon only
+#   dist/Neuro.Karaoke.Player.Setup.dmg                 any Mac
+#   dist/Neuro.Karaoke.Player.Setup.Apple.Silicon.zip   the app for Apple silicon only
 #                                                                (half the size)
 # Run on macOS with the Xcode command line tools
 # and `rustup target add aarch64-apple-darwin x86_64-apple-darwin`.
@@ -43,7 +43,7 @@ done
 iconutil -c icns "$iconset" -o "$app/Contents/Resources/neurokaraoke.icns"
 
 codesign --force --deep --sign - "$app"
-dmg="dist/NeuroKaraokePlayer-$version-macos.dmg"
+dmg="dist/Neuro.Karaoke.Player.Setup.dmg"
 rm -f "$dmg"
 hdiutil create -volname "Neuro Karaoke Player" -srcfolder "$app" -ov -format UDZO "$dmg"
 echo "$dmg"
@@ -53,7 +53,7 @@ silicon="$(mktemp -d)/Neuro Karaoke Player.app"
 cp -R "$app" "$silicon"
 cp target/aarch64-apple-darwin/release/neurokaraoke "$silicon/Contents/MacOS/neurokaraoke"
 codesign --force --deep --sign - "$silicon"
-zip="dist/NeuroKaraokePlayer-$version-macos-apple-silicon.zip"
+zip="dist/Neuro.Karaoke.Player.Setup.Apple.Silicon.zip"
 rm -f "$zip"
 ditto -c -k --keepParent "$silicon" "$zip"
 echo "$zip"

@@ -64,6 +64,10 @@ pub fn link_command(exe: &Path) -> String {
 
 /// Makes `neurokaraoke://` links start `exe` (per user, HKCU). Does nothing if already so.
 pub fn register_link(exe: &Path) -> Result<(), String> {
+    #[cfg(target_os = "linux")]
+    if crate::update::package_handles_links(exe, Path::new("/.flatpak-info").exists()) {
+        return Ok(());
+    }
     #[cfg(windows)]
     return windows::register_link(&link_command(exe));
     #[cfg(target_os = "linux")]

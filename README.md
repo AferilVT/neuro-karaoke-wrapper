@@ -60,16 +60,17 @@ Download from the [latest release](../../releases/latest).
 
 | System | File | How |
 |---|---|---|
-| Windows 10/11 (x64) | `NeuroKaraoke-<version>-windows-x64.exe` | Run it. It installs itself for your user and can be uninstalled from Apps & features. |
-| macOS (Intel and Apple silicon) | `NeuroKaraokePlayer-<version>-macos.dmg` | Open it and drag the app to Applications. |
-| macOS (Apple silicon only, smaller) | `NeuroKaraokePlayer-<version>-macos-apple-silicon.zip` | Unzip and move the app to Applications. |
-| Debian, Ubuntu, Mint, Pop!_OS | `neurokaraoke_<version>_amd64.deb` | `sudo apt install ./neurokaraoke_<version>_amd64.deb` |
-| Fedora, openSUSE | `neurokaraoke-<version>-1.x86_64.rpm` | `sudo dnf install ./neurokaraoke-<version>-1.x86_64.rpm` |
-| Arch, CachyOS, EndeavourOS, Manjaro | `neurokaraoke-<version>-1-x86_64.pkg.tar.zst` | `sudo pacman -U neurokaraoke-<version>-1-x86_64.pkg.tar.zst` |
-| Any Linux | `NeuroKaraoke-<version>-x86_64.AppImage` | `chmod +x` it and run it. |
-| Any Linux | `neurokaraoke-<version>-linux-x86_64.tar.gz` | Unpack and run `./install.sh` (installs to `~/.local`). |
+| Windows 10/11 (x64) | `Neuro.Karaoke.Setup.exe` | Run it. It installs itself for your user and can be uninstalled from Apps & features. |
+| macOS (Intel and Apple silicon) | `Neuro.Karaoke.Player.Setup.dmg` | Open it and drag the app to Applications. |
+| macOS (Apple silicon only, smaller) | `Neuro.Karaoke.Player.Setup.Apple.Silicon.zip` | Unzip and move the app to Applications. |
+| Debian, Ubuntu, Mint, Pop!_OS | `Neuro.Karaoke.Player-<cpu>.deb` | `sudo apt install ./Neuro.Karaoke.Player-<cpu>.deb` |
+| Fedora, openSUSE | `Neuro.Karaoke.Player-<cpu>.rpm` | `sudo dnf install ./Neuro.Karaoke.Player-<cpu>.rpm` |
+| Arch, CachyOS, EndeavourOS, Manjaro | `Neuro.Karaoke.Player-x86_64.pkg.tar.zst` | `sudo pacman -U Neuro.Karaoke.Player-x86_64.pkg.tar.zst` |
+| Any Linux | `Neuro.Karaoke.Player-<cpu>.AppImage` | `chmod +x` it and run it. |
+| Any Linux | `Neuro.Karaoke.Player-<cpu>.tar.gz` | Unpack and run `./install.sh` (installs to `~/.local`). |
+| Any Linux (Flatpak) | `Neuro.Karaoke.Player-<cpu>.flatpak` | `flatpak install --user ./Neuro.Karaoke.Player-<cpu>.flatpak` |
 
-Linux builds are x86_64 and need glibc 2.31 or newer. See [Desktop/README.md](Desktop/README.md)
+In Linux file names, `<cpu>` is `x86_64` (most PCs) or `arm64`. Linux builds need glibc 2.31 or newer. See [Desktop/README.md](Desktop/README.md)
 for what they depend on.
 
 **Unsigned builds:** on Windows, SmartScreen may ask you to confirm the first run ("More info",
@@ -78,6 +79,71 @@ Settings → Privacy & Security.
 
 **Coming from the old desktop app (1.8.x)?** It doesn't update itself to this one: download the new
 version once. On Windows, installing it replaces the old app.
+
+#### Nix
+
+The repository provides a flake with a package for `x86_64-linux` and `aarch64-linux`, built from source.
+
+Run without installing:
+
+```bash
+nix run github:AferilVT/neuro-karaoke-wrapper
+```
+
+Install into your profile:
+
+```bash
+nix profile install github:AferilVT/neuro-karaoke-wrapper
+```
+
+##### NixOS / Home Manager (flakes)
+
+```nix
+{
+  inputs = {
+    nixpkgs.url = "github:NixOS/nixpkgs/nixos-unstable";
+    neuro-karaoke-wrapper.url = "github:AferilVT/neuro-karaoke-wrapper";
+    neuro-karaoke-wrapper.inputs.nixpkgs.follows = "nixpkgs";
+  };
+
+  outputs = { self, nixpkgs, neuro-karaoke-wrapper, ... }: {
+    nixosConfigurations.myhost = nixpkgs.lib.nixosSystem {
+      system = "x86_64-linux";
+      modules = [
+        ./configuration.nix
+        ({ pkgs, ... }: {
+          environment.systemPackages = [
+            neuro-karaoke-wrapper.packages.${pkgs.stdenv.hostPlatform.system}.default
+          ];
+        })
+      ];
+    };
+  };
+}
+```
+
+For Home Manager use `home.packages` instead of `environment.systemPackages`.
+
+Alternatively, use the overlay:
+
+```nix
+nixpkgs.overlays = [ neuro-karaoke-wrapper.overlays.default ];
+environment.systemPackages = [ pkgs.neuro-karaoke-wrapper ];
+```
+
+##### Proxy
+
+The package accepts an optional `proxy` argument. It sets `HTTP_PROXY`/`HTTPS_PROXY` only for this application:
+
+```nix
+environment.systemPackages = [
+  (neuro-karaoke-wrapper.packages.${pkgs.stdenv.hostPlatform.system}.default.override {
+    proxy = "http://127.0.0.1:2080";
+  })
+];
+```
+
+If you use the overlay, `pkgs.neuro-karaoke-wrapper.override { proxy = "..."; }` works too.
 
 ### Android
 Download `Neuro.Karaoke.Player.apk` from the [latest release](../../releases/latest) and install it on your device.

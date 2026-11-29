@@ -66,3 +66,12 @@ fn cleanup_removes_what_an_earlier_update_left() {
     left.sort();
     assert_eq!(left, ["neurokaraoke", "other.old"]);
 }
+
+#[test]
+fn flatpak_and_nix_keep_their_own_link_handler() {
+    use nk_app::update::package_handles_links;
+    assert!(package_handles_links(Path::new("/app/bin/neurokaraoke"), true));
+    assert!(package_handles_links(Path::new("/nix/store/abc-neuro/bin/.neurokaraoke-wrapped"), false));
+    assert!(!package_handles_links(Path::new("/usr/bin/neurokaraoke"), false));
+    assert!(!package_handles_links(Path::new("/home/a/.local/bin/neurokaraoke"), false));
+}

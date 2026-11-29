@@ -29,7 +29,7 @@ bash packaging/linux/package.sh 2>&1 | tee build-log.txt
 ```
 
 The first build takes a few minutes. The last line names the file it made:
-`dist/neurokaraoke-<version>-linux-x86_64.tar.gz`.
+`dist/Neuro.Karaoke.Player-x86_64.tar.gz` (`-arm64` on arm64).
 
 ## 4. Install and open
 

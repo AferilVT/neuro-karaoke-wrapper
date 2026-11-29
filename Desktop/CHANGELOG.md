@@ -34,5 +34,6 @@ memory instead of several hundred.
 - Updates: the app tells you about a new release and, once you agree, installs it and restarts
   (Windows, AppImage and tarball installs; elsewhere it opens the download page).
 - Windows: the exe installs itself for your user and uninstalls from Apps & features.
-- Linux: .deb, .rpm, Arch package, AppImage and a tarball, for glibc 2.31 and newer.
+- Linux (x86_64 and arm64): .deb, .rpm, AppImage, Flatpak, a tarball, an Arch package (x86_64)
+  and a Nix flake, for glibc 2.31 and newer.
 - macOS: native window with traffic lights, and Discord sign-in links.

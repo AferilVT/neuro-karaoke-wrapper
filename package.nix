@@ -1,13 +1,22 @@
 {
   lib,
-  stdenv,
-  fetchYarnDeps,
-  yarnConfigHook,
-  nodejs,
-  electron,
+  rustPlatform,
+  pkg-config,
+  autoPatchelfHook,
   makeWrapper,
-  copyDesktopItems,
-  makeDesktopItem,
+  stdenv,
+  alsa-lib,
+  fontconfig,
+  libxkbcommon,
+  wayland,
+  libx11,
+  libxcursor,
+  libxi,
+  libxrandr,
+  dbus,
+  wl-clipboard,
+  xclip,
+  xdg-utils,
   proxy ? null
 }:
 
@@ -18,77 +27,62 @@ let
       [ "HTTP_PROXY" "HTTPS_PROXY" ]);
 in
 
-stdenv.mkDerivation (finalAttrs: {
+rustPlatform.buildRustPackage {
   pname = "neuro-karaoke-wrapper";
-  version = (lib.importJSON ./Desktop/package.json).version;
+  version = (lib.importTOML ./Desktop/Cargo.toml).workspace.package.version;
 
   src = ./Desktop;
-
-  yarnOfflineCache = fetchYarnDeps {
-    yarnLock = finalAttrs.src + "/yarn.lock";
-    hash = "sha256-m9duRIrxX335bmGTWXGqncduf08d41zjxHZPGq2BtPE=";
-  };
+  cargoLock.lockFile = ./Desktop/Cargo.lock;
+  cargoBuildFlags = [ "-p" "nk-app" ];
+  # The tests run in CI; several need a network or sockets.
+  doCheck = false;
 
   nativeBuildInputs = [
-    yarnConfigHook
-    nodejs
+    pkg-config
+    autoPatchelfHook
     makeWrapper
-    copyDesktopItems
   ];
 
-  env.ELECTRON_SKIP_BINARY_DOWNLOAD = "1";
+  buildInputs = [
+    alsa-lib
+    fontconfig
+    stdenv.cc.cc.lib
+  ];
 
-  buildPhase = ''
-    runHook preBuild
+  # Loaded at run time by the window layer and the tray, so not found by linking.
+  runtimeDependencies = [
+    fontconfig
+    libxkbcommon
+    wayland
+    libx11
+    libxcursor
+    libxi
+    libxrandr
+    dbus
+  ];
 
-    yarn --offline run build:pre
-
-    cp -r ${electron.dist} electron-dist
-    chmod -R u+w electron-dist
-
-    yarn --offline run electron-builder --dir \
-      -c.electronDist=electron-dist \
-      -c.electronVersion=${electron.version} \
-      -c.npmRebuild=false
-
-    runHook postBuild
-  '';
-
-  installPhase = ''
-    runHook preInstall
-
-    mkdir -p $out/lib/neuro-karaoke-wrapper
-    cp -r dist/linux-unpacked/resources/* $out/lib/neuro-karaoke-wrapper/
-
-    makeWrapper ${lib.getExe electron} $out/bin/neuro-karaoke-wrapper \
-      --add-flags $out/lib/neuro-karaoke-wrapper/app.asar \
-      --add-flags "\''${NIXOS_OZONE_WL:+\''${WAYLAND_DISPLAY:+--ozone-platform-hint=auto --enable-features=WaylandWindowDecorations}}" \
-      --inherit-argv0 \
-      ${proxyFlags}
-
-    install -Dm644 assets/neurokaraoke.png \
+  postInstall = ''
+    install -Dm644 packaging/linux/neurokaraoke.desktop \
+      $out/share/applications/neurokaraoke.desktop
+    substituteInPlace $out/share/applications/neurokaraoke.desktop \
+      --replace-fail "Exec=/usr/bin/neurokaraoke" "Exec=neurokaraoke"
+    install -Dm644 crates/nk-app/assets/icon-256.png \
       $out/share/icons/hicolor/256x256/apps/neurokaraoke.png
-
-    runHook postInstall
   '';
 
-  desktopItems = [
-    (makeDesktopItem {
-      name = "neuro-karaoke-wrapper";
-      desktopName = "Neuro Karaoke Player";
-      comment = "A cross-platform karaoke player for neurokaraoke.com";
-      exec = "neuro-karaoke-wrapper";
-      icon = "neurokaraoke";
-      categories = [ "AudioVideo" "Player" ];
-      terminal = false;
-    })
-  ];
+  # Copying needs wl-copy or xclip, links need xdg-open.
+  postFixup = ''
+    wrapProgram $out/bin/neurokaraoke \
+      --suffix PATH : ${lib.makeBinPath [ wl-clipboard xclip xdg-utils ]} \
+      ${proxyFlags}
+    ln -s neurokaraoke $out/bin/neuro-karaoke-wrapper
+  '';
 
   meta = {
-    description = "Desktop wrapper for neurokaraoke.com with media controls and tray support";
+    description = "Desktop player for neurokaraoke.com";
     homepage = "https://neurokaraoke.com";
     license = lib.licenses.gpl3Only;
-    mainProgram = "neuro-karaoke-wrapper";
+    mainProgram = "neurokaraoke";
     platforms = lib.platforms.linux;
   };
-})
+}

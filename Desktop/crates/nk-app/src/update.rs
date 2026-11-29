@@ -27,6 +27,12 @@ pub fn detect(os: &str, exe: &Path, appimage: Option<&OsStr>, home: Option<&Path
     }
 }
 
+/// Flatpak and Nix packages declare the `neurokaraoke://` handler themselves; a per-user entry
+/// written from inside them would not work (sandbox) or would go stale (store path).
+pub fn package_handles_links(exe: &Path, flatpak: bool) -> bool {
+    flatpak || exe.starts_with("/nix/store")
+}
+
 fn with_suffix(file: &Path, suffix: &str) -> PathBuf {
     let mut name = OsString::from(file.as_os_str());
     name.push(suffix);

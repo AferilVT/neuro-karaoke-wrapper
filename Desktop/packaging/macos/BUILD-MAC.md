@@ -34,7 +34,7 @@ The first build takes about 10–15 minutes. It builds for both Apple silicon an
 When it finishes, the last line names the file it made:
 
 ```
-dist/NeuroKaraokePlayer-<version>-macos.dmg
+dist/Neuro.Karaoke.Player.Setup.dmg
 ```
 
 ## 4. Install and open

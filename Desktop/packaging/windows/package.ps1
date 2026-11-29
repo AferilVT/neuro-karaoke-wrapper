@@ -1,4 +1,4 @@
-# Builds the Windows release: dist\NeuroKaraoke-<version>-windows-x64.exe. The exe installs
+# Builds the Windows release: dist\Neuro.Karaoke.Setup.exe. The exe installs
 # itself for the current user on first run (Start menu, desktop shortcut, Apps & features,
 # neurokaraoke:// links); see crates/nk-app/src/platform/installer.rs.
 #
@@ -21,6 +21,6 @@ if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 $ErrorActionPreference = 'Stop'
 
 New-Item -ItemType Directory -Force dist | Out-Null
-$out = "dist\NeuroKaraoke-$version-windows-x64.exe"
+$out = "dist\Neuro.Karaoke.Setup.exe"
 Copy-Item target\release\neurokaraoke.exe $out -Force
 Write-Output $out

@@ -1,9 +1,9 @@
 #!/usr/bin/env python3
-"""Packs the Linux build into an Arch package (dist/neurokaraoke-<ver>-1-x86_64.pkg.tar.zst)
+"""Packs the Linux build into an Arch package (dist/Neuro.Karaoke.Player-x86_64.pkg.tar.zst)
 without makepkg, so it can be built on any Linux (or WSL). Needs Python 3.14+ (zstd).
 On Arch itself, `makepkg` with packaging/arch/PKGBUILD makes the same package from source.
 
-Install on the target machine with:  sudo pacman -U neurokaraoke-<ver>-1-x86_64.pkg.tar.zst
+Install on the target machine with:  sudo pacman -U Neuro.Karaoke.Player-x86_64.pkg.tar.zst
 pacman then installs whatever the app needs (see DEPENDS) that isn't there yet."""
 import argparse, gzip, hashlib, io, os, re, sys, tarfile, time
 from pathlib import Path
@@ -84,7 +84,7 @@ def add(tar, name, data=None, mode=0o644):
         info.size = len(data)
         tar.addfile(info, io.BytesIO(data))
 
-out = root / "dist" / f"neurokaraoke-{pkgver}-x86_64.pkg.tar.zst"
+out = root / "dist" / "Neuro.Karaoke.Player-x86_64.pkg.tar.zst"
 out.parent.mkdir(exist_ok=True)
 with tarfile.open(out, "w:zst", format=tarfile.GNU_FORMAT) as tar:
     add(tar, ".PKGINFO", pkginfo)
