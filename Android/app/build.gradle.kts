@@ -23,8 +23,8 @@ android {
         applicationId = "com.neurokaraoke"
         minSdk = 24
         targetSdk = 36
-        versionCode = 13
-        versionName = "1.8.5"
+        versionCode = 14
+        versionName = "1.9.0"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
 
