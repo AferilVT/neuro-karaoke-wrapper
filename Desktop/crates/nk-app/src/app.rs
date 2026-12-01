@@ -693,7 +693,7 @@ impl App {
 
     pub fn set_volume(&mut self, volume: f32) {
         self.muted_volume = None;
-        self.engine.set_volume(volume);
+        self.engine.set_volume_nonlinear(volume);
         self.viz.tap.set_volume(volume);
         self.quiz_set_volume(volume);
         if let Some(w) = self.ui() {

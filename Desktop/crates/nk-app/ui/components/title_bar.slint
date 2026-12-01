@@ -8,8 +8,9 @@ component WinCaptionButton inherits Rectangle {
     in property <string> glyph;
     in property <bool> danger;
     callback clicked();
-    width: 46px;
+    width: 36px;
     height: 100%;
+    border-radius: 12px;
     background: touch.pressed ? (root.danger ? #F1707A : Theme.bg-hover)
         : touch.has-hover ? (root.danger ? #E81123 : Theme.bg-hover.with-alpha(0.75)) : transparent;
     Path {
@@ -73,6 +74,8 @@ export component TitleBar inherits Rectangle {
 
     // Windows / Linux caption buttons (right-aligned: minimize, maximize/restore, close)
     if !root.is-macos: HorizontalLayout {
+        padding: 4px;
+        spacing: 8px;
         alignment: end;
         WinCaptionButton {
             glyph: "M 0.5 5 L 9.5 5";

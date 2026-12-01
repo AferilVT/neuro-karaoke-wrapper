@@ -9,7 +9,7 @@ fn main() {
     let secs: u64 = std::env::args().nth(2).and_then(|s| s.parse().ok()).unwrap_or(8);
     let (h, rx) = Engine::start(Box::new(|| CpalSink::open().map(|s| Box::new(s) as Box<dyn AudioSink>)));
     let started = Instant::now();
-    h.set_volume(0.3);
+    h.set_volume_nonlinear(0.3);
     h.load(url);
     h.play();
     let end = Instant::now() + Duration::from_secs(secs);

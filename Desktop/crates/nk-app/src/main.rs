@@ -67,17 +67,22 @@ fn main() -> Result<(), slint::PlatformError> {
         return Ok(());
     }
     perf::mark("instance_checked");
-    // macOS keeps its window frame (rounded corners, shadow, traffic lights) with the title bar
-    // made see-through, so the app's own bar shows under it (app.slint sets no-frame elsewhere).
-    #[cfg(target_os = "macos")]
+
     slint::BackendSelector::new()
-        .with_winit_window_attributes_hook(|attrs| {
-            use slint::winit_030::winit::platform::macos::WindowAttributesExtMacOS;
-            attrs.with_titlebar_transparent(true).with_title_hidden(true).with_fullsize_content_view(true)
+        .with_winit_window_attributes_hook(|#[allow(unused_mut)] mut attrs| {
+            // macOS keeps its window frame (rounded corners, shadow, traffic lights) with the title bar
+            // made see-through, so the app's own bar shows under it (app.slint sets no-frame elsewhere).
+            #[cfg(target_os = "macos")] {
+                use slint::winit_030::winit::platform::macos::WindowAttributesExtMacOS;
+                attrs = attrs.with_titlebar_transparent(true).with_title_hidden(true).with_fullsize_content_view(true);
+            }
+
+            attrs.with_transparent(true)
         })
         .select()?;
     #[cfg(feature = "shots")]
     shot::install();
+
     let window = AppWindow::new()?;
     perf::mark("window_created");
 
@@ -89,7 +94,7 @@ fn main() -> Result<(), slint::PlatformError> {
         CpalSink::open_with_tap(Some(sink_tap)).map(|s| Box::new(s) as Box<dyn AudioSink>)
     }));
     let settings = nk_core::paths::settings_file().map(|p| nk_core::settings::load(&p)).unwrap_or_default();
-    engine.set_volume(settings.volume);
+    engine.set_volume_nonlinear(settings.volume);
     tap.set_volume(settings.volume);
     window.set_volume(settings.volume);
 
