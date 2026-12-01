@@ -15,7 +15,8 @@ path = "src/main.rs"
 nk-audio = { version = "1.9.0", path = "../nk-audio" }
 nk-core = { version = "1.9.0", path = "../nk-core" }
 # Software renderer: ~20 MB private vs ~158 MB with femtovg/OpenGL (driver allocations); see PERF.md.
-slint = { version = "1.19.0", default-features = false, features = ["std", "backend-default", "renderer-software", "accessibility", "compat-1-2", "system-tray", "raw-window-handle-06", "unstable-winit-030"] }
+# note: renderer-femtovg was replaced with renderer-skia for transparency support, as well as modern graphics api support
+slint = { version = "1.19.0", default-features = false, features = ["std", "backend-winit", "renderer-skia", "renderer-software", "accessibility", "compat-1-2", "system-tray", "raw-window-handle-06", "unstable-winit-030"] }
 
 # OS media controls: SMTC on Windows, Now Playing on macOS, MPRIS on Linux (zbus: pure Rust,
 # no libdbus needed).

@@ -523,7 +523,8 @@ impl Worker {
             eq.process(&mut out);
         }
         if self.volume < 1.0 {
-            out.iter_mut().for_each(|s| *s *= self.volume);
+            let vol = self.volume.powi(3); // nonlinear volume
+            out.iter_mut().for_each(|s| *s *= vol);
         }
         self.pending = out;
         self.pending_off = 0;
