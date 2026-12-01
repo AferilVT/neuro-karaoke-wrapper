@@ -712,7 +712,8 @@ export component AppWindow inherits Window {
         }
         Rectangle {
             background: root.chrome-hidden ? Theme.bg-primary : Theme.bg-base;
-            border-radius: root.maximized && root.no-frame ? 0px : 12px;
+            // if we are maximized/fullscreened or on platforms with native decorations we do not use rounded borders
+            border-radius: root.maximized || root.chrome-hidden || !root.no-frame ? 0px : 12px;
             width: 100%;
             height: 100%;
 

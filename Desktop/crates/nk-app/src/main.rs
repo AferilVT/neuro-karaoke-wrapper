@@ -94,7 +94,7 @@ fn main() -> Result<(), slint::PlatformError> {
         CpalSink::open_with_tap(Some(sink_tap)).map(|s| Box::new(s) as Box<dyn AudioSink>)
     }));
     let settings = nk_core::paths::settings_file().map(|p| nk_core::settings::load(&p)).unwrap_or_default();
-    engine.set_volume(settings.volume);
+    engine.set_volume_nonlinear(settings.volume);
     tap.set_volume(settings.volume);
     window.set_volume(settings.volume);
 

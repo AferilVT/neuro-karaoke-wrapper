@@ -877,7 +877,7 @@ impl App {
                 .expect("spawn quiz event thread");
             engine
         });
-        engine.set_volume(volume);
+        engine.set_volume_nonlinear(volume);
         if !self.quiz.clip_loaded {
             self.quiz.clip_id = engine.load(clip.url);
             self.quiz.clip_loaded = true;
@@ -941,7 +941,7 @@ impl App {
     /// The clip follows the volume slider and mute.
     pub(crate) fn quiz_set_volume(&self, level: f32) {
         if let Some(e) = &self.quiz.clip_engine {
-            e.set_volume(level);
+            e.set_volume_nonlinear(level);
         }
     }
 

@@ -64,7 +64,7 @@ impl App {
             }
             None => UNMUTE_DEFAULT,
         };
-        self.engine.set_volume(level);
+        self.engine.set_volume_nonlinear(level);
         self.viz.tap.set_volume(level);
         self.quiz_set_volume(level);
         if let Some(w) = self.ui() {

@@ -107,6 +107,11 @@ impl EngineHandle {
     pub fn set_volume(&self, volume: f32) {
         let _ = self.tx.send(Cmd::Volume(volume.clamp(0.0, 1.0)));
     }
+    pub fn set_volume_nonlinear(&self, volume: f32) {
+        // cube the volume, this makes volumes below 100% significantly quieter, as human hearing is not linear
+        // i chose an exponent of 3 because it makes 50% right around the range where you can comfortably have music in the background of a call
+        self.set_volume(volume.powi(3)); 
+    }
     /// Ends the engine: its thread exits, the sink closes and the events channel disconnects.
     /// Needed because the worker keeps its own sender, so dropping the handle alone never ends it.
     pub fn quit(&self) {
@@ -523,8 +528,7 @@ impl Worker {
             eq.process(&mut out);
         }
         if self.volume < 1.0 {
-            let vol = self.volume.powi(3); // nonlinear volume
-            out.iter_mut().for_each(|s| *s *= vol);
+            out.iter_mut().for_each(|s| *s *= self.volume);
         }
         self.pending = out;
         self.pending_off = 0;
