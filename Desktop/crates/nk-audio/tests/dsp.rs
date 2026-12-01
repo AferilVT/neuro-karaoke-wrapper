@@ -1,4 +1,4 @@
-use nk_audio::dsp::{crossfade_gains, Equalizer, BANDS_HZ, PRESETS};
+use nk_audio::dsp::{crossfade_gains, volume_gain, Equalizer, BANDS_HZ, PRESETS};
 use std::f32::consts::PI;
 
 /// Deterministic noise in [-peak, peak].
@@ -116,4 +116,24 @@ fn presets_in_range() {
     names.dedup();
     assert_eq!(names.len(), PRESETS.len());
     assert!(PRESETS.len() >= 6);
+}
+
+#[test]
+fn volume_taper_is_smooth_monotonic_and_clamped() {
+    assert_eq!(volume_gain(0.0), 0.0);
+    assert_eq!(volume_gain(-0.5), 0.0);
+    assert_eq!(volume_gain(f32::NAN), 0.0);
+    assert_eq!(volume_gain(1.0), 1.0);
+    assert_eq!(volume_gain(1.5), 1.0);
+    // ~50 dB exponential taper: mid slider is well below linear 0.5 (~-25 dB).
+    let half = volume_gain(0.5);
+    assert!((0.04..0.07).contains(&half), "half gain {half}");
+    let eighty = volume_gain(0.8);
+    assert!((0.25..0.38).contains(&eighty), "80% gain {eighty}");
+    let mut prev = 0.0;
+    for step in 1..=100 {
+        let g = volume_gain(step as f32 / 100.0);
+        assert!(g > prev, "not strictly increasing at step {step}: {g} <= {prev}");
+        prev = g;
+    }
 }

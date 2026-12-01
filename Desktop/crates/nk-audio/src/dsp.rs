@@ -1,11 +1,26 @@
-//! Sound shaping on interleaved f32: a 10-band peaking equalizer and the crossfade curve.
-//! Pure maths, tested without an audio device.
+//! Sound shaping on interleaved f32: a 10-band peaking equalizer, crossfade curve, and
+//! perceptual volume taper. Pure maths, tested without an audio device.
 
 pub const BANDS_HZ: [f32; 10] = [31.0, 62.0, 125.0, 250.0, 500.0, 1000.0, 2000.0, 4000.0, 8000.0, 16000.0];
 pub const MAX_GAIN_DB: f32 = 12.0;
 const Q: f32 = 1.41;
 /// Bands at or above this fraction of the sample rate are skipped (too close to Nyquist).
 const NYQUIST_GUARD: f32 = 0.45;
+/// Dynamic range (dB) of the volume slider taper.
+const VOLUME_RANGE_DB: f32 = 50.0;
+
+/// Maps a 0..=1 UI volume slider position to a linear amplitude gain using a smooth ~50 dB
+/// exponential taper (`0.0` at mute, `1.0` at max). NaN counts as `0.0`.
+pub fn volume_gain(slider: f32) -> f32 {
+    if slider.is_nan() || slider <= 0.0 {
+        return 0.0;
+    }
+    if slider >= 1.0 {
+        return 1.0;
+    }
+    let b = 10.0f32.powf(VOLUME_RANGE_DB / 20.0);
+    (b.powf(slider) - 1.0) / (b - 1.0)
+}
 
 /// Gain per band in dB, in `BANDS_HZ` order.
 pub type Gains = [f32; 10];
