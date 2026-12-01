@@ -708,11 +708,11 @@ export component ProfileScreen inherits Rectangle {
                             background: badge.unlocked ? Theme.bg-elevated : Theme.bg-primary;
                             border-width: 2px;
                             border-color: badge.unlocked ? RarityColors.border(badge.rarity) : Theme.bg-hover;
-                            drop-shadow-blur: badge.unlocked ? 10px : 0px;
+                            drop-shadow-blur: 10px;
                             drop-shadow-color: RarityColors.glow(badge.rarity);
                             clip: true;
 
-                            if badge.unlocked && badge.icon.width > 0: Image {
+                            if badge.icon.width > 0: Image {
                                 width: 100%;
                                 height: 100%;
                                 source: badge.icon;
@@ -723,6 +723,12 @@ export component ProfileScreen inherits Rectangle {
                                 height: 24px;
                                 d: Icons.star;
                                 color: RarityColors.border(badge.rarity);
+                            }
+                            if !badge.unlocked: Rectangle {
+                                width: 100%;
+                                height: 100%;
+                                backdrop-blur: 6px;
+                                background: #00000060;
                             }
                             if !badge.unlocked: Icon {
                                 width: 20px;
@@ -779,21 +785,27 @@ export component ProfileScreen inherits Rectangle {
                                 background: root.sel-unlocked ? Theme.bg-elevated : Theme.bg-primary;
                                 border-width: 3px;
                                 border-color: root.sel-unlocked ? RarityColors.border(root.sel-rarity) : Theme.bg-hover;
-                                drop-shadow-blur: root.sel-unlocked ? 16px : 0px;
+                                drop-shadow-blur: 16px;
                                 drop-shadow-color: RarityColors.glow(root.sel-rarity);
                                 clip: true;
 
-                                if root.sel-unlocked && root.sel-icon.width > 0: Image {
+                                if root.sel-icon.width > 0: Image {
                                     width: 100%;
                                     height: 100%;
                                     source: root.sel-icon;
                                     image-fit: ImageFit.cover;
                                 }
-                                if root.sel-unlocked && root.sel-icon.width == 0: Icon {
+                                if root.sel-icon.width == 0: Icon {
                                     width: 44px;
                                     height: 44px;
                                     d: Icons.star;
                                     color: RarityColors.border(root.sel-rarity);
+                                }
+                                if !root.sel-unlocked: Rectangle {
+                                    width: 100%;
+                                    height: 100%;
+                                    backdrop-blur: 6px;
+                                    background: #00000060;
                                 }
                                 if !root.sel-unlocked: Icon {
                                     width: 36px;

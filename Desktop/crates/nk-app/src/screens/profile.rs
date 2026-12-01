@@ -289,7 +289,7 @@ impl App {
             .iter()
             .map(|&i| {
                 let b = &badges[i];
-                let icon = if b.unlocked { self.profile_badge_icon(b) } else { Image::default() };
+                let icon = self.profile_badge_icon(b);
                 ProfileBadgeCell {
                     id: b.id.as_str().into(),
                     name: b.name.as_str().into(),
@@ -327,7 +327,7 @@ impl App {
             w.set_pf_sel_icon(Image::default());
             return;
         };
-        let icon = if badge.unlocked { self.profile_badge_icon(&badge) } else { Image::default() };
+        let icon = self.profile_badge_icon(&badge);
         let progress_text = if !badge.unlocked && badge.condition_value > 0 {
             format!("Progress: {} / {}", format_number(badge.current_progress), format_number(badge.condition_value))
         } else {
