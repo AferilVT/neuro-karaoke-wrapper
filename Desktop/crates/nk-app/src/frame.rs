@@ -1,13 +1,15 @@
-//! The custom window frame (the window has no OS frame): dragging the title bar, its close
-//! button, and on Windows the shadow and rounded corners an OS frame would have had. Minimise,
-//! maximise and edge resizing use the Slint window's own properties (see app.slint).
+//! Window frame handling: custom title bar dragging/close on Windows and macOS, plus Windows
+//! shadow and Win11 rounded corners (Linux keeps the native OS frame for compositor corners and
+//! shadows). Minimise, maximise and edge resizing use the Slint window's own properties (see app.slint).
 use crate::app::with_app;
 use crate::AppWindow;
 use slint::winit_030::WinitWindowAccessor;
 use slint::ComponentHandle;
 
 pub fn install(window: &AppWindow) {
-    window.global::<crate::Theme>().set_is_macos(cfg!(target_os = "macos"));
+    let theme = window.global::<crate::Theme>();
+    theme.set_is_macos(cfg!(target_os = "macos"));
+    theme.set_is_linux(cfg!(target_os = "linux"));
     let weak = window.as_weak();
     window.on_win_drag(move || {
         let Some(w) = weak.upgrade() else { return };

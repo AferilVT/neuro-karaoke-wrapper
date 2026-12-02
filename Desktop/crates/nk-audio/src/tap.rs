@@ -1,5 +1,5 @@
-//! A copy of the last moments sent to the speakers, for the visualizer. The audio callback only
-//! ever `try_lock`s, so a busy reader never makes it wait.
+//! A copy of the pre-volume audio sent to the speakers, for the visualizer. The audio callback
+//! only ever `try_lock`s, so a busy reader never makes it wait.
 use crate::spectrum::FFT_SIZE;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
@@ -9,26 +9,21 @@ pub struct Tap {
     inner: Arc<Mutex<Ring>>,
     /// Off while the visualizer isn't drawing: the callback then skips the mixdown.
     on: Arc<AtomicBool>,
+    /// True while volume is 0 / muted, so the visualizer shows silence.
+    muted: Arc<AtomicBool>,
 }
 
+#[derive(Default)]
 struct Ring {
     rate: u32,
     buf: Vec<f32>,
     /// Next write index.
     at: usize,
-    /// 1 / volume, so the bars show the song rather than the volume slider (0 when muted).
-    unscale: f32,
-}
-
-impl Default for Ring {
-    fn default() -> Self {
-        Self { rate: 0, buf: Vec::new(), at: 0, unscale: 1.0 }
-    }
 }
 
 impl Tap {
-    /// Adds interleaved samples, mixed down to mono. Skipped while disabled or when the reader
-    /// holds the lock.
+    /// Adds interleaved pre-volume samples, mixed down to mono. Skipped while disabled or when the
+    /// reader holds the lock.
     pub fn push(&self, interleaved: &[f32], channels: usize) {
         if !self.on.load(Ordering::Relaxed) {
             return;
@@ -39,9 +34,17 @@ impl Tap {
             r.at = 0;
         }
         let ch = channels.max(1);
+        if self.muted.load(Ordering::Relaxed) {
+            for _ in interleaved.chunks_exact(ch) {
+                let at = r.at;
+                r.buf[at] = 0.0;
+                r.at = (at + 1) % FFT_SIZE;
+            }
+            return;
+        }
         for frame in interleaved.chunks_exact(ch) {
             let at = r.at;
-            r.buf[at] = frame.iter().sum::<f32>() * r.unscale / ch as f32;
+            r.buf[at] = frame.iter().sum::<f32>() / ch as f32;
             r.at = (at + 1) % FFT_SIZE;
         }
     }
@@ -74,10 +77,11 @@ impl Tap {
         self.on.store(on, Ordering::Relaxed);
     }
 
-    /// The output volume (0..=1) applied before the samples reach the tap.
-    pub fn set_volume(&self, volume: f32) {
-        if let Ok(mut r) = self.inner.lock() {
-            r.unscale = if volume > 1e-3 { 1.0 / volume } else { 0.0 };
+    /// Whether output is muted (volume 0): clears the buffer and records silence until unmuted.
+    pub fn set_muted(&self, muted: bool) {
+        self.muted.store(muted, Ordering::Relaxed);
+        if muted {
+            self.clear();
         }
     }
 

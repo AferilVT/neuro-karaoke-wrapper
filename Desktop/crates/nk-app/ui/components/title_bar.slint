@@ -1,8 +1,9 @@
 import { Theme } from "../theme.slint";
 
-// Custom window frame (no OS frame): draggable bar with OS-specific window controls.
-// Windows / Linux: right-aligned minimize / maximize-restore / close buttons.
-// macOS: left-aligned traffic lights (close / minimize / expand) with group-hover glyphs.
+// Custom window title bar: draggable bar with OS-specific window controls.
+// Windows: right-aligned minimize / maximize-restore / close buttons.
+// macOS: native left-aligned traffic lights over a see-through title bar.
+// Linux: hidden in app.slint (uses the native OS title bar / server-side decorations).
 
 component WinCaptionButton inherits Rectangle {
     in property <string> glyph;

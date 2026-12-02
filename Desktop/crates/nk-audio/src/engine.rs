@@ -2,7 +2,7 @@
 //! the device format and feeds an `AudioSink`. Every event carries the load id so the app can
 //! ignore events from a track the user has already moved past.
 use crate::decode::{remix, Resampler};
-use crate::dsp::{crossfade_gains, Equalizer, Gains};
+use crate::dsp::{crossfade_gains, volume_gain, Equalizer, Gains};
 use crate::effects::{EffectParams, Effects};
 use crate::sink::AudioSink;
 use crate::source::HttpSource;
@@ -104,8 +104,9 @@ impl EngineHandle {
     pub fn seek(&self, ms: u64) {
         let _ = self.tx.send(Cmd::Seek(ms));
     }
+    /// Sets the volume from a 0..=1 UI slider level (mapped through `dsp::volume_gain`).
     pub fn set_volume(&self, volume: f32) {
-        let _ = self.tx.send(Cmd::Volume(volume.clamp(0.0, 1.0)));
+        let _ = self.tx.send(Cmd::Volume(volume));
     }
     /// Ends the engine: its thread exits, the sink closes and the events channel disconnects.
     /// Needed because the worker keeps its own sender, so dropping the handle alone never ends it.
@@ -282,7 +283,12 @@ impl Worker {
                 self.emit(PlayerEvent::Paused { id: self.latest.load(Ordering::SeqCst) });
             }
             Cmd::Seek(ms) => self.seek(ms),
-            Cmd::Volume(v) => self.volume = v,
+            Cmd::Volume(v) => {
+                self.volume = volume_gain(v);
+                if let Some(s) = self.sink.as_mut() {
+                    s.set_volume(self.volume);
+                }
+            }
             Cmd::Quit => {} // handled in `run`
             Cmd::Stop => {
                 self.track = None;
@@ -323,7 +329,10 @@ impl Worker {
         if self.sink.is_none() {
             if let Some(factory) = self.sink_factory.take() {
                 match factory() {
-                    Ok(s) => self.sink = Some(s),
+                    Ok(mut s) => {
+                        s.set_volume(self.volume);
+                        self.sink = Some(s);
+                    }
                     Err(e) => return self.emit(PlayerEvent::Error { id, message: e }),
                 }
             }
@@ -517,12 +526,13 @@ impl Worker {
         }
     }
 
-    /// EQ and volume, then queue `out` for the sink.
+    /// EQ and volume (when the sink doesn't apply gain itself), then queue `out` for the sink.
     fn finish_out(&mut self, mut out: Vec<f32>) {
         if let Some(eq) = self.eq.as_mut() {
             eq.process(&mut out);
         }
-        if self.volume < 1.0 {
+        let sink_handles_volume = self.sink.as_ref().is_some_and(|s| s.handles_volume());
+        if !sink_handles_volume && self.volume < 1.0 {
             out.iter_mut().for_each(|s| *s *= self.volume);
         }
         self.pending = out;

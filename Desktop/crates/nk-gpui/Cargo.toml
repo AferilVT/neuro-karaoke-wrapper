@@ -1,0 +1,25 @@
+[package]
+name = "nk-gpui"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[[bin]]
+name = "neurokaraoke-gpui"
+path = "src/main.rs"
+
+[dependencies]
+gpui = { version = "0.2.2", default-features = false, features = ["font-kit", "wayland", "x11"] }
+nk-core = { version = "1.9.0", path = "../nk-core" }
+nk-audio = { version = "1.9.0", path = "../nk-audio" }
+image = { version = "0.25.10", default-features = false, features = ["jpeg", "png", "webp", "gif"] }
+smallvec = "1"
+webbrowser = "1.2"
+souvlaki = { version = "0.9.3", default-features = false, features = ["use_zbus"] }
+raw-window-handle = "0.6"
+
+[target.'cfg(windows)'.dependencies]
+windows-sys = { version = "0.61", features = ["Win32_Foundation", "Win32_Graphics_Gdi", "Win32_Security", "Win32_System_LibraryLoader", "Win32_System_Registry", "Win32_System_Time", "Win32_UI_Shell", "Win32_UI_WindowsAndMessaging"] }
+
+[build-dependencies]
+embed-resource = "3"

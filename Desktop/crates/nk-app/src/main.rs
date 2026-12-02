@@ -90,7 +90,6 @@ fn main() -> Result<(), slint::PlatformError> {
     }));
     let settings = nk_core::paths::settings_file().map(|p| nk_core::settings::load(&p)).unwrap_or_default();
     engine.set_volume(settings.volume);
-    tap.set_volume(settings.volume);
     window.set_volume(settings.volume);
 
     // Engine events -> UI thread.

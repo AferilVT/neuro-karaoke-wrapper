@@ -1,0 +1,1911 @@
+use crate::assets::Logos;
+use crate::covers::CoverLoader;
+use crate::media_os::{OsMedia, OsMediaCmd};
+use crate::phase2_state::{ActiveInput, PendingLocalPlay, Phase2State};
+use crate::song_features::{SongInfoState, SongMenuState};
+use crate::theme::Colors;
+use crate::tray::{self, SystemTray, TrayCmd, TraySnapshot};
+use gpui::*;
+use nk_audio::dsp::{Gains, PRESETS};
+use nk_audio::effects::EffectParams;
+use nk_audio::engine::{Engine, EngineHandle, PlayerEvent};
+use nk_audio::queue::{Queue, RepeatMode};
+use nk_audio::sink::{AudioSink, CpalSink};
+use nk_audio::spectrum::{mirror, Analyzer, BARS};
+use nk_audio::tap::Tap;
+use nk_core::api::artists::ArtistInfo;
+use nk_core::api::explore::{self, Sort as ExploreSort};
+use nk_core::api::home::{self, HomeData};
+use nk_core::api::http::Client;
+use nk_core::api::media::{self, Dashboard, Quote, Range as StatsRange, Soundbite, Video};
+use nk_core::api::plays::{self, PlayCounter};
+use nk_core::api::radio::{self, RadioState};
+use nk_core::artists::{self, Artist};
+use nk_core::cache;
+use nk_core::catalog::{self, Catalog};
+use nk_core::credits::{self, CreditsCache};
+use nk_core::discord::{self, Discord, Presence};
+use nk_core::lyrics::{self, Lyrics};
+use nk_core::models::{Playlist, Singer, Song};
+use nk_core::paths;
+use nk_core::search::{SearchIndex, MAX_RESULTS};
+use nk_core::settings::{self, Settings};
+use nk_core::theme::ThemeMode;
+use std::cell::Cell;
+use std::rc::Rc;
+use std::sync::mpsc::{self, Receiver, Sender};
+use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Screen {
+    Home,
+    Setlists,
+    Search,
+    Artists,
+    Explore,
+    Library,
+    Radio,
+    Soundbites,
+    Quotes,
+    Videos,
+    Stats,
+    NowPlaying,
+    Settings,
+    Quiz,
+    ListenAlong,
+    Profile,
+    SongInfo,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub enum SidebarTipAnchor {
+    Top(f32),
+    Bottom(f32),
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum SoundTab {
+    Equalizer,
+    Effects,
+}
+
+pub enum BgMsg {
+    CatalogLoaded { catalog: Catalog, elapsed_ms: u128 },
+    CatalogError(String),
+    CreditsLoaded(CreditsCache),
+    ArtistBios(Vec<ArtistInfo>),
+    HomeLoaded(HomeData),
+    RadioLoaded(Result<RadioState, String>),
+    ExplorePage { start: usize, sort: ExploreSort, query: String, items: Result<Vec<Playlist>, String> },
+    ExploreDetail { id: String, songs: Result<Vec<Song>, String> },
+    SoundbitesLoaded { tag: Option<u8>, query: String, page: usize, res: Result<media::Page<Soundbite>, String> },
+    QuotesLoaded { character: Option<u8>, query: String, page: usize, res: Result<media::Page<Quote>, String> },
+    VideosLoaded { query: String, page: usize, res: Result<media::Page<Video>, String> },
+    StatsLoaded { range: StatsRange, data: Result<Dashboard, String> },
+    LyricsLoaded { song_key: String, lyrics: Option<Lyrics> },
+}
+
+pub struct NeuroApp {
+    pub client: Client,
+    pub engine: EngineHandle,
+    pub audio_rx: Receiver<PlayerEvent>,
+    pub bg_tx: Sender<BgMsg>,
+    pub bg_rx: Receiver<BgMsg>,
+    pub tap: Tap,
+    pub analyzer: Option<(u32, Analyzer)>,
+    pub viz_samples: Vec<f32>,
+    pub viz_bars: [f32; BARS],
+    pub viz_on: bool,
+
+    pub covers: CoverLoader,
+    pub logos: Logos,
+    pub settings: Settings,
+    pub p2: Phase2State,
+    pub os_media: Option<OsMedia>,
+    pub os_media_rx: Receiver<OsMediaCmd>,
+    pub discord: Option<Discord>,
+    pub hwnd: Option<isize>,
+    pub tray: Option<SystemTray>,
+    pub tray_rx: Receiver<TrayCmd>,
+    pub quitting: bool,
+    pub startup_instant: Instant,
+    pub last_auto_update_check: Option<Instant>,
+
+    // Catalog & browse
+    pub catalog: Catalog,
+    pub all_songs: Vec<Song>,
+    pub search_index: SearchIndex,
+    pub search_query: String,
+    pub search_results: Vec<usize>,
+    pub artists: Vec<Artist>,
+    pub artist_bios: Vec<ArtistInfo>,
+    pub catalog_loading: bool,
+    pub catalog_error: Option<String>,
+    pub startup_ms: Option<u128>,
+
+    // Home & Radio
+    pub home_data: Option<HomeData>,
+    pub home_loading: bool,
+    pub radio_state: Option<RadioState>,
+    pub radio_loading: bool,
+    pub radio_error: Option<String>,
+    pub live_radio: bool,
+    pub last_radio_poll: Instant,
+
+    // Explore
+    pub explore_sort: ExploreSort,
+    pub explore_query: String,
+    pub explore_items: Vec<Playlist>,
+    pub explore_loading: bool,
+    pub explore_more: bool,
+    pub explore_error: Option<String>,
+    pub open_explore: Option<usize>,
+    pub explore_detail_songs: Vec<Song>,
+    pub explore_detail_loading: bool,
+
+    // Extras (Soundbites, Quotes, Videos, Stats)
+    pub soundbites: Vec<Soundbite>,
+    pub soundbites_tag: Option<u8>,
+    pub soundbites_query: String,
+    pub soundbites_page: usize,
+    pub soundbites_more: bool,
+    pub soundbites_total: usize,
+    pub soundbites_loading: bool,
+    pub quotes: Vec<Quote>,
+    pub quotes_character: Option<u8>,
+    pub quotes_query: String,
+    pub quotes_page: usize,
+    pub quotes_more: bool,
+    pub quotes_total: usize,
+    pub quotes_loading: bool,
+    pub videos: Vec<Video>,
+    pub videos_query: String,
+    pub videos_page: usize,
+    pub videos_more: bool,
+    pub videos_total: usize,
+    pub videos_loading: bool,
+    pub stats_range: StatsRange,
+    pub stats_data: Option<Dashboard>,
+    pub stats_loading: bool,
+
+    // Navigation & overlays
+    pub screen: Screen,
+    pub sidebar_collapsed: bool,
+    pub sidebar_hover_tip: Option<(String, SidebarTipAnchor)>,
+    pub open_setlist: Option<usize>,
+    pub open_artist: Option<usize>,
+    pub queue_open: bool,
+    pub sound_open: bool,
+    pub sound_tab: SoundTab,
+    pub sleep_open: bool,
+    pub np_fullscreen: bool,
+    pub song_menu: Option<SongMenuState>,
+    pub song_info: SongInfoState,
+    pub toast: Option<(String, Instant)>,
+
+    // Playback state
+    pub queue: Queue<Song>,
+    pub current_load_id: u64,
+    pub playing: bool,
+    pub buffering: bool,
+    pub position_ms: u64,
+    pub duration_ms: u64,
+    pub seek_guard: Option<(u64, Instant)>,
+    pub play_counter: PlayCounter,
+    pub crossfaded_from: u64,
+    pub volume: f32,
+    pub muted_prev_volume: Option<f32>,
+    pub playback_error: Option<String>,
+
+    // Sound DSP & Sleep timer
+    pub eq_enabled: bool,
+    pub eq_gains: Gains,
+    pub crossfade_secs: u8,
+    pub effects: EffectParams,
+    pub sleep_end: Option<Instant>,
+    pub sleep_minutes: u32,
+    pub sleep_custom_input: String,
+    pub sleep_custom_error: String,
+    pub last_sleep_tray_label: Option<String>,
+
+    // Lyrics
+    pub lyrics_song_key: Option<String>,
+    pub lyrics: Option<Lyrics>,
+    pub lyrics_loading: bool,
+    pub dpi_scale: f32,
+
+    // Theme & Focus
+    pub theme_mode: ThemeMode,
+    pub root_focus: FocusHandle,
+    pub search_focus: FocusHandle,
+
+    // Scroll handles
+    pub setlists_scroll: UniformListScrollHandle,
+    pub setlist_songs_scroll: UniformListScrollHandle,
+    pub search_scroll: UniformListScrollHandle,
+    pub artists_scroll: UniformListScrollHandle,
+    pub artist_songs_scroll: UniformListScrollHandle,
+    pub explore_scroll: UniformListScrollHandle,
+    pub explore_songs_scroll: UniformListScrollHandle,
+    pub queue_scroll: UniformListScrollHandle,
+    pub lyrics_vscroll: ScrollHandle,
+    pub quotes_vscroll: ScrollHandle,
+    pub chat_vscroll: ScrollHandle,
+    pub room_chat_vscroll: ScrollHandle,
+    pub soundbites_scroll: UniformListScrollHandle,
+    pub videos_scroll: UniformListScrollHandle,
+
+    // Interactive slider bounds
+    pub seek_bounds: Rc<Cell<Bounds<Pixels>>>,
+    pub np_seek_bounds: Rc<Cell<Bounds<Pixels>>>,
+    pub volume_bounds: Rc<Cell<Bounds<Pixels>>>,
+    pub crossfade_bounds: Rc<Cell<Bounds<Pixels>>>,
+    pub eq_bounds: Vec<Rc<Cell<Bounds<Pixels>>>>,
+    pub bass_bounds: Rc<Cell<Bounds<Pixels>>>,
+    pub speed_bounds: Rc<Cell<Bounds<Pixels>>>,
+    pub pitch_bounds: Rc<Cell<Bounds<Pixels>>>,
+    pub reverb_bounds: Rc<Cell<Bounds<Pixels>>>,
+}
+
+impl NeuroApp {
+    pub fn new(start_time: Instant, window: &Window, cx: &mut Context<Self>) -> Self {
+        let client = Client::new();
+        let covers = CoverLoader::new(client.clone());
+        let logos = Logos::load();
+        let saved = paths::settings_file().map(|p| settings::load(&p)).unwrap_or_default();
+        let (os_media_tx, os_media_rx) = mpsc::channel();
+        let os_media = OsMedia::attach(window, os_media_tx).ok();
+        let discord = saved.discord_presence.then(discord::start);
+        let hwnd = tray::hwnd_from_window(window);
+        if saved.always_on_top {
+            if let Some(h) = hwnd {
+                tray::set_always_on_top(h, true);
+            }
+        }
+        let (tray_tx, tray_rx) = mpsc::channel();
+        let suppress_tray = std::env::var_os("NK_GPUI_SCREEN").is_some() || std::env::var_os("NK_GPUI_NO_TRAY").is_some();
+        let tray = if suppress_tray {
+            None
+        } else {
+            let init_snap = TraySnapshot {
+                tooltip: "NeuroKaraoke".to_owned(),
+                playing: false,
+                can_skip: true,
+                close_to_tray: saved.close_to_tray,
+                always_on_top: saved.always_on_top,
+                sleep_left: None,
+            };
+            SystemTray::start(init_snap, tray_tx).ok()
+        };
+
+        let tap = Tap::default();
+        let sink_tap = tap.clone();
+        let (engine, audio_rx) = Engine::start(Box::new(move || {
+            CpalSink::open_with_tap(Some(sink_tap)).map(|s| Box::new(s) as Box<dyn AudioSink>)
+        }));
+
+        let volume = saved.volume.clamp(0.0, 1.0);
+        engine.set_volume(volume);
+        tap.set_muted(volume <= 0.001);
+
+        let eq_enabled = saved.eq_enabled;
+        let eq_gains = saved.eq_gains;
+        if eq_enabled {
+            engine.set_eq(Some(eq_gains));
+        }
+
+        let effects = EffectParams {
+            bass: saved.fx_bass,
+            speed: saved.fx_speed,
+            pitch: saved.fx_pitch,
+            reverb: saved.fx_reverb,
+        };
+        if !effects.is_neutral() {
+            engine.set_effects(effects);
+        }
+
+        let (bg_tx, bg_rx) = mpsc::channel();
+        let eq_bounds = (0..10).map(|_| Rc::new(Cell::new(Bounds::default()))).collect();
+
+        let mut app = Self {
+            client,
+            engine,
+            audio_rx,
+            bg_tx,
+            bg_rx,
+            tap,
+            analyzer: None,
+            viz_samples: Vec::new(),
+            viz_bars: [0.0; BARS],
+            viz_on: true,
+            covers,
+            logos,
+            p2: Phase2State::new(),
+            os_media,
+            os_media_rx,
+            discord,
+            hwnd,
+            tray,
+            tray_rx,
+            quitting: false,
+            startup_instant: Instant::now(),
+            last_auto_update_check: None,
+            theme_mode: saved.theme,
+            crossfade_secs: saved.crossfade_secs,
+            settings: saved,
+            catalog: Catalog::default(),
+            all_songs: Vec::new(),
+            search_index: SearchIndex::new(&[]),
+            search_query: String::new(),
+            search_results: Vec::new(),
+            artists: Vec::new(),
+            artist_bios: Vec::new(),
+            catalog_loading: true,
+            catalog_error: None,
+            startup_ms: None,
+            home_data: None,
+            home_loading: true,
+            radio_state: None,
+            radio_loading: true,
+            radio_error: None,
+            live_radio: false,
+            last_radio_poll: Instant::now(),
+            explore_sort: ExploreSort::Updated,
+            explore_query: String::new(),
+            explore_items: Vec::new(),
+            explore_loading: false,
+            explore_more: true,
+            explore_error: None,
+            open_explore: None,
+            explore_detail_songs: Vec::new(),
+            explore_detail_loading: false,
+            soundbites: Vec::new(),
+            soundbites_tag: None,
+            soundbites_query: String::new(),
+            soundbites_page: 0,
+            soundbites_more: false,
+            soundbites_total: 0,
+            soundbites_loading: false,
+            quotes: Vec::new(),
+            quotes_character: None,
+            quotes_query: String::new(),
+            quotes_page: 0,
+            quotes_more: false,
+            quotes_total: 0,
+            quotes_loading: false,
+            videos: Vec::new(),
+            videos_query: String::new(),
+            videos_page: 0,
+            videos_more: false,
+            videos_total: 0,
+            videos_loading: false,
+            stats_range: StatsRange::Week,
+            stats_data: None,
+            stats_loading: false,
+            screen: Screen::Home,
+            sidebar_collapsed: false,
+            sidebar_hover_tip: None,
+            open_setlist: None,
+            open_artist: None,
+            queue_open: false,
+            sound_open: false,
+            sound_tab: SoundTab::Equalizer,
+            sleep_open: false,
+            np_fullscreen: false,
+            song_menu: None,
+            song_info: SongInfoState::default(),
+            toast: None,
+            queue: Queue::new(0x9E37_79B9_7F4A_7C15),
+            current_load_id: 0,
+            playing: false,
+            buffering: false,
+            position_ms: 0,
+            duration_ms: 0,
+            seek_guard: None,
+            play_counter: PlayCounter::default(),
+            crossfaded_from: 0,
+            volume,
+            muted_prev_volume: None,
+            playback_error: None,
+            eq_enabled,
+            eq_gains,
+            effects,
+            sleep_end: None,
+            sleep_minutes: 0,
+            sleep_custom_input: String::new(),
+            sleep_custom_error: String::new(),
+            last_sleep_tray_label: None,
+            lyrics_song_key: None,
+            lyrics: None,
+            lyrics_loading: false,
+            dpi_scale: window.scale_factor().clamp(1.0, 2.5),
+            root_focus: cx.focus_handle(),
+            search_focus: cx.focus_handle(),
+            setlists_scroll: UniformListScrollHandle::new(),
+            setlist_songs_scroll: UniformListScrollHandle::new(),
+            search_scroll: UniformListScrollHandle::new(),
+            artists_scroll: UniformListScrollHandle::new(),
+            artist_songs_scroll: UniformListScrollHandle::new(),
+            explore_scroll: UniformListScrollHandle::new(),
+            explore_songs_scroll: UniformListScrollHandle::new(),
+            queue_scroll: UniformListScrollHandle::new(),
+            lyrics_vscroll: ScrollHandle::new(),
+            quotes_vscroll: ScrollHandle::new(),
+            chat_vscroll: ScrollHandle::new(),
+            room_chat_vscroll: ScrollHandle::new(),
+            soundbites_scroll: UniformListScrollHandle::new(),
+            videos_scroll: UniformListScrollHandle::new(),
+            seek_bounds: Rc::new(Cell::new(Bounds::default())),
+            np_seek_bounds: Rc::new(Cell::new(Bounds::default())),
+            volume_bounds: Rc::new(Cell::new(Bounds::default())),
+            crossfade_bounds: Rc::new(Cell::new(Bounds::default())),
+            eq_bounds,
+            bass_bounds: Rc::new(Cell::new(Bounds::default())),
+            speed_bounds: Rc::new(Cell::new(Bounds::default())),
+            pitch_bounds: Rc::new(Cell::new(Bounds::default())),
+            reverb_bounds: Rc::new(Cell::new(Bounds::default())),
+        };
+
+        app.start_catalog_load(start_time);
+        app.start_home_load();
+        app.start_radio_fetch();
+        app.restore_session();
+        app.start_instance_listener();
+        app.init_install_and_update();
+        app.apply_start_screen_env();
+        app.refresh_tray();
+        app.start_poll_loop(cx);
+        app
+    }
+
+    pub fn cover_px(&self, logical_px: u32) -> u32 {
+        ((logical_px as f32) * self.dpi_scale.clamp(1.0, 2.5)).round() as u32
+    }
+
+    fn apply_start_screen_env(&mut self) {
+        let Ok(val) = std::env::var("NK_GPUI_SCREEN") else { return };
+        match val.as_str() {
+            "setlists" => self.screen = Screen::Setlists,
+            "setlist0" => {
+                self.screen = Screen::Setlists;
+                self.open_setlist = Some(0);
+            }
+            "search" => {
+                self.screen = Screen::Search;
+                self.p2.active_input = ActiveInput::Search;
+            }
+            "artists" => self.screen = Screen::Artists,
+            "explore" => {
+                self.screen = Screen::Explore;
+                self.load_explore_page(true);
+            }
+            "radio" => {
+                self.screen = Screen::Radio;
+                self.chat_toggle();
+            }
+            "listen" => {
+                self.screen = Screen::ListenAlong;
+                self.fetch_listen_rooms();
+            }
+            "quiz" => {
+                self.screen = Screen::Quiz;
+                self.load_quiz();
+            }
+            "library" => self.screen = Screen::Library,
+            "profile" => {
+                self.screen = Screen::Profile;
+                self.p2.selected_badge = Some(0);
+            }
+            "quotes" => {
+                self.screen = Screen::Quotes;
+                self.load_quotes();
+            }
+            "stats" => {
+                self.screen = Screen::Stats;
+                self.load_stats();
+            }
+            "settings" => self.screen = Screen::Settings,
+            "sleep" => {
+                self.screen = Screen::Settings;
+                self.sleep_open = true;
+                self.p2.active_input = ActiveInput::SleepCustom;
+            }
+            "sound" => {
+                self.screen = Screen::Home;
+                self.sound_open = true;
+            }
+            "soundbites" => {
+                self.screen = Screen::Soundbites;
+                self.load_soundbites();
+            }
+            "videos" => {
+                self.screen = Screen::Videos;
+                self.load_videos();
+            }
+            "collapsed" => {
+                self.screen = Screen::Home;
+                self.sidebar_collapsed = true;
+            }
+            "queue" => {
+                self.screen = Screen::Home;
+                self.queue_open = true;
+            }
+            _ => {}
+        }
+    }
+
+    pub fn save_settings(&mut self) {
+        self.settings.volume = self.volume;
+        self.settings.theme = self.theme_mode;
+        self.settings.eq_enabled = self.eq_enabled;
+        self.settings.eq_gains = self.eq_gains;
+        self.settings.crossfade_secs = self.crossfade_secs;
+        self.settings.fx_bass = self.effects.bass;
+        self.settings.fx_speed = self.effects.speed;
+        self.settings.fx_pitch = self.effects.pitch;
+        self.settings.fx_reverb = self.effects.reverb;
+        if let Some(path) = paths::settings_file() {
+            let _ = settings::save(&path, &self.settings);
+        }
+    }
+
+    pub fn navigate(&mut self, screen: Screen, window: &mut Window) {
+        self.screen = screen;
+        self.np_fullscreen = false;
+        self.sleep_open = false;
+        self.p2.user_menu_open = false;
+        if screen == Screen::Setlists {
+            self.open_setlist = None;
+        } else if screen == Screen::Artists {
+            self.open_artist = None;
+        } else if screen == Screen::Explore {
+            self.open_explore = None;
+            if self.explore_items.is_empty() && !self.explore_loading {
+                self.load_explore_page(true);
+            }
+        } else if screen == Screen::Search {
+            self.p2.active_input = ActiveInput::Search;
+            self.search_focus.focus(window);
+        } else if screen == Screen::Radio {
+            self.start_radio_fetch();
+        } else if screen == Screen::Soundbites && self.soundbites.is_empty() && !self.soundbites_loading {
+            self.load_soundbites();
+        } else if screen == Screen::Quotes && self.quotes.is_empty() && !self.quotes_loading {
+            self.load_quotes();
+        } else if screen == Screen::Videos && self.videos.is_empty() && !self.videos_loading {
+            self.load_videos();
+        } else if screen == Screen::Stats && self.stats_data.is_none() && !self.stats_loading {
+            self.load_stats();
+        } else if screen == Screen::ListenAlong {
+            if self.p2.listen_rooms.is_empty() && !self.p2.listen_loading && self.p2.listen_room.is_none() {
+                self.fetch_listen_rooms();
+            }
+        } else if screen == Screen::Quiz {
+            if self.p2.quiz_today.is_none() && !self.p2.quiz_loading {
+                self.load_quiz();
+            }
+        } else if screen == Screen::Profile {
+            if self.p2.signed_in() && self.p2.profile.is_none() && !self.p2.profile_loading {
+                self.refresh_profile();
+            }
+        } else if screen == Screen::Library && !self.p2.signed_in() {
+            self.p2.active_input = ActiveInput::LoginUser;
+        }
+        self.sync_tap();
+    }
+
+    pub fn start_catalog_load(&mut self, start_time: Instant) {
+        self.catalog_loading = true;
+        self.catalog_error = None;
+        let client = self.client.clone();
+        let tx = self.bg_tx.clone();
+        let _ = std::thread::Builder::new().name("nk-gpui-catalog".into()).spawn(move || {
+            let credits_file = paths::credits_cache_file();
+            let mut credits = credits_file
+                .as_deref()
+                .and_then(cache::read)
+                .map(|b| CreditsCache::from_bytes(&b))
+                .unwrap_or_default();
+            let todo_for = |c: &Catalog, cr: &CreditsCache| -> Vec<(String, usize)> {
+                let missing = cr.missing(c);
+                c.setlists
+                    .iter()
+                    .filter(|p| missing.contains(&p.id))
+                    .map(|p| (p.id.clone(), p.songs.len()))
+                    .collect()
+            };
+            let mut pending: Vec<(String, usize)> = Vec::new();
+            let mut cached: Option<Catalog> = None;
+            if let Some(path) = paths::catalog_cache_file() {
+                if let Some(bytes) = cache::read(&path) {
+                    if let Ok(mut cat) = catalog::from_bytes(&bytes) {
+                        cat.apply_credits(&credits);
+                        pending = todo_for(&cat, &credits);
+                        let _ = tx.send(BgMsg::CatalogLoaded {
+                            catalog: cat.clone(),
+                            elapsed_ms: start_time.elapsed().as_millis(),
+                        });
+                        cached = Some(cat);
+                    }
+                }
+            }
+            match catalog::fetch_bytes(&client) {
+                Ok(bytes) => {
+                    if let Ok(mut fresh) = catalog::from_bytes(&bytes) {
+                        fresh.apply_credits(&credits);
+                        pending = todo_for(&fresh, &credits);
+                        if let Some(path) = paths::catalog_cache_file() {
+                            let _ = cache::write_atomic(&path, &bytes);
+                        }
+                        if !cached.as_ref().is_some_and(|c| c.same_content(&fresh)) {
+                            let _ = tx.send(BgMsg::CatalogLoaded {
+                                catalog: fresh,
+                                elapsed_ms: start_time.elapsed().as_millis(),
+                            });
+                        }
+                    }
+                }
+                Err(e) => {
+                    if cached.is_none() {
+                        let _ = tx.send(BgMsg::CatalogError(e.to_string()));
+                    }
+                }
+            }
+            if let Ok(bios) = nk_core::api::artists::fetch(&client) {
+                let _ = tx.send(BgMsg::ArtistBios(bios));
+            }
+            if !pending.is_empty() {
+                let work = std::sync::Mutex::new(pending);
+                let done = std::sync::Mutex::new(Vec::new());
+                std::thread::scope(|s| {
+                    for _ in 0..4 {
+                        s.spawn(|| loop {
+                            let Some((id, n)) = work.lock().unwrap().pop() else { break };
+                            if let Ok(c) = credits::fetch(&client, &id) {
+                                done.lock().unwrap().push((id, n, c));
+                            }
+                        });
+                    }
+                });
+                let fetched = done.into_inner().unwrap();
+                if !fetched.is_empty() {
+                    for (id, n, c) in fetched {
+                        credits.insert(&id, n, c);
+                    }
+                    if let Some(f) = &credits_file {
+                        let _ = cache::write_atomic(f, &credits.to_bytes());
+                    }
+                    let _ = tx.send(BgMsg::CreditsLoaded(credits));
+                }
+            }
+        });
+    }
+
+    pub fn start_home_load(&mut self) {
+        self.home_loading = true;
+        let client = self.client.clone();
+        let tx = self.bg_tx.clone();
+        let _ = std::thread::Builder::new().name("nk-gpui-home".into()).spawn(move || {
+            let _ = tx.send(BgMsg::HomeLoaded(home::fetch(&client)));
+        });
+    }
+
+    pub fn start_radio_fetch(&mut self) {
+        self.radio_loading = self.radio_state.is_none();
+        self.last_radio_poll = Instant::now();
+        let client = self.client.clone();
+        let tx = self.bg_tx.clone();
+        let _ = std::thread::Builder::new().name("nk-gpui-radio".into()).spawn(move || {
+            let _ = tx.send(BgMsg::RadioLoaded(radio::fetch(&client).map_err(|e| e.to_string())));
+        });
+    }
+
+    pub fn load_explore_page(&mut self, reset: bool) {
+        if reset {
+            self.explore_items.clear();
+            self.explore_more = true;
+            self.explore_error = None;
+            self.explore_loading = false;
+        }
+        if self.explore_loading || !self.explore_more {
+            return;
+        }
+        self.explore_loading = true;
+        let start = self.explore_items.len();
+        let sort = self.explore_sort;
+        let query = self.explore_query.trim().to_owned();
+        let client = self.client.clone();
+        let tx = self.bg_tx.clone();
+        let _ = std::thread::Builder::new().name("nk-gpui-explore".into()).spawn(move || {
+            let res = explore::fetch_page(&client, start, &query, sort).map_err(|e| e.to_string());
+            let _ = tx.send(BgMsg::ExplorePage { start, sort, query, items: res });
+        });
+    }
+
+    pub fn open_explore_playlist(&mut self, idx: usize) {
+        let Some(pl) = self.explore_items.get(idx) else { return };
+        let id = pl.id.clone();
+        self.open_explore = Some(idx);
+        self.explore_detail_songs.clear();
+        self.explore_detail_loading = true;
+        self.p2.explore_pl_search.clear();
+        let client = self.client.clone();
+        let tx = self.bg_tx.clone();
+        let _ = std::thread::Builder::new().name("nk-gpui-exdet".into()).spawn(move || {
+            let songs = explore::fetch_detail(&client, &id).map_err(|e| e.to_string());
+            let _ = tx.send(BgMsg::ExploreDetail { id, songs });
+        });
+    }
+
+    pub fn load_soundbites(&mut self) {
+        self.load_soundbites_page(true);
+    }
+
+    pub fn load_soundbites_page(&mut self, reset: bool) {
+        if reset {
+            self.soundbites.clear();
+            self.soundbites_page = 0;
+            self.soundbites_more = true;
+            self.soundbites_total = 0;
+            self.soundbites_loading = false;
+        }
+        if self.soundbites_loading || !self.soundbites_more {
+            return;
+        }
+        self.soundbites_loading = true;
+        let page = self.soundbites_page + 1;
+        let tag = self.soundbites_tag;
+        let tag_str = tag.map(media::soundbite_tag_label);
+        let query = self.soundbites_query.trim().to_owned();
+        let client = self.client.clone();
+        let tx = self.bg_tx.clone();
+        let _ = std::thread::Builder::new().name("nk-gpui-sb".into()).spawn(move || {
+            let res = media::fetch_soundbites(&client, page, tag_str, &query).map_err(|e| e.to_string());
+            let _ = tx.send(BgMsg::SoundbitesLoaded { tag, query, page, res });
+        });
+    }
+
+    pub fn load_quotes(&mut self) {
+        self.load_quotes_page(true);
+    }
+
+    pub fn load_quotes_page(&mut self, reset: bool) {
+        if reset {
+            self.quotes.clear();
+            self.quotes_page = 0;
+            self.quotes_more = true;
+            self.quotes_total = 0;
+            self.quotes_loading = false;
+        }
+        if self.quotes_loading || !self.quotes_more {
+            return;
+        }
+        self.quotes_loading = true;
+        let page = self.quotes_page + 1;
+        let ch = self.quotes_character;
+        let query = self.quotes_query.trim().to_owned();
+        let client = self.client.clone();
+        let tx = self.bg_tx.clone();
+        let _ = std::thread::Builder::new().name("nk-gpui-quotes".into()).spawn(move || {
+            let res = media::fetch_quotes(&client, page, ch, &query).map_err(|e| e.to_string());
+            let _ = tx.send(BgMsg::QuotesLoaded { character: ch, query, page, res });
+        });
+    }
+
+    pub fn load_videos(&mut self) {
+        self.load_videos_page(true);
+    }
+
+    pub fn load_videos_page(&mut self, reset: bool) {
+        if reset {
+            self.videos.clear();
+            self.videos_page = 0;
+            self.videos_more = true;
+            self.videos_total = 0;
+            self.videos_loading = false;
+        }
+        if self.videos_loading || !self.videos_more {
+            return;
+        }
+        self.videos_loading = true;
+        let page = self.videos_page + 1;
+        let query = self.videos_query.trim().to_owned();
+        let client = self.client.clone();
+        let tx = self.bg_tx.clone();
+        let _ = std::thread::Builder::new().name("nk-gpui-videos".into()).spawn(move || {
+            let res = media::fetch_videos(&client, page, &query).map_err(|e| e.to_string());
+            let _ = tx.send(BgMsg::VideosLoaded { query, page, res });
+        });
+    }
+
+    pub fn load_stats(&mut self) {
+        self.stats_loading = true;
+        let range = self.stats_range;
+        let client = self.client.clone();
+        let tx = self.bg_tx.clone();
+        let _ = std::thread::Builder::new().name("nk-gpui-stats".into()).spawn(move || {
+            let res = client
+                .get_json(&media::dashboard_url(range))
+                .map_err(|e| e.to_string())
+                .and_then(|v| media::parse_dashboard(&v).ok_or_else(|| "Invalid stats payload".to_owned()));
+            let _ = tx.send(BgMsg::StatsLoaded { range, data: res });
+        });
+    }
+
+    fn start_poll_loop(&self, cx: &mut Context<Self>) {
+        cx.spawn(async move |this: WeakEntity<Self>, cx: &mut AsyncApp| {
+            loop {
+                let fast = this.read_with(cx, |app, _| app.viz_active()).unwrap_or(false);
+                let interval = if fast { Duration::from_millis(16) } else { Duration::from_millis(45) };
+                cx.background_executor().timer(interval).await;
+                let ok = this
+                    .update(cx, |app, cx| {
+                        let mut dirty = false;
+                        dirty |= app.poll_audio();
+                        dirty |= app.poll_bg();
+                        dirty |= app.poll_phase2();
+                        dirty |= app.poll_tray(cx);
+                        dirty |= app.covers.poll();
+                        dirty |= app.tick_visualizer();
+                        dirty |= app.tick_sleep_timer();
+                        dirty |= app.tick_toast();
+                        if (app.p2.chat_open || app.p2.listen_room.is_some()) && app.covers.has_animated_emotes() {
+                            dirty = true;
+                        }
+                        if app.screen == Screen::Quiz {
+                            dirty = true;
+                        }
+                        app.tick_auto_update();
+                        if app.quitting {
+                            app.tray = None;
+                            app.discord = None;
+                            cx.quit();
+                            return;
+                        }
+                        if (app.live_radio || app.screen == Screen::Radio || app.screen == Screen::Home)
+                            && app.last_radio_poll.elapsed() > Duration::from_secs(15)
+                        {
+                            app.start_radio_fetch();
+                        }
+                        if dirty {
+                            cx.notify();
+                        }
+                    })
+                    .is_ok();
+                if !ok {
+                    break;
+                }
+            }
+        })
+        .detach();
+    }
+
+    pub fn viz_active(&self) -> bool {
+        self.viz_on && self.screen == Screen::NowPlaying && self.playing
+    }
+
+    pub fn sync_tap(&mut self) {
+        let active = self.viz_active();
+        self.tap.set_enabled(active);
+        if !active {
+            self.tap.clear();
+            self.viz_bars = [0.0; BARS];
+        }
+    }
+
+    fn tick_visualizer(&mut self) -> bool {
+        if !self.viz_active() {
+            return false;
+        }
+        let rate = self.tap.rate();
+        if rate == 0 {
+            return false;
+        }
+        if self.analyzer.as_ref().is_none_or(|(r, _)| *r != rate) {
+            self.analyzer = Some((rate, Analyzer::new(rate)));
+        }
+        self.tap.snapshot(&mut self.viz_samples);
+        let Some((_, analyzer)) = self.analyzer.as_mut() else { return false };
+        let bars = mirror(&analyzer.bands(&self.viz_samples));
+        let mut changed = false;
+        for i in 0..BARS {
+            if (self.viz_bars[i] - bars[i]).abs() > 0.002 {
+                self.viz_bars[i] = bars[i];
+                changed = true;
+            }
+        }
+        changed
+    }
+
+    fn tick_sleep_timer(&mut self) -> bool {
+        let Some(end) = self.sleep_end else { return false };
+        if Instant::now() >= end {
+            self.sleep_end = None;
+            self.sleep_minutes = 0;
+            self.last_sleep_tray_label = None;
+            if self.playing {
+                self.engine.pause();
+                self.playing = false;
+                self.discord_refresh();
+                self.sync_tap();
+            }
+            self.refresh_tray();
+            return true;
+        }
+        let label = self.sleep_left_label();
+        let next_opt = (!label.is_empty()).then_some(label);
+        if next_opt != self.last_sleep_tray_label {
+            self.last_sleep_tray_label = next_opt;
+            self.refresh_tray();
+            return true;
+        }
+        false
+    }
+
+    pub fn sleep_left_label(&self) -> String {
+        let Some(end) = self.sleep_end else { return String::new() };
+        let rem = end.saturating_duration_since(Instant::now()).as_secs();
+        if rem == 0 {
+            return String::new();
+        }
+        let mins = rem.div_ceil(60);
+        match (mins / 60, mins % 60) {
+            (0, m) => format!("{m} min"),
+            (h, 0) => format!("{h} h"),
+            (h, m) => format!("{h} h {m} min"),
+        }
+    }
+
+    pub fn set_sleep_minutes(&mut self, mins: u64) {
+        if mins == 0 {
+            self.sleep_end = None;
+            self.sleep_minutes = 0;
+            self.last_sleep_tray_label = None;
+        } else {
+            self.sleep_end = Some(Instant::now() + Duration::from_secs(mins * 60));
+            self.sleep_minutes = mins as u32;
+            let lbl = self.sleep_left_label();
+            self.last_sleep_tray_label = (!lbl.is_empty()).then_some(lbl);
+        }
+        self.sleep_custom_error.clear();
+        self.sleep_custom_input.clear();
+        self.sleep_open = false;
+        if self.p2.active_input == ActiveInput::SleepCustom {
+            self.p2.active_input = ActiveInput::None;
+        }
+        self.refresh_tray();
+    }
+
+    pub fn submit_sleep_custom(&mut self) {
+        let t = self.sleep_custom_input.trim();
+        if t.is_empty() {
+            self.sleep_custom_error = "Type how many minutes.".to_owned();
+            return;
+        }
+        match t.parse::<u32>() {
+            Ok(m) if (1..=600).contains(&m) => {
+                self.set_sleep_minutes(m as u64);
+            }
+            Ok(_) => {
+                self.sleep_custom_error = "Between 1 and 600 minutes.".to_owned();
+            }
+            Err(_) if t.parse::<u64>().is_ok() => {
+                self.sleep_custom_error = "Between 1 and 600 minutes.".to_owned();
+            }
+            Err(_) => {
+                self.sleep_custom_error = "Whole minutes only, like 25.".to_owned();
+            }
+        }
+    }
+
+    pub fn should_hide_to_tray_on_close(&self) -> bool {
+        !self.quitting && self.settings.close_to_tray && self.tray.is_some()
+    }
+
+    pub fn hide_to_tray(&self) {
+        if let Some(h) = self.hwnd {
+            tray::hide_window(h);
+        }
+    }
+
+    pub fn show_from_tray(&self) {
+        if let Some(h) = self.hwnd {
+            tray::show_window(h);
+        }
+    }
+
+    pub fn set_always_on_top(&mut self, on: bool) {
+        self.settings.always_on_top = on;
+        self.save_settings();
+        if let Some(h) = self.hwnd {
+            tray::set_always_on_top(h, on);
+        }
+        self.refresh_tray();
+    }
+
+    pub fn set_close_to_tray(&mut self, on: bool) {
+        self.settings.close_to_tray = on;
+        self.save_settings();
+        self.refresh_tray();
+    }
+
+    pub fn set_auto_update_check(&mut self, on: bool) {
+        self.settings.auto_update_check = on;
+        self.save_settings();
+    }
+
+    pub fn refresh_tray(&self) {
+        let now_song = self.queue.current();
+        let win_title = match now_song {
+            Some(s) => {
+                let art = crate::widgets::artist_line(s);
+                if art.is_empty() {
+                    format!("{} — NeuroKaraoke", s.title)
+                } else {
+                    format!("{} — {} — NeuroKaraoke", s.title, art)
+                }
+            }
+            None => "NeuroKaraoke".to_owned(),
+        };
+        if let Some(h) = self.hwnd {
+            tray::set_window_title(h, &win_title);
+        }
+        if let Some(t) = self.tray.as_ref() {
+            let tooltip = match now_song {
+                Some(s) => format!("{} — NeuroKaraoke", s.title),
+                None => "NeuroKaraoke".to_owned(),
+            };
+            let sleep_lbl = self.sleep_left_label();
+            t.update(TraySnapshot {
+                tooltip,
+                playing: self.playing,
+                can_skip: !self.live_radio && self.p2.listen_room.is_none(),
+                close_to_tray: self.settings.close_to_tray,
+                always_on_top: self.settings.always_on_top,
+                sleep_left: (!sleep_lbl.is_empty()).then_some(sleep_lbl),
+            });
+        }
+    }
+
+    fn poll_tray(&mut self, cx: &mut Context<Self>) -> bool {
+        let mut dirty = false;
+        while let Ok(cmd) = self.tray_rx.try_recv() {
+            dirty = true;
+            match cmd {
+                TrayCmd::ToggleWindow => {
+                    if let Some(h) = self.hwnd {
+                        tray::toggle_window(h);
+                    }
+                }
+                TrayCmd::PlayPause => self.toggle_play_pause(),
+                TrayCmd::Next => self.play_next(),
+                TrayCmd::Previous => self.play_previous(),
+                TrayCmd::Sleep(mins) => self.set_sleep_minutes(mins),
+                TrayCmd::ToggleAlwaysOnTop => self.set_always_on_top(!self.settings.always_on_top),
+                TrayCmd::ToggleCloseToTray => self.set_close_to_tray(!self.settings.close_to_tray),
+                TrayCmd::Quit => {
+                    self.quitting = true;
+                    self.discord = None;
+                    self.tray = None;
+                    self.engine.quit();
+                    cx.quit();
+                    return false;
+                }
+            }
+        }
+        dirty
+    }
+
+    fn tick_auto_update(&mut self) {
+        if !self.settings.auto_update_check || std::env::var_os("NK_GPUI_SCREEN").is_some() {
+            return;
+        }
+        let due = match self.last_auto_update_check {
+            None => self.startup_instant.elapsed() >= Duration::from_secs(10),
+            Some(prev) => prev.elapsed() >= Duration::from_secs(24 * 60 * 60),
+        };
+        if due {
+            self.last_auto_update_check = Some(Instant::now());
+            self.check_for_updates_ex(false);
+        }
+    }
+
+    fn poll_audio(&mut self) -> bool {
+        let mut dirty = false;
+        while let Ok(ev) = self.audio_rx.try_recv() {
+            if ev.id() != self.current_load_id {
+                continue;
+            }
+            dirty = true;
+            match ev {
+                PlayerEvent::Loading { .. } => {
+                    self.buffering = true;
+                    self.playback_error = None;
+                }
+                PlayerEvent::Playing { .. } => {
+                    self.buffering = false;
+                    self.playing = true;
+                    self.playback_error = None;
+                    if let Some(m) = self.os_media.as_mut() {
+                        m.set_playback(true, (!self.live_radio).then_some(self.position_ms));
+                    }
+                    self.discord_refresh();
+                    self.refresh_tray();
+                    self.sync_tap();
+                }
+                PlayerEvent::Paused { .. } => {
+                    self.buffering = false;
+                    self.playing = false;
+                    if let Some(m) = self.os_media.as_mut() {
+                        m.set_playback(false, (!self.live_radio).then_some(self.position_ms));
+                    }
+                    self.discord_refresh();
+                    self.refresh_tray();
+                    self.sync_tap();
+                }
+                PlayerEvent::Position { id, ms, duration_ms } => {
+                    if let Some((target, until)) = self.seek_guard {
+                        let near = (ms as i64 - target as i64).abs() < 1_500;
+                        if near || Instant::now() >= until {
+                            self.seek_guard = None;
+                        } else {
+                            continue;
+                        }
+                    }
+                    self.buffering = false;
+                    self.position_ms = ms;
+                    if let Some(d) = duration_ms.filter(|&d| d > 0) {
+                        self.duration_ms = d;
+                    }
+                    // Report play count & listening rewards once >= 30s played (exact nk-app logic)
+                    if !self.live_radio && self.p2.listen_room.is_none() {
+                        if let Some(song_id) = self
+                            .queue
+                            .current()
+                            .filter(|s| !s.is_soundbite())
+                            .and_then(|s| s.server_id.clone())
+                        {
+                            if self.play_counter.due(id, ms) {
+                                let client = self.client.clone();
+                                let who = self.p2.who();
+                                let _ = std::thread::Builder::new().name("nk-gpui-playcnt".into()).spawn(move || {
+                                    let _ = plays::report_play(&client, &song_id, &who);
+                                });
+                            }
+                        }
+                    }
+                    // Automatic crossfade before natural end of track (exact nk-app logic)
+                    let fade_ms = self.crossfade_secs as u64 * 1000;
+                    let total_dur = duration_ms.filter(|&d| d > 0).unwrap_or(self.duration_ms);
+                    const CROSSFADE_LEAD_MS: u64 = 1_500;
+                    if fade_ms > 0
+                        && self.playing
+                        && !self.live_radio
+                        && self.p2.listen_room.is_none()
+                        && self.crossfaded_from != id
+                        && total_dur >= 2 * fade_ms
+                        && ms + fade_ms + CROSSFADE_LEAD_MS >= total_dur
+                    {
+                        self.crossfaded_from = id;
+                        if self.queue.next().is_some() {
+                            self.load_current_track_with(true, true);
+                        }
+                    }
+                }
+                PlayerEvent::Ended { .. } => {
+                    self.buffering = false;
+                    self.playing = false;
+                    self.discord_refresh();
+                    self.refresh_tray();
+                    self.sync_tap();
+                    if self.p2.listen_room.is_some() {
+                        if self.listen_controls().is_leader {
+                            self.listen_send_cmd(nk_core::listen::Command::AutoAdvance);
+                        }
+                    } else if !self.live_radio {
+                        self.play_next();
+                    }
+                }
+                PlayerEvent::Error { message, .. } => {
+                    self.buffering = false;
+                    self.playing = false;
+                    self.playback_error = Some(message);
+                    self.discord_refresh();
+                    self.refresh_tray();
+                    self.sync_tap();
+                }
+            }
+        }
+        dirty
+    }
+
+    fn poll_bg(&mut self) -> bool {
+        let mut dirty = false;
+        while let Ok(msg) = self.bg_rx.try_recv() {
+            dirty = true;
+            match msg {
+                BgMsg::CatalogLoaded { catalog, elapsed_ms, .. } => {
+                    self.catalog = catalog;
+                    self.catalog_loading = false;
+                    self.catalog_error = None;
+                    if self.startup_ms.is_none() {
+                        self.startup_ms = Some(elapsed_ms);
+                    }
+                    self.rebuild_indices();
+                    if std::env::var("NK_GPUI_SCREEN").as_deref() == Ok("songinfo") && self.screen != Screen::SongInfo {
+                        if let Some(song) = self.all_songs.iter().find(|s| s.server_id.is_some()).cloned() {
+                            self.open_song_info(song);
+                        }
+                    }
+                }
+                BgMsg::CatalogError(err) => {
+                    self.catalog_loading = false;
+                    self.catalog_error = Some(err);
+                }
+                BgMsg::CreditsLoaded(credits) => {
+                    self.catalog.apply_credits(&credits);
+                    self.rebuild_indices();
+                    if std::env::var("NK_GPUI_SCREEN").as_deref() == Ok("songinfo") && self.screen != Screen::SongInfo {
+                        if let Some(song) = self.all_songs.iter().find(|s| s.server_id.is_some()).cloned() {
+                            self.open_song_info(song);
+                        }
+                    }
+                }
+                BgMsg::ArtistBios(bios) => {
+                    self.artist_bios = bios;
+                    let song_refs: Vec<&Song> = self.all_songs.iter().collect();
+                    self.artists = artists::group(&song_refs, &self.artist_bios);
+                }
+                BgMsg::HomeLoaded(data) => {
+                    self.home_data = Some(data);
+                    self.home_loading = false;
+                }
+                BgMsg::RadioLoaded(res) => {
+                    self.radio_loading = false;
+                    match res {
+                        Ok(state) => {
+                            if self.live_radio {
+                                if let Some(ref cur) = state.current {
+                                    let song = cur.to_song();
+                                    let changed = self
+                                        .queue
+                                        .current()
+                                        .is_none_or(|old| old.title != song.title || old.artist != song.artist);
+                                    if changed {
+                                        self.queue.set_items(vec![song.clone()], 0);
+                                        if let Some(m) = self.os_media.as_mut() {
+                                            m.set_song(Some(&song));
+                                            m.set_playback(self.playing, None);
+                                        }
+                                        self.discord_refresh();
+                                        self.fetch_lyrics_for(&song);
+                                    }
+                                }
+                            }
+                            self.radio_state = Some(state);
+                            self.radio_error = None;
+                        }
+                        Err(e) => {
+                            self.radio_error = Some(e);
+                        }
+                    }
+                }
+                BgMsg::ExplorePage { start, sort, query, items } => {
+                    if sort == self.explore_sort
+                        && query == self.explore_query.trim()
+                        && start == self.explore_items.len()
+                    {
+                        self.explore_loading = false;
+                        match items {
+                            Ok(mut list) => {
+                                self.explore_more = list.len() >= explore::PAGE_SIZE;
+                                self.explore_items.append(&mut list);
+                                self.explore_error = None;
+                            }
+                            Err(e) => self.explore_error = Some(e),
+                        }
+                    }
+                }
+                BgMsg::ExploreDetail { id, songs } => {
+                    if self.open_explore.and_then(|i| self.explore_items.get(i)).is_some_and(|p| p.id == id) {
+                        self.explore_detail_loading = false;
+                        if let Ok(list) = songs {
+                            self.explore_detail_songs = list;
+                        }
+                    }
+                }
+                BgMsg::SoundbitesLoaded { tag, query, page, res } => {
+                    if tag == self.soundbites_tag
+                        && query == self.soundbites_query.trim()
+                        && page == self.soundbites_page + 1
+                    {
+                        self.soundbites_loading = false;
+                        if let Ok(mut p) = res {
+                            let fetched = p.items.len();
+                            self.soundbites_page = page;
+                            if p.total > 0 {
+                                self.soundbites_total = p.total;
+                            }
+                            self.soundbites.append(&mut p.items);
+                            self.soundbites_more = if self.soundbites_total > 0 {
+                                self.soundbites.len() < self.soundbites_total
+                            } else {
+                                fetched >= media::PAGE_SIZE
+                            };
+                        } else {
+                            self.soundbites_more = false;
+                        }
+                    }
+                }
+                BgMsg::QuotesLoaded { character, query, page, res } => {
+                    if character == self.quotes_character
+                        && query == self.quotes_query.trim()
+                        && page == self.quotes_page + 1
+                    {
+                        self.quotes_loading = false;
+                        if let Ok(mut p) = res {
+                            let fetched = p.items.len();
+                            self.quotes_page = page;
+                            if p.total > 0 {
+                                self.quotes_total = p.total;
+                            }
+                            self.quotes.append(&mut p.items);
+                            self.quotes_more = if self.quotes_total > 0 {
+                                self.quotes.len() < self.quotes_total
+                            } else {
+                                fetched >= media::PAGE_SIZE
+                            };
+                        } else {
+                            self.quotes_more = false;
+                        }
+                    }
+                }
+                BgMsg::VideosLoaded { query, page, res } => {
+                    if query == self.videos_query.trim() && page == self.videos_page + 1 {
+                        self.videos_loading = false;
+                        if let Ok(mut p) = res {
+                            let fetched = p.items.len();
+                            self.videos_page = page;
+                            if p.total > 0 {
+                                self.videos_total = p.total;
+                            }
+                            self.videos.append(&mut p.items);
+                            self.videos_more = if self.videos_total > 0 {
+                                self.videos.len() < self.videos_total
+                            } else {
+                                fetched >= media::PAGE_SIZE
+                            };
+                        } else {
+                            self.videos_more = false;
+                        }
+                    }
+                }
+                BgMsg::StatsLoaded { range, data } => {
+                    if range == self.stats_range {
+                        self.stats_loading = false;
+                        if let Ok(d) = data {
+                            self.stats_data = Some(d);
+                        }
+                    }
+                }
+                BgMsg::LyricsLoaded { song_key, lyrics } => {
+                    if self.lyrics_song_key.as_deref() == Some(song_key.as_str()) {
+                        self.lyrics = lyrics;
+                        self.lyrics_loading = false;
+                    }
+                }
+            }
+        }
+        dirty
+    }
+
+    fn rebuild_indices(&mut self) {
+        let refs = self.catalog.all_songs();
+        self.all_songs = refs.into_iter().cloned().collect();
+        let song_refs: Vec<&Song> = self.all_songs.iter().collect();
+        self.search_index = SearchIndex::new(&song_refs);
+        self.search_results = self.search_index.query(&self.search_query, MAX_RESULTS);
+        self.artists = artists::group(&song_refs, &self.artist_bios);
+    }
+
+    pub fn current_singer(&self) -> Singer {
+        self.queue.current().map(|s| s.singer).unwrap_or(Singer::Neuro)
+    }
+
+    pub fn colors(&self) -> Colors {
+        Colors::from_mode(self.theme_mode, self.current_singer())
+    }
+
+    pub fn play_list(&mut self, songs: Vec<Song>, start: usize) {
+        if songs.is_empty() {
+            return;
+        }
+        if self.p2.listen_room.is_some() {
+            self.p2.listen_leave_confirm = Some(PendingLocalPlay::List(songs, start));
+            return;
+        }
+        self.live_radio = false;
+        self.queue.set_items(songs, start);
+        self.load_current_track(false);
+    }
+
+    pub fn play_radio(&mut self) {
+        if self.p2.listen_room.is_some() {
+            self.p2.listen_leave_confirm = Some(PendingLocalPlay::Radio);
+            return;
+        }
+        let song = self
+            .radio_state
+            .as_ref()
+            .and_then(|r| r.current.as_ref())
+            .map(|c| c.to_song())
+            .unwrap_or_else(|| Song {
+                title: "NeuroKaraoke Radio".into(),
+                artist: "24/7 Live Stream".into(),
+                audio_url: radio::stream_url().to_owned(),
+                ..Default::default()
+            });
+        self.live_radio = true;
+        self.queue.set_items(vec![song], 0);
+        self.load_current_track(false);
+    }
+
+    pub fn confirm_leave_listen_and_play(&mut self) {
+        let Some(pending) = self.p2.listen_leave_confirm.take() else { return };
+        self.leave_listen_room();
+        match pending {
+            PendingLocalPlay::List(songs, start) => self.play_list(songs, start),
+            PendingLocalPlay::Radio => self.play_radio(),
+        }
+    }
+
+    pub fn enqueue_song(&mut self, song: Song, play_next: bool) {
+        let was_empty = self.queue.current().is_none() || self.live_radio;
+        if was_empty {
+            self.play_list(vec![song], 0);
+        } else if play_next {
+            self.queue.insert_next(song);
+        } else {
+            self.queue.push(song);
+        }
+    }
+
+    pub fn load_current_track(&mut self, allow_crossfade: bool) {
+        self.load_current_track_with(allow_crossfade, true);
+    }
+
+    pub fn load_current_track_with(&mut self, allow_crossfade: bool, start_playing: bool) {
+        let Some(song) = self.queue.current().cloned() else { return };
+        self.position_ms = 0;
+        self.duration_ms = song.duration_ms;
+        self.seek_guard = None;
+        let was_playing = self.playing;
+        let fade_ms = if allow_crossfade && !self.live_radio {
+            self.crossfade_secs as u64 * 1000
+        } else {
+            0
+        };
+        let is_crossfade = fade_ms > 0 && was_playing && start_playing;
+        self.buffering = !is_crossfade;
+        self.playing = start_playing;
+        self.playback_error = None;
+        self.current_load_id = if is_crossfade {
+            self.engine.crossfade(song.audio_url.clone(), fade_ms)
+        } else {
+            self.engine.load(song.audio_url.clone())
+        };
+        if !is_crossfade {
+            if start_playing {
+                self.engine.play();
+            } else {
+                self.engine.pause();
+            }
+        }
+        if let Some(m) = self.os_media.as_mut() {
+            m.set_song(Some(&song));
+            m.set_playback(start_playing, (!self.live_radio).then_some(0));
+        }
+        self.discord_refresh();
+        self.refresh_tray();
+        self.sync_tap();
+        self.fetch_lyrics_for(&song);
+    }
+
+    fn fetch_lyrics_for(&mut self, song: &Song) {
+        let key = format!("{}|{}", song.title, song.artist);
+        if self.lyrics_song_key.as_deref() == Some(key.as_str()) {
+            return;
+        }
+        self.lyrics_song_key = Some(key.clone());
+        self.lyrics = None;
+        self.lyrics_loading = true;
+        let client = self.client.clone();
+        let song_clone = song.clone();
+        let tx = self.bg_tx.clone();
+        let _ = std::thread::Builder::new().name("nk-gpui-lyrics".into()).spawn(move || {
+            let res = lyrics::fetch(&client, &song_clone).ok().flatten();
+            let _ = tx.send(BgMsg::LyricsLoaded { song_key: key, lyrics: res });
+        });
+    }
+
+    pub fn toggle_play_pause(&mut self) {
+        if self.live_radio {
+            if self.playing || self.buffering {
+                self.engine.stop();
+                self.playing = false;
+                self.buffering = false;
+                if let Some(m) = self.os_media.as_mut() {
+                    m.set_playback(false, None);
+                }
+                self.discord_refresh();
+                self.sync_tap();
+            } else {
+                self.play_radio();
+            }
+            return;
+        }
+        if self.queue.current().is_none() {
+            if let Some(first) = self.catalog.setlists.first() {
+                if !first.songs.is_empty() {
+                    self.play_list(first.songs.clone(), 0);
+                }
+            }
+            return;
+        }
+        if self.playing {
+            self.engine.pause();
+            self.playing = false;
+            self.buffering = false;
+        } else {
+            self.engine.play();
+            self.playing = true;
+        }
+        self.discord_refresh();
+        self.refresh_tray();
+        self.sync_tap();
+    }
+
+    pub fn play_next(&mut self) {
+        if !self.live_radio && self.queue.next().is_some() {
+            self.load_current_track(true);
+        }
+    }
+
+    pub fn play_previous(&mut self) {
+        if self.live_radio {
+            return;
+        }
+        if self.position_ms > 3_000 {
+            self.seek_to(0);
+            return;
+        }
+        if self.queue.previous().is_some() {
+            self.load_current_track(false);
+        }
+    }
+
+    pub fn seek_to(&mut self, ms: u64) {
+        if self.live_radio {
+            return;
+        }
+        let clamped = if self.duration_ms > 0 { ms.min(self.duration_ms) } else { ms };
+        self.position_ms = clamped;
+        self.seek_guard = Some((clamped, Instant::now() + Duration::from_secs(1)));
+        self.engine.seek(clamped);
+        self.discord_refresh();
+    }
+
+    pub fn set_discord_presence(&mut self, on: bool) {
+        self.settings.discord_presence = on;
+        self.save_settings();
+        self.discord = on.then(discord::start);
+        self.discord_refresh();
+    }
+
+    pub fn discord_refresh(&self) {
+        let Some(d) = self.discord.as_ref() else { return };
+        let presence = self.queue.current().map(|song| {
+            let now_unix = SystemTime::now().duration_since(UNIX_EPOCH).map_or(0, |dt| dt.as_secs());
+            let dur_ms = if self.live_radio {
+                0
+            } else if self.duration_ms > 0 {
+                self.duration_ms
+            } else {
+                song.duration_ms
+            };
+            let (start_unix, end_unix) = if dur_ms > 0 {
+                let start = now_unix.saturating_sub(self.position_ms / 1000);
+                (Some(start), Some(start + dur_ms / 1000))
+            } else {
+                (None, None)
+            };
+            let artist = crate::widgets::artist_line(song);
+            let cover_url = song
+                .cover_url
+                .clone()
+                .filter(|u| u.starts_with("https://") || u.starts_with("http://"));
+            Presence {
+                title: song.title.clone(),
+                artist,
+                cover_url,
+                playing: self.playing,
+                start_unix,
+                end_unix,
+            }
+        });
+        d.set(presence);
+    }
+
+    pub fn set_volume(&mut self, vol: f32) {
+        let v = vol.clamp(0.0, 1.0);
+        self.volume = v;
+        if v > 0.001 {
+            self.muted_prev_volume = None;
+        }
+        self.engine.set_volume(v);
+        self.tap.set_muted(v <= 0.001);
+        self.save_settings();
+    }
+
+    pub fn toggle_mute(&mut self) {
+        if self.volume > 0.001 {
+            self.muted_prev_volume = Some(self.volume);
+            self.volume = 0.0;
+            self.engine.set_volume(0.0);
+            self.tap.set_muted(true);
+        } else {
+            let restore = self.muted_prev_volume.take().unwrap_or(0.8);
+            self.set_volume(restore);
+        }
+    }
+
+    pub fn toggle_shuffle(&mut self) {
+        let next = !self.queue.shuffle();
+        self.queue.set_shuffle(next);
+    }
+
+    pub fn cycle_repeat(&mut self) {
+        let next = match self.queue.repeat() {
+            RepeatMode::Off => RepeatMode::All,
+            RepeatMode::All => RepeatMode::One,
+            RepeatMode::One => RepeatMode::Off,
+        };
+        self.queue.set_repeat(next);
+    }
+
+    pub fn set_eq_enabled(&mut self, on: bool) {
+        self.eq_enabled = on;
+        self.engine.set_eq(on.then_some(self.eq_gains));
+        self.save_settings();
+    }
+
+    pub fn set_eq_band(&mut self, band: usize, db: f32) {
+        if band < 10 {
+            self.eq_gains[band] = (db.clamp(-12.0, 12.0) * 2.0).round() / 2.0;
+            if self.eq_enabled {
+                self.engine.set_eq(Some(self.eq_gains));
+            }
+            self.save_settings();
+        }
+    }
+
+    pub fn apply_eq_preset(&mut self, idx: usize) {
+        if let Some(&(_, gains)) = PRESETS.get(idx) {
+            self.eq_gains = gains;
+            self.eq_enabled = true;
+            self.engine.set_eq(Some(gains));
+            self.save_settings();
+        }
+    }
+
+    pub fn reset_eq(&mut self) {
+        self.eq_gains = [0.0; 10];
+        if self.eq_enabled {
+            self.engine.set_eq(Some(self.eq_gains));
+        }
+        self.save_settings();
+    }
+
+    pub fn update_effects(&mut self, effects: EffectParams) {
+        self.effects = effects.clamped();
+        self.engine.set_effects(self.effects);
+        self.save_settings();
+    }
+
+    pub fn sound_summary(&self) -> String {
+        let cf = if self.crossfade_secs == 0 {
+            "Crossfade off".to_owned()
+        } else {
+            format!("Crossfade {} s", self.crossfade_secs)
+        };
+        let eq = if self.eq_enabled { "Equalizer on" } else { "Equalizer off" };
+        let fx = if !self.effects.is_neutral() { " · Effects on" } else { "" };
+        format!("{cf} · {eq}{fx}")
+    }
+
+    pub fn update_search(&mut self, query: String) {
+        self.search_query = query;
+        self.search_results = self.search_index.query(&self.search_query, MAX_RESULTS);
+    }
+
+    pub fn handle_key_down(&mut self, event: &KeyDownEvent, window: &mut Window, cx: &mut Context<Self>) {
+        if self.handle_active_input_key(event, cx) {
+            cx.notify();
+            return;
+        }
+        let mods = event.keystroke.modifiers;
+        let key = event.keystroke.key.as_str();
+
+        if key == "escape" {
+            if self.song_menu.is_some() {
+                self.song_menu = None;
+                cx.notify();
+                return;
+            }
+            if self.p2.user_menu_open {
+                self.p2.user_menu_open = false;
+                cx.notify();
+                return;
+            }
+            if self.np_fullscreen {
+                self.np_fullscreen = false;
+                cx.notify();
+                return;
+            }
+            if self.sound_open {
+                self.sound_open = false;
+                cx.notify();
+                return;
+            }
+            if self.sleep_open {
+                self.sleep_open = false;
+                cx.notify();
+                return;
+            }
+            if self.p2.chat_open {
+                self.p2.chat_open = false;
+                cx.notify();
+                return;
+            }
+            if self.queue_open {
+                self.queue_open = false;
+                cx.notify();
+                return;
+            }
+            if self.p2.listen_leave_confirm.is_some() {
+                self.p2.listen_leave_confirm = None;
+                cx.notify();
+                return;
+            }
+            if self.p2.listen_close_confirm {
+                self.p2.listen_close_confirm = false;
+                cx.notify();
+                return;
+            }
+            if self.p2.listen_settings_open {
+                self.p2.listen_settings_open = false;
+                cx.notify();
+                return;
+            }
+            if self.p2.listen_add_song_open {
+                self.p2.listen_add_song_open = false;
+                cx.notify();
+                return;
+            }
+            if self.p2.listen_add_pl_open {
+                self.p2.listen_add_pl_open = false;
+                cx.notify();
+                return;
+            }
+            if self.p2.edit_pl_open {
+                self.p2.edit_pl_open = false;
+                cx.notify();
+                return;
+            }
+            if self.p2.delete_pl_confirm.is_some() {
+                self.p2.delete_pl_confirm = None;
+                cx.notify();
+                return;
+            }
+            if self.screen == Screen::ListenAlong && self.p2.listen_room.is_some() && self.p2.listen_viewing_room {
+                self.p2.listen_viewing_room = false;
+                cx.notify();
+                return;
+            }
+            return;
+        }
+
+        if mods.alt || mods.platform || mods.shift {
+            return;
+        }
+
+        if mods.control {
+            match key {
+                "left" => {
+                    self.play_previous();
+                    cx.notify();
+                }
+                "right" => {
+                    self.play_next();
+                    cx.notify();
+                }
+                "up" => {
+                    self.set_volume(self.volume + 0.05);
+                    cx.notify();
+                }
+                "down" => {
+                    self.set_volume(self.volume - 0.05);
+                    cx.notify();
+                }
+                "s" => {
+                    self.toggle_shuffle();
+                    cx.notify();
+                }
+                "r" => {
+                    self.cycle_repeat();
+                    cx.notify();
+                }
+                "f" => {
+                    self.navigate(Screen::Search, window);
+                    self.p2.active_input = ActiveInput::Search;
+                    cx.notify();
+                }
+                "," => {
+                    self.navigate(Screen::Settings, window);
+                    cx.notify();
+                }
+                _ => {}
+            }
+            return;
+        }
+
+        match key {
+            "space" => {
+                self.toggle_play_pause();
+                cx.notify();
+            }
+            "right" => {
+                self.seek_to(self.position_ms.saturating_add(5_000));
+                cx.notify();
+            }
+            "left" => {
+                self.seek_to(self.position_ms.saturating_sub(5_000));
+                cx.notify();
+            }
+            "m" => {
+                self.toggle_mute();
+                cx.notify();
+            }
+            "q" => {
+                self.queue_open = !self.queue_open;
+                if self.queue_open {
+                    self.p2.chat_open = false;
+                }
+                cx.notify();
+            }
+            "f11" => {
+                if self.screen == Screen::NowPlaying {
+                    self.np_fullscreen = !self.np_fullscreen;
+                } else if self.queue.current().is_some() {
+                    self.navigate(Screen::NowPlaying, window);
+                    self.np_fullscreen = true;
+                }
+                cx.notify();
+            }
+            "/" => {
+                self.navigate(Screen::Search, window);
+                self.p2.active_input = ActiveInput::Search;
+                cx.notify();
+            }
+            _ => {}
+        }
+    }
+}
+
+impl Drop for NeuroApp {
+    fn drop(&mut self) {
+        self.discord = None;
+        self.tray = None;
+        self.engine.quit();
+    }
+}

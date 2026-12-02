@@ -1,6 +1,6 @@
 [workspace]
 resolver = "2"
-members = ["crates/nk-core", "crates/nk-audio", "crates/nk-app"]
+members = ["crates/nk-core", "crates/nk-audio", "crates/nk-app", "crates/nk-gpui"]
 
 [workspace.package]
 version = "1.9.0"

@@ -8,12 +8,11 @@ fn last(tap: &Tap) -> f32 {
 }
 
 #[test]
-fn the_tap_shows_the_song_before_the_volume() {
+fn the_tap_records_pre_volume_mono_mixdown() {
     let tap = Tap::default();
     tap.set_enabled(true);
-    tap.set_volume(0.25);
-    // Stereo frames played at a quarter volume.
-    tap.push(&[0.25, 0.25, 0.125, 0.125], 2);
+    // Pre-volume stereo frames mixed down to mono.
+    tap.push(&[0.75, 0.25, 0.6, 0.4], 2);
     assert!((last(&tap) - 0.5).abs() < 1e-6);
 }
 
@@ -21,9 +20,16 @@ fn the_tap_shows_the_song_before_the_volume() {
 fn a_muted_tap_shows_silence() {
     let tap = Tap::default();
     tap.set_enabled(true);
-    tap.set_volume(0.0);
-    tap.push(&[0.0, 0.0], 2);
+    tap.push(&[0.5, 0.5], 2);
+    assert!((last(&tap) - 0.5).abs() < 1e-6);
+    tap.set_muted(true);
     assert_eq!(last(&tap), 0.0);
+    // Even non-zero pre-volume frames record silence while muted.
+    tap.push(&[0.8, 0.8], 2);
+    assert_eq!(last(&tap), 0.0);
+    tap.set_muted(false);
+    tap.push(&[0.8, 0.4], 2);
+    assert!((last(&tap) - 0.6).abs() < 1e-6);
 }
 
 #[test]

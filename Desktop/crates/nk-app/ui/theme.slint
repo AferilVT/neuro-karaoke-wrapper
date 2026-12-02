@@ -17,8 +17,9 @@ export global Theme {
     in-out property <color> text-secondary: #A8B9D9;
     in-out property <color> text-muted: #6B7A98;
 
-    // Platform flag (set from Rust in frame::install)
+    // Platform flags (set from Rust in frame::install)
     in-out property <bool> is-macos: false;
+    in-out property <bool> is-linux: false;
 
     // Active palette id (set from Rust in apply_theme): 0 Neuro, 1 Evil, 2 Twins
     in-out property <int> palette-id: 0;

@@ -248,3 +248,55 @@ fn paced() -> (nk_audio::engine::EngineHandle, Receiver<PlayerEvent>, Arc<Atomic
     h.seek(500); h.play();
     let ev = collect_until(&rx, 10, |e| matches!(e, PlayerEvent::Position { .. } | PlayerEvent::Error { .. }));
     assert!(matches!(ev.last(), Some(PlayerEvent::Position { id: i, ms, .. }) if *i == id && *ms >= 450), "{ev:?}"); }
+
+#[test] fn volume_scales_samples_with_exponential_taper() {
+    let run = |slider: f32| {
+        let (h, rx, _, peak) = paced();
+        h.set_volume(slider);
+        h.load(format!("{}/fixture.mp3", serve())); h.play();
+        collect_until(&rx, 5, |e| matches!(e, PlayerEvent::Ended { .. }));
+        f32::from_bits(peak.load(Ordering::SeqCst))
+    };
+    let full = run(1.0);
+    let half = run(0.5);
+    assert!(full > 0.05, "full peak {full}");
+    let expected = nk_audio::dsp::volume_gain(0.5);
+    let ratio = half / full;
+    assert!((ratio - expected).abs() < 0.01, "ratio {ratio} vs expected {expected}");
+}
+
+#[test] fn sink_volume_delegation_leaves_samples_unscaled() {
+    struct GainSink {
+        peak: Arc<AtomicU32>,
+        gain: Arc<AtomicU32>,
+    }
+    impl AudioSink for GainSink {
+        fn sample_rate(&self) -> u32 { 44_100 }
+        fn channels(&self) -> u16 { 2 }
+        fn write(&mut self, interleaved: &[f32]) -> usize {
+            for s in interleaved {
+                self.peak.fetch_max(s.abs().to_bits(), Ordering::SeqCst);
+            }
+            interleaved.len()
+        }
+        fn handles_volume(&self) -> bool { true }
+        fn set_volume(&mut self, gain: f32) {
+            self.gain.store(gain.to_bits(), Ordering::SeqCst);
+        }
+    }
+    let run = |slider: f32| {
+        let peak = Arc::new(AtomicU32::new(0));
+        let gain = Arc::new(AtomicU32::new(f32::NAN.to_bits()));
+        let (p, g) = (peak.clone(), gain.clone());
+        let (h, rx) = Engine::start(Box::new(move || Ok(Box::new(GainSink { peak: p, gain: g }) as Box<dyn AudioSink>)));
+        h.set_volume(slider);
+        h.load(format!("{}/fixture.mp3", serve())); h.play();
+        collect_until(&rx, 5, |e| matches!(e, PlayerEvent::Ended { .. }));
+        (f32::from_bits(peak.load(Ordering::SeqCst)), f32::from_bits(gain.load(Ordering::SeqCst)))
+    };
+    let (full_peak, full_gain) = run(1.0);
+    let (half_peak, half_gain) = run(0.5);
+    assert!((full_gain - 1.0).abs() < 1e-6, "full gain {full_gain}");
+    assert!((half_gain - nk_audio::dsp::volume_gain(0.5)).abs() < 1e-6, "half gain {half_gain}");
+    assert!((full_peak - half_peak).abs() < 1e-4, "delegated sink should receive unscaled samples: {full_peak} vs {half_peak}");
+}
