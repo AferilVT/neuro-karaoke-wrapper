@@ -7,7 +7,9 @@ use nk_core::api::bandle::{
     self, AnswerSong, Attempt, Board, BoardPage, Clip, CompleteBody, Finished, GlobalToday, PlayStatus, Status, Today,
     UserData, Who,
 };
-use nk_core::api::discord::{self, Callback as DiscordCallback, Pkce};
+use nk_core::api::discord;
+use nk_core::NkError;
+use nk_logic::state::{LibraryState, Session};
 use nk_core::api::library;
 use nk_core::api::profile::{self, Badge, UploadLimits, UserProfile};
 use nk_core::api::song_info::SongDetail;
@@ -24,7 +26,6 @@ use nk_core::listen::{
 use nk_core::models::{Playlist, Song};
 use nk_core::paths;
 use nk_core::update::Release;
-use std::collections::HashSet;
 use std::sync::mpsc::{self, Receiver, Sender};
 
 #[cfg(windows)]
@@ -113,12 +114,19 @@ pub enum QuizTab {
     Leaderboard,
 }
 
+/// Which sign-in request a `SignInDone` answers.
+pub enum SignInKind {
+    Code,
+    Password,
+    Discord,
+}
+
 pub enum P2Msg {
     InstanceMsg(InstanceMessage),
-    AuthOk { token: String, claims: Claims },
-    AuthErr(String),
-    FavoritesLoaded(Result<Vec<Song>, String>),
-    PlaylistsLoaded(Result<Vec<Playlist>, String>),
+    SignInDone { attempt: u64, kind: SignInKind, res: Result<String, NkError> },
+    FavoritesLoaded { ticket: u64, res: Result<Vec<Song>, NkError> },
+    FavoriteSet { session: u64, song: Song, on: bool, res: Result<(), NkError> },
+    PlaylistsLoaded { session: u64, res: Result<Vec<Playlist>, String> },
     PlaylistDetailLoaded { id: String, res: Result<Playlist, String> },
     PlaylistMutated(Result<(), String>),
     ProfileLoaded(Result<(UserProfile, Vec<Badge>, Option<UploadLimits>), String>),
@@ -152,22 +160,19 @@ pub struct Phase2State {
     pub guest_id: String,
 
     // Auth & Library & Profile
-    pub token: Option<String>,
-    pub claims: Option<Claims>,
+    /// Who is signed in, favourites, and the sign-in in progress (shared with the Slint app).
+    pub lib: LibraryState,
     pub show_code: bool,
     pub show_pass: bool,
-    pub discord_pkce: Option<Pkce>,
-    pub discord_waiting: bool,
     pub pairing_input: String,
     pub login_user: String,
     pub login_pass: String,
-    pub auth_busy: bool,
+    /// A message from this front end (bad input, browser didn't open); the session's own
+    /// message comes from `lib`. See `auth_message`.
     pub auth_error: Option<String>,
     pub user_menu_open: bool,
 
     pub lib_tab: LibraryTab,
-    pub favorites: Vec<Song>,
-    pub favorite_ids: HashSet<String>,
     pub lib_playlists: Vec<Playlist>,
     pub lib_loading: bool,
     pub open_lib_playlist: Option<String>,
@@ -271,21 +276,15 @@ impl Phase2State {
             rx,
             active_input: ActiveInput::None,
             guest_id: bandle::new_guest_id(),
-            token: None,
-            claims: None,
+            lib: LibraryState::default(),
             show_code: false,
             show_pass: false,
-            discord_pkce: None,
-            discord_waiting: false,
             pairing_input: String::new(),
             login_user: String::new(),
             login_pass: String::new(),
-            auth_busy: false,
             auth_error: None,
             user_menu_open: false,
             lib_tab: LibraryTab::Favorites,
-            favorites: Vec::new(),
-            favorite_ids: HashSet::new(),
             lib_playlists: Vec::new(),
             lib_loading: false,
             open_lib_playlist: None,
@@ -374,22 +373,51 @@ impl Phase2State {
     }
 
     pub fn signed_in(&self) -> bool {
-        self.token.is_some() && self.claims.is_some()
+        self.lib.token().is_some()
+    }
+
+    pub fn token(&self) -> Option<String> {
+        self.lib.token().map(str::to_owned)
+    }
+
+    pub fn claims(&self) -> Option<&Claims> {
+        match &self.lib.session {
+            Session::SignedIn { claims, .. } => Some(claims),
+            _ => None,
+        }
+    }
+
+    /// A sign-in request is out.
+    pub fn auth_busy(&self) -> bool {
+        self.lib.session == Session::SigningIn
+    }
+
+    /// "Continue with Discord" opened the browser and is waiting for it.
+    pub fn discord_waiting(&self) -> bool {
+        self.lib.session == Session::WaitingForBrowser
+    }
+
+    /// The line under the sign-in card.
+    pub fn auth_message(&self) -> Option<String> {
+        self.auth_error.clone().or_else(|| match &self.lib.session {
+            Session::SignedOut { message } => message.clone(),
+            _ => None,
+        })
     }
 
     pub fn identity(&self) -> Identity {
-        match &self.token {
-            Some(t) => Identity::Token(t.clone()),
+        match self.token() {
+            Some(t) => Identity::Token(t),
             None => Identity::Guest(self.guest_id.clone()),
         }
     }
 
     pub fn who(&self) -> Who {
-        Who { token: self.token.clone(), guest_id: self.guest_id.clone() }
+        Who { token: self.token(), guest_id: self.guest_id.clone() }
     }
 
     pub fn ws_profile(&self) -> Option<WsProfile> {
-        let claims = self.claims.as_ref()?;
+        let claims = self.claims()?;
         Some(WsProfile {
             user_id: claims.user_id.clone(),
             display_name: self
@@ -413,13 +441,13 @@ impl Phase2State {
             .as_ref()
             .map(|p| p.display_name.as_str())
             .filter(|s| !s.is_empty())
-            .or_else(|| self.claims.as_ref().map(|c| c.username.as_str()))
+            .or_else(|| self.claims().map(|c| c.username.as_str()))
             .unwrap_or("?");
         name.chars().take(2).collect::<String>().to_uppercase()
     }
 
     pub fn is_favorite(&self, song: &Song) -> bool {
-        song.server_id.as_deref().is_some_and(|id| self.favorite_ids.contains(id))
+        self.lib.is_favorite(song)
     }
 
     pub fn quiz_suggestions(&self) -> Vec<&AnswerSong> {
@@ -443,8 +471,7 @@ impl NeuroApp {
     pub fn restore_session(&mut self) {
         if let Some(path) = paths::token_file() {
             if let Some((token, claims)) = auth::restore(&path, auth::now_secs()) {
-                self.p2.token = Some(token);
-                self.p2.claims = Some(claims);
+                self.p2.lib.restored(token, claims);
                 self.refresh_library();
                 self.refresh_profile();
             }
@@ -460,28 +487,23 @@ impl NeuroApp {
     }
 
     pub fn start_discord_sign_in(&mut self) {
-        if self.p2.auth_busy {
+        if self.p2.auth_busy() {
             return;
         }
         if let Err(err) = register_neurokaraoke_protocol() {
             self.p2.auth_error = Some(format!("Couldn't register neurokaraoke:// link ({err}). Use a pairing code instead."));
             return;
         }
-        let pkce = Pkce::new();
-        let url = discord::authorize_url(&pkce);
-        self.p2.discord_pkce = Some(pkce);
-        self.p2.discord_waiting = true;
         self.p2.auth_error = None;
+        let url = self.p2.lib.begin_discord(auth::now_secs());
         if webbrowser::open(&url).is_err() {
-            self.p2.discord_waiting = false;
-            self.p2.discord_pkce = None;
+            self.p2.lib.cancel_discord();
             self.p2.auth_error = Some("Couldn't open your browser.".into());
         }
     }
 
     pub fn open_discord_again(&mut self) {
-        if let Some(ref pkce) = self.p2.discord_pkce {
-            let url = discord::authorize_url(pkce);
+        if let Some(url) = self.p2.lib.discord_url() {
             if webbrowser::open(&url).is_err() {
                 self.p2.auth_error = Some("Couldn't open your browser.".into());
             }
@@ -489,141 +511,100 @@ impl NeuroApp {
     }
 
     pub fn cancel_discord_sign_in(&mut self) {
-        self.p2.discord_waiting = false;
-        self.p2.discord_pkce = None;
-        self.p2.auth_busy = false;
+        self.p2.lib.cancel_discord();
     }
 
     pub fn handle_discord_callback(&mut self, url: &str) {
         self.screen = Screen::Library;
-        match discord::parse_callback(url) {
-            DiscordCallback::Denied => {
-                self.p2.discord_waiting = false;
-                self.p2.discord_pkce = None;
-                self.p2.auth_error = Some("Discord sign-in was cancelled.".into());
-            }
-            DiscordCallback::Invalid => {
-                self.p2.auth_error = Some("Invalid Discord sign-in callback.".into());
-            }
-            DiscordCallback::Code { code, state } => {
-                let Some(pkce) = self.p2.discord_pkce.take() else {
-                    self.p2.discord_waiting = false;
-                    self.p2.auth_error = Some("No Discord sign-in is in progress — click Continue with Discord again.".into());
-                    return;
-                };
-                if pkce.state != state {
-                    self.p2.discord_waiting = false;
-                    self.p2.auth_error = Some("Sign-in state mismatch — please try again.".into());
-                    return;
-                }
-                self.p2.discord_waiting = false;
-                self.p2.auth_busy = true;
-                self.p2.auth_error = None;
-                let client = self.client.clone();
-                let tx = self.p2.tx.clone();
-                let _ = std::thread::Builder::new().name("nk-gpui-discord".into()).spawn(move || {
-                    match discord::sign_in(&client, &code, &pkce.verifier) {
-                        Ok(token) => match auth::decode(&token) {
-                            Some(claims) => {
-                                if let Some(path) = paths::token_file() {
-                                    let _ = auth::save_token(&path, &token);
-                                }
-                                let _ = tx.send(P2Msg::AuthOk { token, claims });
-                            }
-                            None => {
-                                let _ = tx.send(P2Msg::AuthErr("Server returned an unreadable token.".into()));
-                            }
-                        },
-                        Err(e) => {
-                            let _ = tx.send(P2Msg::AuthErr(format!("Discord sign-in failed: {e}")));
-                        }
-                    }
-                });
-            }
-        }
+        self.p2.auth_error = None;
+        let Some((code, verifier)) = self.p2.lib.on_callback(url, auth::now_secs()) else { return };
+        let attempt = self.p2.lib.attempt();
+        let client = self.client.clone();
+        let tx = self.p2.tx.clone();
+        let _ = std::thread::Builder::new().name("nk-gpui-discord".into()).spawn(move || {
+            let res = discord::sign_in(&client, &code, &verifier);
+            let _ = tx.send(P2Msg::SignInDone { attempt, kind: SignInKind::Discord, res });
+        });
     }
 
     pub fn submit_pairing_code(&mut self) {
-        if self.p2.auth_busy {
+        if self.p2.auth_busy() {
             return;
         }
-        let code = match auth::normalize_code(&self.p2.pairing_input) {
+        let code = match self.p2.lib.begin_sign_in(&self.p2.pairing_input) {
             Ok(c) => c,
-            Err(auth::CodeError::Length) => {
-                self.p2.auth_error = Some("Enter a 6-character pairing code.".into());
-                return;
-            }
-            Err(auth::CodeError::Characters) => {
-                self.p2.auth_error = Some("Code contains invalid characters (no 0/O/1/I).".into());
+            Err(message) => {
+                self.p2.auth_error = Some(message);
                 return;
             }
         };
-        self.p2.auth_busy = true;
         self.p2.auth_error = None;
+        let attempt = self.p2.lib.attempt();
         let client = self.client.clone();
         let tx = self.p2.tx.clone();
         let _ = std::thread::Builder::new().name("nk-gpui-auth".into()).spawn(move || {
-            match api_auth::redeem(&client, &code) {
-                Ok(token) => match auth::decode(&token) {
-                    Some(claims) => {
-                        if let Some(path) = paths::token_file() {
-                            let _ = auth::save_token(&path, &token);
-                        }
-                        let _ = tx.send(P2Msg::AuthOk { token, claims });
-                    }
-                    None => {
-                        let _ = tx.send(P2Msg::AuthErr("Server returned an unreadable token.".into()));
-                    }
-                },
-                Err(e) => {
-                    let _ = tx.send(P2Msg::AuthErr(format!("Sign-in failed: {e}")));
-                }
-            }
+            let res = api_auth::redeem(&client, &code);
+            let _ = tx.send(P2Msg::SignInDone { attempt, kind: SignInKind::Code, res });
         });
     }
 
     pub fn submit_password_login(&mut self) {
-        if self.p2.auth_busy {
+        if self.p2.auth_busy() {
             return;
         }
-        let user = self.p2.login_user.trim().to_owned();
         let pass = self.p2.login_pass.clone();
-        if user.is_empty() || pass.is_empty() {
-            self.p2.auth_error = Some("Enter both username and password.".into());
-            return;
-        }
-        self.p2.auth_busy = true;
+        let user = match self.p2.lib.begin_password(&self.p2.login_user, &pass) {
+            Ok(u) => u,
+            Err(message) => {
+                self.p2.auth_error = Some(message);
+                return;
+            }
+        };
         self.p2.auth_error = None;
+        let attempt = self.p2.lib.attempt();
         let client = self.client.clone();
         let tx = self.p2.tx.clone();
         let _ = std::thread::Builder::new().name("nk-gpui-login".into()).spawn(move || {
-            match api_auth::login(&client, &user, &pass) {
-                Ok(token) => match auth::decode(&token) {
-                    Some(claims) => {
-                        if let Some(path) = paths::token_file() {
-                            let _ = auth::save_token(&path, &token);
-                        }
-                        let _ = tx.send(P2Msg::AuthOk { token, claims });
-                    }
-                    None => {
-                        let _ = tx.send(P2Msg::AuthErr("Server returned an unreadable token.".into()));
-                    }
-                },
-                Err(e) => {
-                    let _ = tx.send(P2Msg::AuthErr(format!("Login failed: {e}")));
-                }
-            }
+            let res = api_auth::login(&client, &user, &pass);
+            let _ = tx.send(P2Msg::SignInDone { attempt, kind: SignInKind::Password, res });
         });
     }
 
+    /// A sign-in request came back; applied only if it is still the one being waited for.
+    fn on_sign_in_done(&mut self, attempt: u64, kind: SignInKind, res: Result<String, NkError>) {
+        if !self.p2.lib.accept_attempt(attempt) {
+            return;
+        }
+        let now = auth::now_secs();
+        match kind {
+            SignInKind::Code => self.p2.lib.on_redeem(res, now),
+            SignInKind::Password => self.p2.lib.on_login(res, now),
+            SignInKind::Discord => self.p2.lib.on_discord(res, now),
+        }
+        let Some(token) = self.p2.token() else { return };
+        if let Some(path) = paths::token_file() {
+            let _ = auth::save_token(&path, &token);
+        }
+        self.p2.show_code = false;
+        self.p2.pairing_input.clear();
+        self.p2.login_pass.clear();
+        self.refresh_library();
+        self.refresh_profile();
+        if self.p2.chat_open {
+            self.chat_connect();
+        }
+    }
+
     pub fn sign_out(&mut self) {
+        self.p2.lib.sign_out();
+        self.after_sign_out();
+    }
+
+    /// The server refused the token (401): signed out with "Your session expired".
+    fn after_sign_out(&mut self) {
         if let Some(path) = paths::token_file() {
             auth::clear_token(&path);
         }
-        self.p2.token = None;
-        self.p2.claims = None;
-        self.p2.favorites.clear();
-        self.p2.favorite_ids.clear();
         self.p2.lib_playlists.clear();
         self.p2.open_lib_playlist = None;
         self.p2.open_lib_playlist_data = None;
@@ -637,20 +618,22 @@ impl NeuroApp {
     }
 
     pub fn refresh_library(&mut self) {
-        let Some(token) = self.p2.token.clone() else { return };
+        let Some(token) = self.p2.token() else { return };
         self.p2.lib_loading = true;
+        let ticket = self.p2.lib.begin_favorites();
+        let session = self.p2.lib.session_gen();
         let client = self.client.clone();
         let tx = self.p2.tx.clone();
         let _ = std::thread::Builder::new().name("nk-gpui-lib".into()).spawn(move || {
-            let favs = library::fetch_favorites(&client, &token).map_err(|e| e.to_string());
-            let _ = tx.send(P2Msg::FavoritesLoaded(favs));
+            let res = library::fetch_favorites(&client, &token);
+            let _ = tx.send(P2Msg::FavoritesLoaded { ticket, res });
             let pls = library::fetch_playlists(&client, &token).map_err(|e| e.to_string());
-            let _ = tx.send(P2Msg::PlaylistsLoaded(pls));
+            let _ = tx.send(P2Msg::PlaylistsLoaded { session, res: pls });
         });
     }
 
     pub fn refresh_profile(&mut self) {
-        let Some(token) = self.p2.token.clone() else { return };
+        let Some(token) = self.p2.token() else { return };
         self.p2.profile_loading = true;
         let client = self.client.clone();
         let tx = self.p2.tx.clone();
@@ -668,27 +651,22 @@ impl NeuroApp {
         self.toggle_favorite_song(song);
     }
 
+    /// Flips the heart at once; a failed save puts it back.
     pub fn toggle_favorite_song(&mut self, song: Song) {
-        let Some(token) = self.p2.token.clone() else { return };
-        let Some(song_id) = song.server_id.clone() else { return };
-        let add = !self.p2.favorite_ids.contains(&song_id);
-        if add {
-            self.p2.favorite_ids.insert(song_id.clone());
-            self.p2.favorites.insert(0, song);
-            self.show_toast("Added to favourites");
-        } else {
-            self.p2.favorite_ids.remove(&song_id);
-            self.p2.favorites.retain(|s| s.server_id.as_deref() != Some(song_id.as_str()));
-            self.show_toast("Removed from favourites");
-        }
+        let Some(token) = self.p2.token() else { return };
+        let Some((song_id, on)) = self.p2.lib.toggle_favorite(&song) else { return };
+        self.show_toast(if on { "Added to favourites" } else { "Removed from favourites" });
+        let session = self.p2.lib.session_gen();
         let client = self.client.clone();
+        let tx = self.p2.tx.clone();
         let _ = std::thread::Builder::new().name("nk-gpui-fav".into()).spawn(move || {
-            let _ = library::set_favorite(&client, &token, &song_id, add);
+            let res = library::set_favorite(&client, &token, &song_id, on);
+            let _ = tx.send(P2Msg::FavoriteSet { session, song, on, res });
         });
     }
 
     pub fn open_lib_playlist(&mut self, id: String) {
-        let Some(token) = self.p2.token.clone() else { return };
+        let Some(token) = self.p2.token() else { return };
         self.p2.open_lib_playlist = Some(id.clone());
         self.p2.open_lib_playlist_data = None;
         self.p2.lib_pl_search.clear();
@@ -713,7 +691,7 @@ impl NeuroApp {
     }
 
     pub fn save_edit_lib_playlist(&mut self) {
-        let Some(token) = self.p2.token.clone() else { return };
+        let Some(token) = self.p2.token() else { return };
         let id = self.p2.edit_pl_id.clone();
         let name = self.p2.edit_pl_name.trim().to_owned();
         if id.is_empty() || name.is_empty() {
@@ -753,7 +731,7 @@ impl NeuroApp {
     }
 
     pub fn create_lib_playlist(&mut self) {
-        let Some(token) = self.p2.token.clone() else { return };
+        let Some(token) = self.p2.token() else { return };
         let name = self.p2.new_playlist_name.trim().to_owned();
         if name.is_empty() {
             return;
@@ -771,7 +749,7 @@ impl NeuroApp {
     }
 
     pub fn delete_lib_playlist(&mut self, id: String) {
-        let Some(token) = self.p2.token.clone() else { return };
+        let Some(token) = self.p2.token() else { return };
         self.p2.open_lib_playlist = None;
         self.p2.open_lib_playlist_data = None;
         let client = self.client.clone();
@@ -1001,7 +979,7 @@ impl NeuroApp {
             return ListenControls::default();
         };
         let mut ids: Vec<&str> = Vec::new();
-        if let Some(cl) = self.p2.claims.as_ref() {
+        if let Some(cl) = self.p2.claims() {
             ids.push(cl.user_id.as_str());
             ids.push(cl.username.as_str());
         }
@@ -1476,35 +1454,30 @@ impl NeuroApp {
                         self.quitting = true;
                     }
                 },
-                P2Msg::AuthOk { token, claims } => {
-                    self.p2.auth_busy = false;
-                    self.p2.discord_waiting = false;
-                    self.p2.discord_pkce = None;
-                    self.p2.show_code = false;
-                    self.p2.auth_error = None;
-                    self.p2.pairing_input.clear();
-                    self.p2.login_pass.clear();
-                    self.p2.token = Some(token);
-                    self.p2.claims = Some(claims);
-                    self.refresh_library();
-                    self.refresh_profile();
-                    if self.p2.chat_open {
-                        self.chat_connect();
-                    }
-                }
-                P2Msg::AuthErr(e) => {
-                    self.p2.auth_busy = false;
-                    self.p2.discord_waiting = false;
-                    self.p2.auth_error = Some(e);
-                }
-                P2Msg::FavoritesLoaded(res) => {
+                P2Msg::SignInDone { attempt, kind, res } => self.on_sign_in_done(attempt, kind, res),
+                P2Msg::FavoritesLoaded { ticket, res } => {
                     self.p2.lib_loading = false;
-                    if let Ok(list) = res {
-                        self.p2.favorite_ids = list.iter().filter_map(|s| s.server_id.clone()).collect();
-                        self.p2.favorites = list;
+                    let had_session = self.p2.signed_in();
+                    self.p2.lib.on_favorites_from(ticket, res);
+                    if had_session && !self.p2.signed_in() {
+                        self.after_sign_out();
                     }
                 }
-                P2Msg::PlaylistsLoaded(res) => {
+                P2Msg::FavoriteSet { session, song, on, res } => {
+                    if self.p2.lib.is_session(session) {
+                        let failed = res.is_err();
+                        self.p2.lib.on_favorite_result(&song, on, res);
+                        if !self.p2.signed_in() {
+                            self.after_sign_out();
+                        } else if failed {
+                            self.show_toast("Couldn't update favourites");
+                        }
+                    }
+                }
+                P2Msg::PlaylistsLoaded { session, res } => {
+                    if !self.p2.lib.is_session(session) {
+                        continue;
+                    }
                     self.p2.lib_loading = false;
                     if let Ok(list) = res {
                         self.p2.lib_playlists = list;

@@ -13,6 +13,7 @@ use gpui::*;
 use nk_audio::queue::RepeatMode;
 use nk_core::api::explore::Sort as ExploreSort;
 use nk_core::api::media::{self, Range as StatsRange};
+use nk_logic::state::{ListUi, LyricsStatus};
 use nk_core::cache;
 use nk_core::lyrics;
 use nk_core::models::Song;
@@ -2206,7 +2207,7 @@ fn render_now_playing(
     let hero_px = app.cover_px(300);
     let hero = song.cover_url.as_deref().and_then(|u| app.covers.get_or_request(u, hero_px, false));
     let backdrop = song.cover_url.as_deref().and_then(|u| app.covers.get_or_request(u, 256, true));
-    let active_lyric = app.lyrics.as_ref().and_then(|l| {
+    let active_lyric = app.lyrics.lyrics.as_ref().and_then(|l| {
         if l.synced {
             lyrics::active_line(&l.lines, app.position_ms)
         } else {
@@ -2228,7 +2229,7 @@ fn render_now_playing(
     let locked = app.live_radio();
     let entity = cx.entity().downgrade();
 
-    let lyrics_col: AnyElement = if app.lyrics_loading {
+    let lyrics_col: AnyElement = if app.lyrics.status == LyricsStatus::Loading {
         div()
             .flex_1()
             .flex()
@@ -2237,7 +2238,7 @@ fn render_now_playing(
             .text_color(c.text_secondary)
             .child("Loading lyrics…")
             .into_any_element()
-    } else if let Some(ref lyr) = app.lyrics {
+    } else if let Some(ref lyr) = app.lyrics.lyrics {
         let synced = lyr.synced;
         let lines = lyr.lines.clone();
         div()
@@ -2281,7 +2282,11 @@ fn render_now_playing(
             .items_center()
             .justify_center()
             .text_color(c.text_muted)
-            .child("No lyrics available for this song.")
+            .child(if app.lyrics.status == LyricsStatus::Failed {
+                "Couldn't load the lyrics. Check your connection."
+            } else {
+                "No lyrics available for this song."
+            })
             .into_any_element()
     };
 
@@ -2593,7 +2598,8 @@ fn render_soundbites(app: &mut NeuroApp, c: Colors, cx: &mut Context<NeuroApp>) 
         ("sb-vedal", "Vedal", Some(2)),
         ("sb-other", "Other", Some(3)),
     ];
-    let count = app.soundbites.len();
+    let count = app.soundbites.items.len();
+    let soundbites_view = app.soundbites.view("soundbites");
     let current_key = app.now_song().map(|s| s.key().to_owned());
     let sb_focused = app.p2.active_input == ActiveInput::SoundbitesSearch;
     let sb_query = app.soundbites_query.clone();
@@ -2718,10 +2724,10 @@ fn render_soundbites(app: &mut NeuroApp, c: Colors, cx: &mut Context<NeuroApp>) 
                         ),
                 ),
         )
-        .child(if app.soundbites_loading && count == 0 {
+        .child(if soundbites_view.ui == ListUi::Loading {
             div().flex_1().flex().items_center().justify_center().text_color(c.text_muted).child("Loading soundbites…").into_any_element()
         } else if count == 0 {
-            div().flex_1().flex().items_center().justify_center().text_color(c.text_muted).child("No soundbites found.").into_any_element()
+            div().flex_1().flex().items_center().justify_center().text_color(c.text_muted).child(soundbites_view.message.clone()).into_any_element()
         } else {
             uniform_list(
                 "sb-list",
@@ -2729,7 +2735,7 @@ fn render_soundbites(app: &mut NeuroApp, c: Colors, cx: &mut Context<NeuroApp>) 
                 cx.processor(move |this, range: Range<usize>, _window, cx| {
                     let mut rows = Vec::with_capacity(range.len());
                     for i in range {
-                        let song = this.soundbites[i].to_song();
+                        let song = this.soundbites.items[i].to_song();
                         let is_cur = current_key.as_deref() == Some(song.key());
                         let t_px = this.cover_px(48);
                         let thumb = song.cover_url.as_deref().and_then(|u| this.covers.get_or_request(u, t_px, false));
@@ -2744,7 +2750,7 @@ fn render_soundbites(app: &mut NeuroApp, c: Colors, cx: &mut Context<NeuroApp>) 
                             is_cur,
                             c,
                             cx.listener(move |this, _, _, cx| {
-                                let all: Vec<Song> = this.soundbites.iter().map(|b| b.to_song()).collect();
+                                let all: Vec<Song> = this.soundbites.items.iter().map(|b| b.to_song()).collect();
                                 this.play_list(all, i);
                                 cx.notify();
                             }),
@@ -2770,7 +2776,7 @@ fn render_soundbites(app: &mut NeuroApp, c: Colors, cx: &mut Context<NeuroApp>) 
             .w_full()
             .into_any_element()
         })
-        .when(app.soundbites_more && count > 0, |el| {
+        .when(soundbites_view.can_load_more, |el| {
             el.child(
                 div()
                     .py(px(10.0))
@@ -2787,7 +2793,7 @@ fn render_soundbites(app: &mut NeuroApp, c: Colors, cx: &mut Context<NeuroApp>) 
                             .text_color(c.text_primary)
                             .cursor_pointer()
                             .hover(move |s| s.bg(c.bg_hover))
-                            .child(if app.soundbites_loading { "Loading…" } else { "Load more" })
+                            .child(if app.soundbites.loading { "Loading…" } else { "Load more" })
                             .on_mouse_down(MouseButton::Left, cx.listener(|this, _, _, cx| {
                                 this.load_soundbites_page(false);
                                 cx.notify();
@@ -2803,7 +2809,8 @@ fn render_quotes(app: &mut NeuroApp, c: Colors, cx: &mut Context<NeuroApp>) -> i
         ("qt-neuro", "Neuro", Some(0u8)),
         ("qt-evil", "Evil", Some(1)),
     ];
-    let count = app.quotes.len();
+    let count = app.quotes.items.len();
+    let quotes_view = app.quotes.view("quotes");
     let qt_focused = app.p2.active_input == ActiveInput::QuotesSearch;
     let qt_query = app.quotes_query.clone();
 
@@ -2927,12 +2934,12 @@ fn render_quotes(app: &mut NeuroApp, c: Colors, cx: &mut Context<NeuroApp>) -> i
                         ),
                 ),
         )
-        .child(if app.quotes_loading && count == 0 {
+        .child(if quotes_view.ui == ListUi::Loading {
             div().flex_1().flex().items_center().justify_center().text_color(c.text_muted).child("Loading quotes…").into_any_element()
         } else if count == 0 {
-            div().flex_1().flex().items_center().justify_center().text_color(c.text_muted).child("No quotes found.").into_any_element()
+            div().flex_1().flex().items_center().justify_center().text_color(c.text_muted).child(quotes_view.message.clone()).into_any_element()
         } else {
-            let quotes = app.quotes.clone();
+            let quotes = app.quotes.items.clone();
             div()
                 .id("quotes-vscroll")
                 .track_scroll(&app.quotes_vscroll)
@@ -3013,7 +3020,7 @@ fn render_quotes(app: &mut NeuroApp, c: Colors, cx: &mut Context<NeuroApp>) -> i
                                 ),
                         )
                 }))
-                .when(app.quotes_more, |el| {
+                .when(quotes_view.can_load_more, |el| {
                     el.child(
                         div()
                             .py(px(8.0))
@@ -3030,7 +3037,7 @@ fn render_quotes(app: &mut NeuroApp, c: Colors, cx: &mut Context<NeuroApp>) -> i
                                     .text_color(c.text_primary)
                                     .cursor_pointer()
                                     .hover(move |s| s.bg(c.bg_hover))
-                                    .child(if app.quotes_loading { "Loading…" } else { "Load more" })
+                                    .child(if app.quotes.loading { "Loading…" } else { "Load more" })
                                     .on_mouse_down(MouseButton::Left, cx.listener(|this, _, _, cx| {
                                         this.load_quotes_page(false);
                                         cx.notify();
@@ -3043,7 +3050,8 @@ fn render_quotes(app: &mut NeuroApp, c: Colors, cx: &mut Context<NeuroApp>) -> i
 }
 
 fn render_videos(app: &mut NeuroApp, c: Colors, cx: &mut Context<NeuroApp>) -> impl IntoElement {
-    let count = app.videos.len();
+    let count = app.videos.items.len();
+    let videos_view = app.videos.view("videos");
     let v_focused = app.p2.active_input == ActiveInput::VideosSearch;
     let v_query = app.videos_query.clone();
 
@@ -3141,10 +3149,10 @@ fn render_videos(app: &mut NeuroApp, c: Colors, cx: &mut Context<NeuroApp>) -> i
                         ),
                 ),
         )
-        .child(if app.videos_loading && count == 0 {
+        .child(if videos_view.ui == ListUi::Loading {
             div().flex_1().flex().items_center().justify_center().text_color(c.text_muted).child("Loading videos…").into_any_element()
         } else if count == 0 {
-            div().flex_1().flex().items_center().justify_center().text_color(c.text_muted).child("No videos found.").into_any_element()
+            div().flex_1().flex().items_center().justify_center().text_color(c.text_muted).child(videos_view.message.clone()).into_any_element()
         } else {
             uniform_list(
                 "videos-list",
@@ -3152,7 +3160,7 @@ fn render_videos(app: &mut NeuroApp, c: Colors, cx: &mut Context<NeuroApp>) -> i
                 cx.processor(move |this, range: Range<usize>, _window, _cx| {
                     let mut rows = Vec::with_capacity(range.len());
                     for i in range {
-                        let v = this.videos[i].clone();
+                        let v = this.videos.items[i].clone();
                         let v_px = this.cover_px(128);
                         let thumb = v.thumbnail_url.as_deref().and_then(|u| this.covers.get_or_request(u, v_px, false));
                         let url = v.url.clone();
@@ -3229,7 +3237,7 @@ fn render_videos(app: &mut NeuroApp, c: Colors, cx: &mut Context<NeuroApp>) -> i
             .w_full()
             .into_any_element()
         })
-        .when(app.videos_more && count > 0, |el| {
+        .when(videos_view.can_load_more, |el| {
             el.child(
                 div()
                     .py(px(10.0))
@@ -3246,7 +3254,7 @@ fn render_videos(app: &mut NeuroApp, c: Colors, cx: &mut Context<NeuroApp>) -> i
                             .text_color(c.text_primary)
                             .cursor_pointer()
                             .hover(move |s| s.bg(c.bg_hover))
-                            .child(if app.videos_loading { "Loading…" } else { "Load more" })
+                            .child(if app.videos.loading { "Loading…" } else { "Load more" })
                             .on_mouse_down(MouseButton::Left, cx.listener(|this, _, _, cx| {
                                 this.load_videos_page(false);
                                 cx.notify();

@@ -125,7 +125,7 @@ impl NeuroApp {
     }
 
     pub fn add_song_to_playlist(&mut self, playlist_id: String, playlist_name: String, song: Song) {
-        let Some(token) = self.p2.token.clone() else { return };
+        let Some(token) = self.p2.token() else { return };
         let Some(song_id) = song.server_id.clone() else { return };
         self.show_toast(format!("Added to {playlist_name}"));
         let client = self.client.clone();
@@ -137,7 +137,7 @@ impl NeuroApp {
     }
 
     pub fn remove_song_from_playlist(&mut self, playlist_id: String, song_id: String) {
-        let Some(token) = self.p2.token.clone() else { return };
+        let Some(token) = self.p2.token() else { return };
         if let Some(ref mut pl) = self.p2.open_lib_playlist_data {
             if pl.id == playlist_id {
                 if let Some(pos) = pl.songs.iter().position(|s| s.server_id.as_deref() == Some(song_id.as_str())) {
@@ -155,7 +155,7 @@ impl NeuroApp {
     }
 
     pub fn move_playlist_song(&mut self, playlist_id: String, from: usize, delta: isize) {
-        let Some(token) = self.p2.token.clone() else { return };
+        let Some(token) = self.p2.token() else { return };
         let Some(ref mut pl) = self.p2.open_lib_playlist_data else { return };
         if pl.id != playlist_id {
             return;

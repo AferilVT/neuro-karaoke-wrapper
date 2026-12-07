@@ -155,7 +155,7 @@ pub fn render_sidebar(app: &mut NeuroApp, c: Colors, cx: &mut Context<NeuroApp>)
         .as_ref()
         .map(|p| p.display_name.clone())
         .filter(|s| !s.is_empty())
-        .or_else(|| app.p2.claims.as_ref().map(|cl| cl.username.clone()))
+        .or_else(|| app.p2.claims().map(|cl| cl.username.clone()))
         .unwrap_or_default();
     let user_level = app.p2.profile.as_ref().map_or(0, |p| p.level);
     let user_initials = app.p2.user_initials();
@@ -164,7 +164,7 @@ pub fn render_sidebar(app: &mut NeuroApp, c: Colors, cx: &mut Context<NeuroApp>)
         .profile
         .as_ref()
         .and_then(|p| p.avatar_url.clone())
-        .or_else(|| app.p2.claims.as_ref().map(|cl| cl.avatar_url()));
+        .or_else(|| app.p2.claims().map(|cl| cl.avatar_url()));
     let av_px = app.cover_px(36);
     let user_avatar = avatar_url.as_deref().and_then(|u| app.covers.get_or_request(u, av_px, false));
 

@@ -25,7 +25,7 @@ pub fn render_library(app: &mut NeuroApp, c: Colors, cx: &mut Context<NeuroApp>)
     }
 
     let tab = app.p2.lib_tab;
-    let fav_count = app.p2.favorites.len();
+    let fav_count = app.p2.lib.favorites.len();
     let pl_count = app.p2.lib_playlists.len();
     let current_key = app.now_song().map(|s| s.key().to_owned());
 
@@ -220,7 +220,7 @@ pub fn render_library(app: &mut NeuroApp, c: Colors, cx: &mut Context<NeuroApp>)
                     cx.processor(move |this, range: Range<usize>, _window, cx| {
                         let mut rows = Vec::with_capacity(range.len());
                         for i in range {
-                            let song = this.p2.favorites[i].clone();
+                            let song = this.p2.lib.favorites[i].clone();
                             let is_cur = current_key.as_deref() == Some(song.key());
                             let t_px = this.cover_px(48);
                             let thumb = song.cover_url.as_deref().and_then(|u| this.covers.get_or_request(u, t_px, false));
@@ -235,7 +235,7 @@ pub fn render_library(app: &mut NeuroApp, c: Colors, cx: &mut Context<NeuroApp>)
                                 is_cur,
                                 c,
                                 cx.listener(move |this, _, _, cx| {
-                                    this.play_list(this.p2.favorites.clone(), i);
+                                    this.play_list(this.p2.lib.favorites.clone(), i);
                                     cx.notify();
                                 }),
                                 cx.listener(move |this, _, _, cx| {
@@ -923,7 +923,7 @@ fn render_delete_playlist_confirm(
 
 fn render_sign_in(app: &NeuroApp, c: Colors, cx: &mut Context<NeuroApp>) -> impl IntoElement {
     let logo = app.logos.for_palette(app.theme_mode, app.current_singer());
-    let waiting = app.p2.discord_waiting;
+    let waiting = app.p2.discord_waiting();
     let show_code = app.p2.show_code;
     let show_pass = app.p2.show_pass;
     let code_focused = app.p2.active_input == ActiveInput::PairingCode;
@@ -1149,7 +1149,7 @@ fn render_sign_in(app: &NeuroApp, c: Colors, cx: &mut Context<NeuroApp>) -> impl
                                 .text_color(c.bg_primary)
                                 .cursor_pointer()
                                 .hover(move |s| s.bg(c.primary_light))
-                                .child(if app.p2.auth_busy { "Signing in…" } else { "Sign in" })
+                                .child(if app.p2.auth_busy() { "Signing in…" } else { "Sign in" })
                                 .on_mouse_down(MouseButton::Left, cx.listener(|this, _, _, cx| {
                                     this.submit_password_login();
                                     cx.notify();
@@ -1316,7 +1316,7 @@ fn render_sign_in(app: &NeuroApp, c: Colors, cx: &mut Context<NeuroApp>) -> impl
                         })
                         .into_any_element()
                 })
-                .when_some(app.p2.auth_error.clone(), |el, err| {
+                .when_some(app.p2.auth_message(), |el, err| {
                     el.child(div().text_size(px(13.0)).text_color(rgb(0xEF4444)).text_center().child(err))
                 }),
         )
@@ -1331,7 +1331,7 @@ pub fn render_profile(app: &mut NeuroApp, c: Colors, cx: &mut Context<NeuroApp>)
         return render_sign_in(app, c, cx).into_any_element();
     }
     let prof = app.p2.profile.clone();
-    let claims = app.p2.claims.clone();
+    let claims = app.p2.claims().cloned();
     let avatar_url = prof
         .as_ref()
         .and_then(|p| p.avatar_url.clone())
@@ -4212,7 +4212,7 @@ fn render_listen_add_song_modal(app: &NeuroApp, c: Colors, cx: &mut Context<Neur
 }
 
 fn render_listen_add_playlist_modal(app: &NeuroApp, c: Colors, cx: &mut Context<NeuroApp>) -> impl IntoElement {
-    let favs = app.p2.favorites.clone();
+    let favs = app.p2.lib.favorites.clone();
     let setlists: Vec<(String, Vec<nk_core::models::Song>)> = app
         .catalog
         .setlists

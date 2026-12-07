@@ -26,12 +26,14 @@ use nk_core::catalog::{self, Catalog};
 use nk_core::credits::{self, CreditsCache};
 use nk_core::discord::{self, Discord, Presence};
 use nk_core::lyrics::{self, Lyrics};
+use nk_logic::state::LyricsState;
 use nk_core::models::{Playlist, Singer, Song};
 use nk_core::paths;
 use nk_core::search::{SearchIndex, MAX_RESULTS};
 use nk_core::settings::{self, Settings};
 use nk_core::theme::ThemeMode;
-use nk_logic::state::{Action, AppState};
+use nk_core::NkError;
+use nk_logic::state::{Action, AppState, PagedList};
 use std::cell::Cell;
 use std::rc::Rc;
 use std::sync::mpsc::{self, Receiver, Sender};
@@ -79,11 +81,11 @@ pub enum BgMsg {
     RadioLoaded(Result<RadioState, String>),
     ExplorePage { start: usize, sort: ExploreSort, query: String, items: Result<Vec<Playlist>, String> },
     ExploreDetail { id: String, songs: Result<Vec<Song>, String> },
-    SoundbitesLoaded { tag: Option<u8>, query: String, page: usize, res: Result<media::Page<Soundbite>, String> },
-    QuotesLoaded { character: Option<u8>, query: String, page: usize, res: Result<media::Page<Quote>, String> },
-    VideosLoaded { query: String, page: usize, res: Result<media::Page<Video>, String> },
+    SoundbitesLoaded { generation: u64, res: Result<media::Page<Soundbite>, NkError> },
+    QuotesLoaded { generation: u64, res: Result<media::Page<Quote>, NkError> },
+    VideosLoaded { generation: u64, res: Result<media::Page<Video>, NkError> },
     StatsLoaded { range: StatsRange, data: Result<Dashboard, String> },
-    LyricsLoaded { song_key: String, lyrics: Option<Lyrics> },
+    LyricsLoaded { generation: u64, res: Result<Option<Lyrics>, NkError> },
 }
 
 pub struct NeuroApp {
@@ -144,26 +146,14 @@ pub struct NeuroApp {
     pub explore_detail_loading: bool,
 
     // Extras (Soundbites, Quotes, Videos, Stats)
-    pub soundbites: Vec<Soundbite>,
+    pub soundbites: PagedList<Soundbite>,
     pub soundbites_tag: Option<u8>,
     pub soundbites_query: String,
-    pub soundbites_page: usize,
-    pub soundbites_more: bool,
-    pub soundbites_total: usize,
-    pub soundbites_loading: bool,
-    pub quotes: Vec<Quote>,
+    pub quotes: PagedList<Quote>,
     pub quotes_character: Option<u8>,
     pub quotes_query: String,
-    pub quotes_page: usize,
-    pub quotes_more: bool,
-    pub quotes_total: usize,
-    pub quotes_loading: bool,
-    pub videos: Vec<Video>,
+    pub videos: PagedList<Video>,
     pub videos_query: String,
-    pub videos_page: usize,
-    pub videos_more: bool,
-    pub videos_total: usize,
-    pub videos_loading: bool,
     pub stats_range: StatsRange,
     pub stats_data: Option<Dashboard>,
     pub stats_loading: bool,
@@ -215,8 +205,7 @@ pub struct NeuroApp {
 
     // Lyrics
     pub lyrics_song_key: Option<String>,
-    pub lyrics: Option<Lyrics>,
-    pub lyrics_loading: bool,
+    pub lyrics: LyricsState,
     pub dpi_scale: f32,
 
     // Theme & Focus
@@ -363,26 +352,14 @@ impl NeuroApp {
             open_explore: None,
             explore_detail_songs: Vec::new(),
             explore_detail_loading: false,
-            soundbites: Vec::new(),
+            soundbites: PagedList::default(),
             soundbites_tag: None,
             soundbites_query: String::new(),
-            soundbites_page: 0,
-            soundbites_more: false,
-            soundbites_total: 0,
-            soundbites_loading: false,
-            quotes: Vec::new(),
+            quotes: PagedList::default(),
             quotes_character: None,
             quotes_query: String::new(),
-            quotes_page: 0,
-            quotes_more: false,
-            quotes_total: 0,
-            quotes_loading: false,
-            videos: Vec::new(),
+            videos: PagedList::default(),
             videos_query: String::new(),
-            videos_page: 0,
-            videos_more: false,
-            videos_total: 0,
-            videos_loading: false,
             stats_range: StatsRange::Week,
             stats_data: None,
             stats_loading: false,
@@ -421,8 +398,7 @@ impl NeuroApp {
             sleep_custom_error: String::new(),
             last_sleep_tray_label: None,
             lyrics_song_key: None,
-            lyrics: None,
-            lyrics_loading: false,
+            lyrics: LyricsState::default(),
             dpi_scale: window.scale_factor().clamp(1.0, 2.5),
             root_focus: cx.focus_handle(),
             search_focus: cx.focus_handle(),
@@ -573,11 +549,11 @@ impl NeuroApp {
             self.search_focus.focus(window);
         } else if screen == Screen::Radio {
             self.start_radio_fetch();
-        } else if screen == Screen::Soundbites && self.soundbites.is_empty() && !self.soundbites_loading {
+        } else if screen == Screen::Soundbites && self.soundbites.items.is_empty() && !self.soundbites.loading {
             self.load_soundbites();
-        } else if screen == Screen::Quotes && self.quotes.is_empty() && !self.quotes_loading {
+        } else if screen == Screen::Quotes && self.quotes.items.is_empty() && !self.quotes.loading {
             self.load_quotes();
-        } else if screen == Screen::Videos && self.videos.is_empty() && !self.videos_loading {
+        } else if screen == Screen::Videos && self.videos.items.is_empty() && !self.videos.loading {
             self.load_videos();
         } else if screen == Screen::Stats && self.stats_data.is_none() && !self.stats_loading {
             self.load_stats();
@@ -746,27 +722,22 @@ impl NeuroApp {
         self.load_soundbites_page(true);
     }
 
+    /// `reset`: a new search or filter (first page); otherwise the next page, if there is one.
     pub fn load_soundbites_page(&mut self, reset: bool) {
-        if reset {
-            self.soundbites.clear();
-            self.soundbites_page = 0;
-            self.soundbites_more = true;
-            self.soundbites_total = 0;
-            self.soundbites_loading = false;
-        }
-        if self.soundbites_loading || !self.soundbites_more {
-            return;
-        }
-        self.soundbites_loading = true;
-        let page = self.soundbites_page + 1;
-        let tag = self.soundbites_tag;
-        let tag_str = tag.map(media::soundbite_tag_label);
+        let (generation, page) = if reset {
+            self.soundbites.reset();
+            self.soundbites.request()
+        } else {
+            let Some(next) = self.soundbites.begin_more() else { return };
+            next
+        };
+        let tag_str = self.soundbites_tag.map(media::soundbite_tag_label);
         let query = self.soundbites_query.trim().to_owned();
         let client = self.client.clone();
         let tx = self.bg_tx.clone();
         let _ = std::thread::Builder::new().name("nk-gpui-sb".into()).spawn(move || {
-            let res = media::fetch_soundbites(&client, page, tag_str, &query).map_err(|e| e.to_string());
-            let _ = tx.send(BgMsg::SoundbitesLoaded { tag, query, page, res });
+            let res = media::fetch_soundbites(&client, page, tag_str, &query);
+            let _ = tx.send(BgMsg::SoundbitesLoaded { generation, res });
         });
     }
 
@@ -775,25 +746,20 @@ impl NeuroApp {
     }
 
     pub fn load_quotes_page(&mut self, reset: bool) {
-        if reset {
-            self.quotes.clear();
-            self.quotes_page = 0;
-            self.quotes_more = true;
-            self.quotes_total = 0;
-            self.quotes_loading = false;
-        }
-        if self.quotes_loading || !self.quotes_more {
-            return;
-        }
-        self.quotes_loading = true;
-        let page = self.quotes_page + 1;
+        let (generation, page) = if reset {
+            self.quotes.reset();
+            self.quotes.request()
+        } else {
+            let Some(next) = self.quotes.begin_more() else { return };
+            next
+        };
         let ch = self.quotes_character;
         let query = self.quotes_query.trim().to_owned();
         let client = self.client.clone();
         let tx = self.bg_tx.clone();
         let _ = std::thread::Builder::new().name("nk-gpui-quotes".into()).spawn(move || {
-            let res = media::fetch_quotes(&client, page, ch, &query).map_err(|e| e.to_string());
-            let _ = tx.send(BgMsg::QuotesLoaded { character: ch, query, page, res });
+            let res = media::fetch_quotes(&client, page, ch, &query);
+            let _ = tx.send(BgMsg::QuotesLoaded { generation, res });
         });
     }
 
@@ -802,24 +768,19 @@ impl NeuroApp {
     }
 
     pub fn load_videos_page(&mut self, reset: bool) {
-        if reset {
-            self.videos.clear();
-            self.videos_page = 0;
-            self.videos_more = true;
-            self.videos_total = 0;
-            self.videos_loading = false;
-        }
-        if self.videos_loading || !self.videos_more {
-            return;
-        }
-        self.videos_loading = true;
-        let page = self.videos_page + 1;
+        let (generation, page) = if reset {
+            self.videos.reset();
+            self.videos.request()
+        } else {
+            let Some(next) = self.videos.begin_more() else { return };
+            next
+        };
         let query = self.videos_query.trim().to_owned();
         let client = self.client.clone();
         let tx = self.bg_tx.clone();
         let _ = std::thread::Builder::new().name("nk-gpui-videos".into()).spawn(move || {
-            let res = media::fetch_videos(&client, page, &query).map_err(|e| e.to_string());
-            let _ = tx.send(BgMsg::VideosLoaded { query, page, res });
+            let res = media::fetch_videos(&client, page, &query);
+            let _ = tx.send(BgMsg::VideosLoaded { generation, res });
         });
     }
 
@@ -1357,71 +1318,14 @@ impl NeuroApp {
                         }
                     }
                 }
-                BgMsg::SoundbitesLoaded { tag, query, page, res } => {
-                    if tag == self.soundbites_tag
-                        && query == self.soundbites_query.trim()
-                        && page == self.soundbites_page + 1
-                    {
-                        self.soundbites_loading = false;
-                        if let Ok(mut p) = res {
-                            let fetched = p.items.len();
-                            self.soundbites_page = page;
-                            if p.total > 0 {
-                                self.soundbites_total = p.total;
-                            }
-                            self.soundbites.append(&mut p.items);
-                            self.soundbites_more = if self.soundbites_total > 0 {
-                                self.soundbites.len() < self.soundbites_total
-                            } else {
-                                fetched >= media::PAGE_SIZE
-                            };
-                        } else {
-                            self.soundbites_more = false;
-                        }
-                    }
+                BgMsg::SoundbitesLoaded { generation, res } => {
+                    self.soundbites.on_page(generation, res);
                 }
-                BgMsg::QuotesLoaded { character, query, page, res } => {
-                    if character == self.quotes_character
-                        && query == self.quotes_query.trim()
-                        && page == self.quotes_page + 1
-                    {
-                        self.quotes_loading = false;
-                        if let Ok(mut p) = res {
-                            let fetched = p.items.len();
-                            self.quotes_page = page;
-                            if p.total > 0 {
-                                self.quotes_total = p.total;
-                            }
-                            self.quotes.append(&mut p.items);
-                            self.quotes_more = if self.quotes_total > 0 {
-                                self.quotes.len() < self.quotes_total
-                            } else {
-                                fetched >= media::PAGE_SIZE
-                            };
-                        } else {
-                            self.quotes_more = false;
-                        }
-                    }
+                BgMsg::QuotesLoaded { generation, res } => {
+                    self.quotes.on_page(generation, res);
                 }
-                BgMsg::VideosLoaded { query, page, res } => {
-                    if query == self.videos_query.trim() && page == self.videos_page + 1 {
-                        self.videos_loading = false;
-                        if let Ok(mut p) = res {
-                            let fetched = p.items.len();
-                            self.videos_page = page;
-                            if p.total > 0 {
-                                self.videos_total = p.total;
-                            }
-                            self.videos.append(&mut p.items);
-                            self.videos_more = if self.videos_total > 0 {
-                                self.videos.len() < self.videos_total
-                            } else {
-                                fetched >= media::PAGE_SIZE
-                            };
-                        } else {
-                            self.videos_more = false;
-                        }
-                    }
+                BgMsg::VideosLoaded { generation, res } => {
+                    self.videos.on_page(generation, res);
                 }
                 BgMsg::StatsLoaded { range, data } => {
                     if range == self.stats_range {
@@ -1431,11 +1335,8 @@ impl NeuroApp {
                         }
                     }
                 }
-                BgMsg::LyricsLoaded { song_key, lyrics } => {
-                    if self.lyrics_song_key.as_deref() == Some(song_key.as_str()) {
-                        self.lyrics = lyrics;
-                        self.lyrics_loading = false;
-                    }
+                BgMsg::LyricsLoaded { generation, res } => {
+                    self.lyrics.on_result(generation, res);
                 }
             }
         }
@@ -1587,15 +1488,14 @@ impl NeuroApp {
         if self.lyrics_song_key.as_deref() == Some(key.as_str()) {
             return;
         }
-        self.lyrics_song_key = Some(key.clone());
-        self.lyrics = None;
-        self.lyrics_loading = true;
+        self.lyrics_song_key = Some(key);
+        let generation = self.lyrics.request();
         let client = self.client.clone();
         let song_clone = song.clone();
         let tx = self.bg_tx.clone();
         let _ = std::thread::Builder::new().name("nk-gpui-lyrics".into()).spawn(move || {
-            let res = lyrics::fetch(&client, &song_clone).ok().flatten();
-            let _ = tx.send(BgMsg::LyricsLoaded { song_key: key, lyrics: res });
+            let res = lyrics::fetch(&client, &song_clone);
+            let _ = tx.send(BgMsg::LyricsLoaded { generation, res });
         });
     }
 
