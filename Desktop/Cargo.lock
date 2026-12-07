@@ -4969,6 +4969,7 @@ dependencies = [
  "image",
  "nk-audio",
  "nk-core",
+ "nk-logic",
  "raw-window-handle",
  "smallvec",
  "souvlaki",

@@ -12,6 +12,7 @@ path = "src/main.rs"
 gpui = { version = "0.2.2", default-features = false, features = ["font-kit", "wayland", "x11"] }
 nk-core = { version = "1.9.0", path = "../nk-core" }
 nk-audio = { version = "1.9.0", path = "../nk-audio" }
+nk-logic = { version = "1.9.0", path = "../nk-logic" }
 image = { version = "0.25.10", default-features = false, features = ["jpeg", "png", "webp", "gif"] }
 smallvec = "1"
 webbrowser = "1.2"

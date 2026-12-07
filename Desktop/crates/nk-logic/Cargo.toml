@@ -30,3 +30,7 @@ windows-sys = { version = "0.61", features = ["Win32_Foundation", "Win32_Securit
 [dev-dependencies]
 base64 = "0.22"
 serde_json = "1.0.154"
+
+[features]
+# Lets release builds read NK_UPDATE_FEED (screenshot runs with a local release list).
+test-feed = []

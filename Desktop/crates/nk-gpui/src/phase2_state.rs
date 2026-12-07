@@ -1,5 +1,7 @@
 use crate::app::{NeuroApp, Screen};
-use crate::installer::{self, InstallState, Target as InstallTarget, UpdateInstall};
+use nk_logic::install::InstallState;
+use nk_logic::install_flow;
+use nk_logic::update_flow::{self, UpdateState};
 use nk_core::api::auth as api_auth;
 use nk_core::api::bandle::{
     self, AnswerSong, Attempt, Board, BoardPage, Clip, CompleteBody, Finished, GlobalToday, PlayStatus, Status, Today,
@@ -21,7 +23,7 @@ use nk_core::listen::{
 };
 use nk_core::models::{Playlist, Song};
 use nk_core::paths;
-use nk_core::update::{self, Release, Target as UpdateTarget, Version};
+use nk_core::update::Release;
 use std::collections::HashSet;
 use std::sync::mpsc::{self, Receiver, Sender};
 
@@ -139,7 +141,8 @@ pub enum P2Msg {
     UpdateChecked { manual: bool, res: Result<Option<Release>, String> },
     UpdateProgress(u32),
     UpdateSwapped(Result<(), String>),
-    InstallDone { target: InstallTarget, res: Result<(), String> },
+    #[cfg(windows)]
+    InstallDone { plan: install_flow::Plan, res: Result<(), String> },
 }
 
 pub struct Phase2State {
@@ -253,13 +256,7 @@ pub struct Phase2State {
     pub quiz_board_loading: bool,
 
     // Auto-update & Windows installer
-    pub update_checking: bool,
-    pub update_status: String,
-    pub update_release: Option<Release>,
-    pub update_install: Option<UpdateInstall>,
-    pub update_busy: bool,
-    pub update_percent: u32,
-    pub update_later: bool,
+    pub update: UpdateState,
     pub install_state: InstallState,
     pub install_message: String,
     pub installing: bool,
@@ -368,13 +365,7 @@ impl Phase2State {
             quiz_board_tab: Board::Today,
             quiz_board: None,
             quiz_board_loading: false,
-            update_checking: false,
-            update_status: String::new(),
-            update_release: None,
-            update_install: None,
-            update_busy: false,
-            update_percent: 0,
-            update_later: false,
+            update: UpdateState::default(),
             install_state: InstallState::Unsupported,
             install_message: String::new(),
             installing: false,
@@ -1360,13 +1351,8 @@ impl NeuroApp {
     // ---- Auto-update & Windows installer -------------------------------------------------------
 
     pub fn init_install_and_update(&mut self) {
-        self.p2.update_install = installer::detect_update_install();
-        if let Some(ref ui) = self.p2.update_install {
-            if ui.self_update {
-                installer::cleanup(&ui.file);
-            }
-        }
-        let (st, msg) = installer::install_status();
+        self.p2.update.start();
+        let (st, msg) = install_flow::status();
         self.p2.install_state = st;
         self.p2.install_message = msg;
         let suppress = std::env::var_os("NK_GPUI_SCREEN").is_some();
@@ -1374,7 +1360,7 @@ impl NeuroApp {
     }
 
     pub fn refresh_install_state(&mut self) {
-        let (st, msg) = installer::install_status();
+        let (st, msg) = install_flow::status();
         self.p2.install_state = st;
         self.p2.install_message = msg;
     }
@@ -1388,37 +1374,24 @@ impl NeuroApp {
     pub fn install_now(&mut self) {
         #[cfg(windows)]
         {
-            if self.p2.installing || !installer::can_install(self.p2.install_state) {
+            if self.p2.installing {
                 return;
             }
-            let (Some(t), Ok(src)) = (installer::target(), std::env::current_exe()) else {
-                self.show_toast("Couldn't find where to install.");
-                return;
-            };
-            let replace = match (installer::replaceable(), &t.test_root) {
-                (Some(old), None) => {
-                    let yes = installer::message_box(
-                        &format!(
-                            "\"{}\" (the older app) is installed.\n\nRemove it and install this one instead? Its own settings are removed with it.",
-                            old.display_name
-                        ),
-                        "Install Neuro Karaoke Player",
-                        true,
-                    );
-                    if !yes {
-                        self.show_toast("Not installed: the older app is still there.");
-                        return;
+            let plan = match install_flow::plan() {
+                Ok(plan) => plan,
+                Err(notice) => {
+                    if !notice.is_empty() {
+                        self.show_toast(notice);
                     }
-                    Some(old)
+                    return;
                 }
-                _ => None,
             };
             self.p2.installing = true;
             self.p2.install_offer = false;
             let tx = self.p2.tx.clone();
             let _ = std::thread::Builder::new().name("nk-gpui-install".into()).spawn(move || {
-                let res = installer::stage_and_finish(&t, &src, replace);
-                let _ = tx.send(P2Msg::InstallDone { target: t, res });
+                let res = install_flow::run(&plan);
+                let _ = tx.send(P2Msg::InstallDone { plan, res });
             });
         }
     }
@@ -1428,71 +1401,35 @@ impl NeuroApp {
     }
 
     pub fn check_for_updates_ex(&mut self, manual: bool) {
-        if self.p2.update_checking || self.p2.update_busy {
-            return;
-        }
-        self.p2.update_checking = true;
-        if manual {
-            self.p2.update_status = "Checking…".into();
-        }
-        let target = self
-            .p2
-            .update_install
-            .as_ref()
-            .map(|i| i.target)
-            .unwrap_or(if cfg!(windows) {
-                UpdateTarget::Windows
-            } else if cfg!(target_os = "macos") {
-                UpdateTarget::Mac
-            } else {
-                UpdateTarget::AppImage
-            });
+        let Some(install) = self.p2.update.begin_check(manual) else { return };
         let client = self.client.clone();
         let tx = self.p2.tx.clone();
         let _ = std::thread::Builder::new().name("nk-gpui-upd".into()).spawn(move || {
-            let cur = Version::parse(env!("CARGO_PKG_VERSION")).unwrap_or(Version(1, 9, 0));
-            let res = client
-                .get_json(update::FEED_URL)
-                .and_then(|v| update::pick(&v, cur, target))
-                .map_err(|e| e.to_string());
+            let res = update_flow::find(&client, &install);
             let _ = tx.send(P2Msg::UpdateChecked { manual, res });
         });
     }
 
     pub fn update_later(&mut self) {
-        self.p2.update_later = true;
+        self.p2.update.later();
     }
 
     pub fn update_accept(&mut self) {
-        if self.p2.update_busy {
-            return;
-        }
-        let Some(found) = self.p2.update_release.clone() else { return };
-        let Some(inst) = self.p2.update_install.clone() else {
-            let _ = webbrowser::open(&found.page_url);
-            self.p2.update_later = true;
-            return;
-        };
-        if !inst.self_update {
-            if webbrowser::open(&found.page_url).is_err() {
-                self.show_toast("Couldn't open the download page.");
-                return;
+        match self.p2.update.accept() {
+            update_flow::Accept::Nothing => {}
+            update_flow::Accept::Notice(notice) => self.show_toast(notice),
+            update_flow::Accept::Download(install, found) => {
+                let client = self.client.clone();
+                let tx = self.p2.tx.clone();
+                let _ = std::thread::Builder::new().name("nk-gpui-upd-dl".into()).spawn(move || {
+                    let tx_p = tx.clone();
+                    let res = update_flow::download_and_swap(&client, &install, &found, &mut move |pct| {
+                        let _ = tx_p.send(P2Msg::UpdateProgress(pct));
+                    });
+                    let _ = tx.send(P2Msg::UpdateSwapped(res));
+                });
             }
-            self.p2.update_later = true;
-            return;
         }
-        self.p2.update_busy = true;
-        self.p2.update_percent = 0;
-        self.p2.update_status = "Downloading… 0%".into();
-        let client = self.client.clone();
-        let tx = self.p2.tx.clone();
-        let _ = std::thread::Builder::new().name("nk-gpui-upd-dl".into()).spawn(move || {
-            let tx_p = tx.clone();
-            let res = installer::download_and_swap(&client, &inst, &found, &mut move |pct| {
-                let _ = tx_p.send(P2Msg::UpdateProgress(pct));
-            });
-            let _ = tx.send(P2Msg::UpdateSwapped(res));
-        });
     }
 
     // ---- Polling Phase 2 messages & OS media keys ----------------------------------------------
@@ -1857,77 +1794,22 @@ impl NeuroApp {
                     }
                 }
                 P2Msg::UpdateChecked { manual, res } => {
-                    self.p2.update_checking = false;
-                    match res {
-                        Ok(Some(rel)) => {
-                            self.p2.update_status = format!("Version {} is ready.", rel.version);
-                            self.p2.update_release = Some(rel);
-                            if manual {
-                                self.p2.update_later = false;
-                            }
-                        }
-                        Ok(None) => {
-                            self.p2.update_status = "You have the latest version.".to_owned();
-                            self.p2.update_release = None;
-                        }
-                        Err(e) => {
-                            if manual {
-                                self.p2.update_status = format!("Couldn't check for updates: {e}");
-                            }
-                        }
-                    }
+                    self.p2.update.checked(manual, res);
                 }
                 P2Msg::UpdateProgress(pct) => {
-                    self.p2.update_percent = pct;
-                    self.p2.update_status = format!("Downloading… {pct}%");
+                    self.p2.update.percent = pct;
                 }
-                P2Msg::UpdateSwapped(res) => {
-                    let file = self.p2.update_install.as_ref().map(|i| i.file.clone());
-                    match (res, file) {
-                        (Ok(()), Some(f)) => match installer::launch_after_exit(&f) {
-                            Ok(()) => {
-                                self.quitting = true;
-                            }
-                            Err(e) => {
-                                self.p2.update_busy = false;
-                                self.p2.update_status = format!("Update failed: {e}");
-                                self.show_toast(format!("Update failed: {e}"));
-                            }
-                        },
-                        (Err(e), _) => {
-                            self.p2.update_busy = false;
-                            self.p2.update_status = format!("Update failed: {e}");
-                            self.show_toast(format!("Update failed: {e}"));
-                        }
-                        (Ok(()), None) => {
-                            self.p2.update_busy = false;
-                        }
-                    }
-                }
-                P2Msg::InstallDone { target, res } => {
+                P2Msg::UpdateSwapped(res) => match self.p2.update.installed(res) {
+                    Ok(()) => self.quitting = true,
+                    Err(notice) => self.show_toast(notice),
+                },
+                #[cfg(windows)]
+                P2Msg::InstallDone { plan, res } => {
                     self.p2.installing = false;
-                    match res {
-                        Ok(()) => {
-                            if target.test_root.is_some() {
-                                self.show_toast(format!("Installed (test) in {}", target.dir.display()));
-                                self.refresh_install_state();
-                            } else {
-                                installer::message_box(
-                                    "Neuro Karaoke Player is installed. It will now start from the Start menu copy.",
-                                    "Install Neuro Karaoke Player",
-                                    false,
-                                );
-                                match installer::launch_after_exit(&target.exe) {
-                                    Ok(()) => self.quitting = true,
-                                    Err(e) => {
-                                        self.show_toast(format!("Installed, but couldn't restart: {e}"));
-                                        self.refresh_install_state();
-                                    }
-                                }
-                            }
-                        }
-                        Err(e) => {
-                            self.show_toast(format!("Install failed: {e}"));
+                    match install_flow::finished(&plan, res) {
+                        install_flow::Finished::Quit => self.quitting = true,
+                        install_flow::Finished::Notice(notice) => {
+                            self.show_toast(notice);
                             self.refresh_install_state();
                         }
                     }

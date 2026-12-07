@@ -4,7 +4,6 @@ mod app;
 mod assets;
 mod chrome;
 mod covers;
-mod installer;
 mod media_os;
 mod panels;
 mod phase2_screens;
@@ -342,17 +341,10 @@ impl Render for NeuroApp {
 
         // Floating Update Available banner OR First-run Install Offer banner (matching app.slint)
         let offer_banner = if !chrome_hidden {
-            if let Some(found) = self.p2.update_release.clone().filter(|_| !self.p2.update_later || self.p2.update_busy) {
-                let self_upd = self.p2.update_install.as_ref().is_some_and(|i| i.self_update);
-                let busy = self.p2.update_busy;
-                let detail = if busy {
-                    format!("Downloading… {}%", self.p2.update_percent)
-                } else if self_upd {
-                    "The app restarts when it's done.".to_owned()
-                } else {
-                    "Download it from the release page.".to_owned()
-                };
-                let btn_lbl = if self_upd { "Update now" } else { "Download" };
+            if let Some(offer) = self.p2.update.offer() {
+                let busy = offer.busy;
+                let detail = offer.detail;
+                let btn_lbl = offer.button;
                 Some(
                     div()
                         .id("update-offer-banner")
@@ -385,7 +377,7 @@ impl Render for NeuroApp {
                                         .text_size(px(14.0))
                                         .font_weight(FontWeight::BOLD)
                                         .text_color(c.text_primary)
-                                        .child(format!("Version {} is ready", found.version)),
+                                        .child(offer.title),
                                 )
                                 .child(div().text_size(px(12.0)).text_color(c.text_secondary).child(detail)),
                         )
@@ -622,8 +614,8 @@ impl Render for NeuroApp {
 fn main() {
     let start_time = Instant::now();
     let args: Vec<String> = std::env::args().collect();
-    if installer::wants_uninstall(&args) {
-        installer::run_uninstall();
+    if nk_logic::install::wants_uninstall(&args) {
+        nk_logic::install_flow::run_uninstall();
         return;
     }
     // Single-instance handover & `neurokaraoke://` deep-link forwarding (matching nk-app).
@@ -631,7 +623,7 @@ fn main() {
     let suppress_single_instance = std::env::var_os("NK_GPUI_SCREEN").is_some();
     if !suppress_single_instance {
         if let Some(path) = nk_core::paths::instance_file() {
-            if installer::hand_over(&path, &launch_msg) {
+            if nk_logic::install_flow::hand_over(&path, &launch_msg) {
                 return;
             }
         }

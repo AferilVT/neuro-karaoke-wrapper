@@ -25,7 +25,7 @@ souvlaki = { version = "0.9.3", default-features = false, features = ["use_zbus"
 png = { version = "0.18", optional = true }
 
 [features]
-shots = ["dep:png"]
+shots = ["dep:png", "nk-logic/test-feed"]
 
 [target.'cfg(unix)'.dependencies]
 libc = "0.2"

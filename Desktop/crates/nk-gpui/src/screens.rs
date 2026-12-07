@@ -4050,16 +4050,16 @@ fn render_settings(app: &NeuroApp, c: Colors, cx: &mut Context<NeuroApp>) -> imp
                 ))
                 .child(setting_row(
                     format!("Version {version}"),
-                    app.p2.update_status.clone(),
+                    app.p2.update.status.clone(),
                     div()
                         .flex()
                         .items_center()
                         .gap(px(8.0))
-                        .when_some(app.p2.update_release.clone(), |el, rel| {
-                            let self_upd = app.p2.update_install.as_ref().is_some_and(|i| i.self_update);
-                            let busy = app.p2.update_busy;
+                        .when_some(app.p2.update.release.clone(), |el, rel| {
+                            let self_upd = app.p2.update.self_update();
+                            let busy = app.p2.update.busy;
                             let lbl = if busy {
-                                format!("Downloading… {}%", app.p2.update_percent)
+                                format!("Downloading… {}%", app.p2.update.percent)
                             } else if self_upd {
                                 format!("Update to v{}", rel.version)
                             } else {
@@ -4097,7 +4097,7 @@ fn render_settings(app: &NeuroApp, c: Colors, cx: &mut Context<NeuroApp>) -> imp
                                 .text_color(c.bg_primary)
                                 .cursor_pointer()
                                 .hover(move |s| s.bg(c.primary_light))
-                                .child(if app.p2.update_checking { "Checking…" } else { "Check for updates" })
+                                .child(if app.p2.update.checking { "Checking…" } else { "Check for updates" })
                                 .on_mouse_down(MouseButton::Left, cx.listener(|this, _, _, cx| {
                                     this.check_for_updates();
                                     cx.notify();
@@ -4108,28 +4108,28 @@ fn render_settings(app: &NeuroApp, c: Colors, cx: &mut Context<NeuroApp>) -> imp
                 .into_any_element(),
         ))
         // Install on this PC (Windows per-user installer matching settings.slint)
-        .when(app.p2.install_state != crate::installer::InstallState::Unsupported, |el| {
+        .when(app.p2.install_state != nk_logic::install::InstallState::Unsupported, |el| {
             let st = app.p2.install_state;
             let installing = app.p2.installing;
             let title = match st {
-                crate::installer::InstallState::Installed => "Installed on this PC",
-                crate::installer::InstallState::OtherCopy => "Replace installed copy",
+                nk_logic::install::InstallState::Installed => "Installed on this PC",
+                nk_logic::install::InstallState::OtherCopy => "Replace installed copy",
                 _ => "Install on this PC",
             };
             let btn_lbl = if installing {
                 "Installing…"
-            } else if st == crate::installer::InstallState::OtherCopy {
+            } else if st == nk_logic::install::InstallState::OtherCopy {
                 "Replace"
             } else {
                 "Install"
             };
-            let can_act = crate::installer::can_install(st) && !installing;
+            let can_act = nk_logic::install::can_install(st) && !installing;
             el.child(section(
                 "Install",
                 setting_row(
                     title.to_owned(),
                     app.p2.install_message.clone(),
-                    if st == crate::installer::InstallState::Installed {
+                    if st == nk_logic::install::InstallState::Installed {
                         div()
                             .px(px(12.0))
                             .py(px(6.0))
