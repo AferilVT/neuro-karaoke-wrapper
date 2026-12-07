@@ -4921,6 +4921,7 @@ dependencies = [
  "libc",
  "nk-audio",
  "nk-core",
+ "nk-logic",
  "objc2 0.6.5",
  "png 0.18.1",
  "raw-window-handle",
@@ -4973,6 +4974,22 @@ dependencies = [
  "souvlaki",
  "webbrowser",
  "windows-sys 0.61.2",
+]
+
+[[package]]
+name = "nk-logic"
+version = "1.9.0"
+dependencies = [
+ "base64 0.22.1",
+ "dirs 6.0.0",
+ "libc",
+ "nk-audio",
+ "nk-core",
+ "objc2 0.6.5",
+ "serde_json",
+ "souvlaki",
+ "windows-sys 0.61.2",
+ "zbus",
 ]
 
 [[package]]

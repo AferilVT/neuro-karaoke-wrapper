@@ -1,0 +1,32 @@
+[package]
+name = "nk-logic"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+description = "UI-free app logic shared by the desktop front ends: state, queue, Listen Along, chat, installer, updater, OS integration."
+
+[dependencies]
+nk-audio = { version = "1.9.0", path = "../nk-audio" }
+nk-core = { version = "1.9.0", path = "../nk-core" }
+# OS media controls: SMTC on Windows, Now Playing on macOS, MPRIS on Linux (zbus: pure Rust,
+# no libdbus needed).
+souvlaki = { version = "0.9.3", default-features = false, features = ["use_zbus"] }
+
+[target.'cfg(unix)'.dependencies]
+libc = "0.2"
+dirs = "6"
+
+[target.'cfg(target_os = "linux")'.dependencies]
+# Asks the session bus whether the desktop shows tray icons (already pulled in by souvlaki).
+zbus = "5"
+
+[target.'cfg(target_os = "macos")'.dependencies]
+# Receives neurokaraoke:// links (Apple Events); already in the tree through the audio crates.
+objc2 = "0.6"
+
+[target.'cfg(windows)'.dependencies]
+windows-sys = { version = "0.61", features = ["Win32_Foundation", "Win32_Security", "Win32_System_Registry", "Win32_System_Time", "Win32_UI_Shell", "Win32_UI_WindowsAndMessaging"] }
+
+[dev-dependencies]
+base64 = "0.22"
+serde_json = "1.0.154"

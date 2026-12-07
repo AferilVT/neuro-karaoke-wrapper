@@ -1,18 +1,3 @@
-//! Testable app logic (no Slint types).
-pub mod bandle_state;
-pub mod chat_state;
-pub mod covers;
-pub mod image_queue;
-pub mod install;
-pub mod listen_host;
-pub mod listen_state;
-pub mod media;
-pub mod platform;
-pub mod playlist_view;
-pub mod profile_state;
-pub mod shortcuts;
-pub mod sleep_timer;
-pub mod song_menu;
-pub mod state;
-pub mod update;
-pub mod viz_gate;
+//! The Slint front end's logic now lives in `nk-logic`; re-exported so `nk_app::...` paths keep
+//! working until this crate is retired.
+pub use nk_logic::*;
