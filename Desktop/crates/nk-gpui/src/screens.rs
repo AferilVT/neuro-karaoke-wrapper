@@ -6,7 +6,7 @@ use crate::song_features::render_song_info;
 use crate::theme::{with_alpha, Colors};
 use crate::widgets::{
     artist_line, cover_box, cover_rect, format_count, format_ms, gradient_bar, icon, icon_button, section_title,
-    song_row, theme_chip, toggle_switch,
+    song_row, status_message, theme_chip, toggle_switch,
 };
 use gpui::prelude::FluentBuilder;
 use gpui::*;
@@ -79,7 +79,7 @@ fn render_home(app: &mut NeuroApp, c: Colors, cx: &mut Context<NeuroApp>) -> imp
         .as_ref()
         .and_then(|r| r.current.as_ref())
         .map(|s| s.title.clone())
-        .unwrap_or_else(|| if app.radio_loading { "Tuning in…".into() } else { "24/7 NeuroKaraoke Radio".into() });
+        .unwrap_or_else(|| if app.radio_loading { "Tuning in…".into() } else { app.radio_idle_title().into() });
     let radio_artist = radio_state
         .as_ref()
         .and_then(|r| r.current.as_ref())
@@ -570,7 +570,7 @@ fn render_setlists_grid(
                         ),
                 ),
         )
-        .child(if total == 0 {
+        .child(if total == 0 && (app.catalog_loading || app.catalog_error.is_none()) {
             div()
                 .flex_1()
                 .flex()
@@ -583,6 +583,16 @@ fn render_setlists_grid(
                     "No setlists available."
                 })
                 .into_any_element()
+        } else if total == 0 && app.catalog_error.is_some() {
+            status_message(
+                "setlists-retry",
+                "Couldn't load setlists",
+                c,
+                Some(Box::new(cx.listener(|this, _, _, cx| {
+                    this.start_catalog_load(std::time::Instant::now());
+                    cx.notify();
+                }))),
+            )
         } else {
             uniform_list(
                 "setlists-grid",
@@ -2007,7 +2017,7 @@ fn render_radio(app: &mut NeuroApp, c: Colors, cx: &mut Context<NeuroApp>) -> im
                                         .as_ref()
                                         .and_then(|s| s.current.as_ref())
                                         .map(|c| c.title.clone())
-                                        .unwrap_or_else(|| "NeuroKaraoke 24/7 Radio".into()),
+                                        .unwrap_or_else(|| app.radio_idle_title().into()),
                                 ),
                         )
                         .when_some(state.as_ref().and_then(|s| s.current.as_ref()), |el, cur| {
@@ -2229,6 +2239,8 @@ fn render_now_playing(
     let locked = app.live_radio();
     let entity = cx.entity().downgrade();
 
+    let lyrics_from_lrclib =
+        app.lyrics.lyrics.as_ref().is_some_and(|l| l.source == lyrics::LyricsSource::Lrclib);
     let lyrics_col: AnyElement = if app.lyrics.status == LyricsStatus::Loading {
         div()
             .flex_1()
@@ -2274,6 +2286,12 @@ fn render_now_playing(
                         }
                     }))
             }))
+            // LRCLIB's terms ask for credit when its lyrics are shown.
+            .when(lyrics_from_lrclib, |el| {
+                el.child(
+                    div().pt(px(16.0)).text_size(px(12.0)).text_color(c.text_muted).child("Lyrics from LRCLIB"),
+                )
+            })
             .into_any_element()
     } else {
         div()
@@ -2727,7 +2745,13 @@ fn render_soundbites(app: &mut NeuroApp, c: Colors, cx: &mut Context<NeuroApp>) 
         .child(if soundbites_view.ui == ListUi::Loading {
             div().flex_1().flex().items_center().justify_center().text_color(c.text_muted).child("Loading soundbites…").into_any_element()
         } else if count == 0 {
-            div().flex_1().flex().items_center().justify_center().text_color(c.text_muted).child(soundbites_view.message.clone()).into_any_element()
+            let retry: Option<Box<dyn Fn(&MouseDownEvent, &mut Window, &mut App)>> = (soundbites_view.ui == ListUi::Failed).then(|| {
+                Box::new(cx.listener(|this, _, _, cx| {
+                    this.load_soundbites_page(true);
+                    cx.notify();
+                })) as Box<dyn Fn(&MouseDownEvent, &mut Window, &mut App)>
+            });
+            status_message("soundbites-retry", soundbites_view.message.clone(), c, retry)
         } else {
             uniform_list(
                 "sb-list",
@@ -2793,7 +2817,7 @@ fn render_soundbites(app: &mut NeuroApp, c: Colors, cx: &mut Context<NeuroApp>) 
                             .text_color(c.text_primary)
                             .cursor_pointer()
                             .hover(move |s| s.bg(c.bg_hover))
-                            .child(if app.soundbites.loading { "Loading…" } else { "Load more" })
+                            .child(if app.soundbites.loading { "Loading…".to_owned() } else if let Some(e) = soundbites_view.more_failed.as_ref() { format!("Couldn't load more: {e} · Retry") } else { "Load more".to_owned() })
                             .on_mouse_down(MouseButton::Left, cx.listener(|this, _, _, cx| {
                                 this.load_soundbites_page(false);
                                 cx.notify();
@@ -2937,7 +2961,13 @@ fn render_quotes(app: &mut NeuroApp, c: Colors, cx: &mut Context<NeuroApp>) -> i
         .child(if quotes_view.ui == ListUi::Loading {
             div().flex_1().flex().items_center().justify_center().text_color(c.text_muted).child("Loading quotes…").into_any_element()
         } else if count == 0 {
-            div().flex_1().flex().items_center().justify_center().text_color(c.text_muted).child(quotes_view.message.clone()).into_any_element()
+            let retry: Option<Box<dyn Fn(&MouseDownEvent, &mut Window, &mut App)>> = (quotes_view.ui == ListUi::Failed).then(|| {
+                Box::new(cx.listener(|this, _, _, cx| {
+                    this.load_quotes_page(true);
+                    cx.notify();
+                })) as Box<dyn Fn(&MouseDownEvent, &mut Window, &mut App)>
+            });
+            status_message("quotes-retry", quotes_view.message.clone(), c, retry)
         } else {
             let quotes = app.quotes.items.clone();
             div()
@@ -3037,7 +3067,7 @@ fn render_quotes(app: &mut NeuroApp, c: Colors, cx: &mut Context<NeuroApp>) -> i
                                     .text_color(c.text_primary)
                                     .cursor_pointer()
                                     .hover(move |s| s.bg(c.bg_hover))
-                                    .child(if app.quotes.loading { "Loading…" } else { "Load more" })
+                                    .child(if app.quotes.loading { "Loading…".to_owned() } else if let Some(e) = quotes_view.more_failed.as_ref() { format!("Couldn't load more: {e} · Retry") } else { "Load more".to_owned() })
                                     .on_mouse_down(MouseButton::Left, cx.listener(|this, _, _, cx| {
                                         this.load_quotes_page(false);
                                         cx.notify();
@@ -3152,7 +3182,13 @@ fn render_videos(app: &mut NeuroApp, c: Colors, cx: &mut Context<NeuroApp>) -> i
         .child(if videos_view.ui == ListUi::Loading {
             div().flex_1().flex().items_center().justify_center().text_color(c.text_muted).child("Loading videos…").into_any_element()
         } else if count == 0 {
-            div().flex_1().flex().items_center().justify_center().text_color(c.text_muted).child(videos_view.message.clone()).into_any_element()
+            let retry: Option<Box<dyn Fn(&MouseDownEvent, &mut Window, &mut App)>> = (videos_view.ui == ListUi::Failed).then(|| {
+                Box::new(cx.listener(|this, _, _, cx| {
+                    this.load_videos_page(true);
+                    cx.notify();
+                })) as Box<dyn Fn(&MouseDownEvent, &mut Window, &mut App)>
+            });
+            status_message("videos-retry", videos_view.message.clone(), c, retry)
         } else {
             uniform_list(
                 "videos-list",
@@ -3254,7 +3290,7 @@ fn render_videos(app: &mut NeuroApp, c: Colors, cx: &mut Context<NeuroApp>) -> i
                             .text_color(c.text_primary)
                             .cursor_pointer()
                             .hover(move |s| s.bg(c.bg_hover))
-                            .child(if app.videos.loading { "Loading…" } else { "Load more" })
+                            .child(if app.videos.loading { "Loading…".to_owned() } else if let Some(e) = videos_view.more_failed.as_ref() { format!("Couldn't load more: {e} · Retry") } else { "Load more".to_owned() })
                             .on_mouse_down(MouseButton::Left, cx.listener(|this, _, _, cx| {
                                 this.load_videos_page(false);
                                 cx.notify();
@@ -3684,7 +3720,21 @@ fn render_stats(app: &mut NeuroApp, c: Colors, cx: &mut Context<NeuroApp>) -> im
                 )
                 .into_any_element()
         } else {
-            div().text_color(c.text_muted).child(if app.stats_loading { "Loading stats…" } else { "No stats loaded." }).into_any_element()
+            match app.stats_error.clone() {
+                Some(e) if !app.stats_loading => status_message(
+                    "stats-retry",
+                    format!("Couldn't load stats: {e}"),
+                    c,
+                    Some(Box::new(cx.listener(|this, _, _, cx| {
+                        this.load_stats();
+                        cx.notify();
+                    }))),
+                ),
+                _ => div()
+                    .text_color(c.text_muted)
+                    .child(if app.stats_loading { "Loading stats…" } else { "Nothing yet." })
+                    .into_any_element(),
+            }
         })
 }
 
@@ -4174,7 +4224,7 @@ fn render_settings(app: &NeuroApp, c: Colors, cx: &mut Context<NeuroApp>) -> imp
         .child(section(
             "About",
             setting_row(
-                format!("Neuro Karaoke Player {version} (GPUI)"),
+                format!("Neuro Karaoke Player {version}"),
                 "Free software under the GNU GPL v3. Songs, lyrics and art come from neurokaraoke.com.".to_owned(),
                 div()
                     .id("st-open-site")

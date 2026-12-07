@@ -157,6 +157,7 @@ pub struct NeuroApp {
     pub stats_range: StatsRange,
     pub stats_data: Option<Dashboard>,
     pub stats_loading: bool,
+    pub stats_error: Option<String>,
 
     // Navigation & overlays
     pub screen: Screen,
@@ -363,6 +364,7 @@ impl NeuroApp {
             stats_range: StatsRange::Week,
             stats_data: None,
             stats_loading: false,
+            stats_error: None,
             screen: Screen::Home,
             sidebar_collapsed: false,
             sidebar_hover_tip: None,
@@ -1103,9 +1105,11 @@ impl NeuroApp {
                 Action::Reconnect(delay) => {
                     self.buffering = true;
                     self.radio_retry_at = Some(Instant::now() + delay);
+                    self.show_toast("Reconnecting…");
                 }
                 Action::Advance(None) if self.state.is_radio() => {
                     self.player_stopped();
+                    self.show_toast("Radio connection lost.");
                     self.playback_error = Some("Lost the radio stream. Press play to try again.".into());
                 }
                 Action::Advance(Some(_)) => {
@@ -1330,8 +1334,12 @@ impl NeuroApp {
                 BgMsg::StatsLoaded { range, data } => {
                     if range == self.stats_range {
                         self.stats_loading = false;
-                        if let Ok(d) = data {
-                            self.stats_data = Some(d);
+                        match data {
+                            Ok(d) => {
+                                self.stats_data = Some(d);
+                                self.stats_error = None;
+                            }
+                            Err(e) => self.stats_error = Some(e),
                         }
                     }
                 }
@@ -1368,6 +1376,12 @@ impl NeuroApp {
         } else {
             self.state.queue.current()
         }
+    }
+
+    /// The radio title when nothing is on air: offline (server says so, or it can't be reached).
+    pub fn radio_idle_title(&self) -> &'static str {
+        let offline = self.radio_state.as_ref().map_or(self.radio_error.is_some(), |r| r.offline);
+        if offline { "Radio offline" } else { "NeuroKaraoke Radio" }
     }
 
     pub fn live_radio(&self) -> bool {

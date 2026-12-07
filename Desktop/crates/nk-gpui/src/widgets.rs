@@ -557,3 +557,38 @@ pub fn format_count(n: u64) -> String {
     }
     out
 }
+
+/// What a list shows instead of rows: loading, empty, or failed. With `retry` a Retry button sits
+/// under the message (as in the Slint app's failed states).
+pub fn status_message(
+    id: &'static str,
+    text: impl Into<SharedString>,
+    c: Colors,
+    retry: Option<Box<dyn Fn(&MouseDownEvent, &mut Window, &mut App) + 'static>>,
+) -> AnyElement {
+    div()
+        .flex_1()
+        .flex()
+        .flex_col()
+        .items_center()
+        .justify_center()
+        .gap(px(12.0))
+        .child(div().max_w(px(520.0)).text_center().text_color(c.text_muted).child(text.into()))
+        .when_some(retry, |el, cb| {
+            el.child(
+                div()
+                    .id(id)
+                    .px(px(18.0))
+                    .py(px(7.0))
+                    .rounded(px(18.0))
+                    .bg(c.bg_elevated)
+                    .text_size(px(13.0))
+                    .text_color(c.text_primary)
+                    .cursor_pointer()
+                    .hover(move |s| s.bg(c.bg_hover))
+                    .child("Retry")
+                    .on_mouse_down(MouseButton::Left, move |ev, w, cx| cb(ev, w, cx)),
+            )
+        })
+        .into_any_element()
+}
