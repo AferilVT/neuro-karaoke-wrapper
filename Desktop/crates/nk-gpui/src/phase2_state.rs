@@ -664,7 +664,7 @@ impl NeuroApp {
     }
 
     pub fn toggle_favorite_current(&mut self) {
-        let Some(song) = self.queue.current().cloned() else { return };
+        let Some(song) = self.now_song().cloned() else { return };
         self.toggle_favorite_song(song);
     }
 
@@ -748,7 +748,7 @@ impl NeuroApp {
             return;
         }
         songs.reverse();
-        self.queue.set_shuffle(false);
+        self.state.queue.set_shuffle(false);
         self.play_list(songs, 0);
     }
 
@@ -984,9 +984,14 @@ impl NeuroApp {
         self.p2.listen_viewing_room = false;
         self.p2.listen_leave_confirm = None;
         self.p2.room_picker_open = false;
-        self.live_radio = false;
+        // Back to the queue, which was kept while in the room; play starts its current song.
+        self.state.leave_room();
+        self.state.detach();
+        self.external_song = None;
+        self.has_track = false;
         self.engine.pause();
         self.playing = false;
+        self.buffering = false;
         self.refresh_tray();
         self.sync_tap();
     }
@@ -1239,10 +1244,12 @@ impl NeuroApp {
             return;
         }
         let song = rs.to_song();
-        let same_url = self.queue.current().is_some_and(|c| c.audio_url == song.audio_url);
-        self.live_radio = true;
+        let same_url =
+            self.state.is_room() && self.external_song.as_ref().is_some_and(|c| c.audio_url == song.audio_url);
+        self.state.enter_room();
+        self.radio_retry_at = None;
         if !same_url {
-            self.queue.set_items(vec![song], 0);
+            self.external_song = Some(song);
             self.load_current_track_with(false, pb.playing);
             if pb.position_ms > 2_000 {
                 self.engine.seek(pb.position_ms);

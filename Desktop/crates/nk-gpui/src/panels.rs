@@ -14,14 +14,13 @@ const BAND_LABELS: [&str; 10] = ["31", "62", "125", "250", "500", "1k", "2k", "4
 
 /// Exact 1:1 port of `components/queue_panel.slint`: 380px slide-over right panel on `bg-secondary`.
 pub fn render_queue_panel(app: &mut NeuroApp, c: Colors, cx: &mut Context<NeuroApp>) -> impl IntoElement {
-    let now = app.queue.current().cloned();
+    let now = app.now_song().cloned();
     let q_px = app.cover_px(40);
     let now_cover = now
         .as_ref()
         .and_then(|s| s.cover_url.as_deref())
         .and_then(|u| app.covers.get_or_request(u, q_px, false));
-    let upcoming_indices = app.queue.upcoming();
-    let up_count = upcoming_indices.len();
+    let up_count = app.state.queue_rows().len();
 
     div()
         .id("queue-panel")
@@ -143,7 +142,7 @@ pub fn render_queue_panel(app: &mut NeuroApp, c: Colors, cx: &mut Context<NeuroA
                             .hover(move |s| s.bg(c.bg_hover).text_color(c.text_primary))
                             .child("Clear")
                             .on_mouse_down(MouseButton::Left, cx.listener(|this, _, _, cx| {
-                                this.queue.clear_upcoming();
+                                this.state.queue.clear_upcoming();
                                 cx.notify();
                             })),
                     )
@@ -161,20 +160,24 @@ pub fn render_queue_panel(app: &mut NeuroApp, c: Colors, cx: &mut Context<NeuroA
                 "queue-upcoming-list",
                 up_count,
                 cx.processor(move |this, range: Range<usize>, _window, cx| {
-                    let up = this.queue.upcoming();
+                    let up = this.state.queue_rows();
                     let n = up.len();
+                    // Rows before `offset` are the queue's resume point, not movable.
+                    let offset = n - this.state.queue.upcoming().len();
                     let mut rows = Vec::with_capacity(range.len());
                     for pos in range {
                         let Some(&item_idx) = up.get(pos) else { continue };
-                        let Some(song) = this.queue.items().get(item_idx).cloned() else { continue };
+                        let Some(song) = this.state.queue.items().get(item_idx).cloned() else { continue };
                         let q_px = this.cover_px(40);
                         let thumb = song
                             .cover_url
                             .as_deref()
                             .and_then(|u| this.covers.get_or_request(u, q_px, false));
                         let grp: SharedString = format!("qi-{pos}").into();
-                        let is_first = pos == 0;
-                        let is_last = pos + 1 >= n;
+                        let fixed = pos < offset;
+                        let is_first = fixed || pos == offset;
+                        let is_last = fixed || pos + 1 >= n;
+                        let up_pos = pos.saturating_sub(offset);
 
                         rows.push(
                             div()
@@ -190,10 +193,8 @@ pub fn render_queue_panel(app: &mut NeuroApp, c: Colors, cx: &mut Context<NeuroA
                                 .cursor_pointer()
                                 .hover(move |s| s.bg(c.bg_hover))
                                 .on_mouse_down(MouseButton::Left, cx.listener(move |this, _, _, cx| {
-                                    if this.queue.jump_to(item_idx).is_some() {
-                                        this.load_current_track(false);
-                                        cx.notify();
-                                    }
+                                    this.play_queued(item_idx);
+                                    cx.notify();
                                 }))
                                 .child(cover_box(thumb, 40.0, 8.0, c))
                                 .child(
@@ -245,7 +246,7 @@ pub fn render_queue_panel(app: &mut NeuroApp, c: Colors, cx: &mut Context<NeuroA
                                                         MouseButton::Left,
                                                         cx.listener(move |this, _, _, cx| {
                                                             cx.stop_propagation();
-                                                            this.queue.move_upcoming(pos, pos - 1);
+                                                            this.state.queue.move_upcoming(up_pos, up_pos - 1);
                                                             cx.notify();
                                                         }),
                                                     )
@@ -270,7 +271,7 @@ pub fn render_queue_panel(app: &mut NeuroApp, c: Colors, cx: &mut Context<NeuroA
                                                         MouseButton::Left,
                                                         cx.listener(move |this, _, _, cx| {
                                                             cx.stop_propagation();
-                                                            this.queue.move_upcoming(pos, pos + 1);
+                                                            this.state.queue.move_upcoming(up_pos, up_pos + 1);
                                                             cx.notify();
                                                         }),
                                                     )
@@ -296,7 +297,9 @@ pub fn render_queue_panel(app: &mut NeuroApp, c: Colors, cx: &mut Context<NeuroA
                                                     MouseButton::Left,
                                                     cx.listener(move |this, _, _, cx| {
                                                         cx.stop_propagation();
-                                                        this.queue.remove(item_idx);
+                                                        if !fixed {
+                                                            this.state.queue.remove(item_idx);
+                                                        }
                                                         cx.notify();
                                                     }),
                                                 ),

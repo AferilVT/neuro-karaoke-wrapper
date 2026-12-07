@@ -89,7 +89,7 @@ impl NeuroApp {
     }
 
     pub fn open_current_song_info(&mut self) {
-        let Some(cur) = self.queue.current().cloned() else { return };
+        let Some(cur) = self.now_song().cloned() else { return };
         if let Some(song) = self.resolve_song_for_info(&cur) {
             self.open_song_info(song);
         }
@@ -566,7 +566,7 @@ pub fn render_song_info(app: &mut NeuroApp, c: Colors, cx: &mut Context<NeuroApp
     let loading = app.song_info.loading;
     let error = app.song_info.error.clone();
     let detail = app.song_info.detail.clone();
-    let current_key = app.queue.current().map(|s| s.key().to_owned());
+    let current_key = app.now_song().map(|s| s.key().to_owned());
 
     let content: AnyElement = if loading {
         div()

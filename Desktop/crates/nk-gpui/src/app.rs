@@ -9,7 +9,7 @@ use gpui::*;
 use nk_audio::dsp::{Gains, PRESETS};
 use nk_audio::effects::EffectParams;
 use nk_audio::engine::{Engine, EngineHandle, PlayerEvent};
-use nk_audio::queue::{Queue, RepeatMode};
+use nk_audio::queue::RepeatMode;
 use nk_audio::sink::{AudioSink, CpalSink};
 use nk_audio::spectrum::{mirror, Analyzer, BARS};
 use nk_audio::tap::Tap;
@@ -31,6 +31,7 @@ use nk_core::paths;
 use nk_core::search::{SearchIndex, MAX_RESULTS};
 use nk_core::settings::{self, Settings};
 use nk_core::theme::ThemeMode;
+use nk_logic::state::{Action, AppState};
 use std::cell::Cell;
 use std::rc::Rc;
 use std::sync::mpsc::{self, Receiver, Sender};
@@ -129,7 +130,6 @@ pub struct NeuroApp {
     pub radio_state: Option<RadioState>,
     pub radio_loading: bool,
     pub radio_error: Option<String>,
-    pub live_radio: bool,
     pub last_radio_poll: Instant,
 
     // Explore
@@ -184,15 +184,20 @@ pub struct NeuroApp {
     pub toast: Option<(String, Instant)>,
 
     // Playback state
-    pub queue: Queue<Song>,
-    pub current_load_id: u64,
+    /// Queue, radio/room source and the engine's current load (shared with the Slint app).
+    pub state: AppState,
+    /// The radio's or room's song while one of them plays (the queue is kept meanwhile).
+    pub external_song: Option<Song>,
+    /// Something is loaded in the engine (false once the queue has finished).
+    pub has_track: bool,
+    /// When to reconnect a dropped radio stream.
+    pub radio_retry_at: Option<Instant>,
     pub playing: bool,
     pub buffering: bool,
     pub position_ms: u64,
     pub duration_ms: u64,
     pub seek_guard: Option<(u64, Instant)>,
     pub play_counter: PlayCounter,
-    pub crossfaded_from: u64,
     pub volume: f32,
     pub muted_prev_volume: Option<f32>,
     pub playback_error: Option<String>,
@@ -348,7 +353,6 @@ impl NeuroApp {
             radio_state: None,
             radio_loading: true,
             radio_error: None,
-            live_radio: false,
             last_radio_poll: Instant::now(),
             explore_sort: ExploreSort::Updated,
             explore_query: String::new(),
@@ -395,15 +399,16 @@ impl NeuroApp {
             song_menu: None,
             song_info: SongInfoState::default(),
             toast: None,
-            queue: Queue::new(0x9E37_79B9_7F4A_7C15),
-            current_load_id: 0,
+            state: AppState::default(),
+            external_song: None,
+            has_track: false,
+            radio_retry_at: None,
             playing: false,
             buffering: false,
             position_ms: 0,
             duration_ms: 0,
             seek_guard: None,
             play_counter: PlayCounter::default(),
-            crossfaded_from: 0,
             volume,
             muted_prev_volume: None,
             playback_error: None,
@@ -848,6 +853,7 @@ impl NeuroApp {
                         dirty |= app.covers.poll();
                         dirty |= app.tick_visualizer();
                         dirty |= app.tick_sleep_timer();
+                        dirty |= app.tick_radio_retry();
                         dirty |= app.tick_toast();
                         if (app.p2.chat_open || app.p2.listen_room.is_some()) && app.covers.has_animated_emotes() {
                             dirty = true;
@@ -862,7 +868,7 @@ impl NeuroApp {
                             cx.quit();
                             return;
                         }
-                        if (app.live_radio || app.screen == Screen::Radio || app.screen == Screen::Home)
+                        if (app.state.is_radio() || app.screen == Screen::Radio || app.screen == Screen::Home)
                             && app.last_radio_poll.elapsed() > Duration::from_secs(15)
                         {
                             app.start_radio_fetch();
@@ -1035,7 +1041,7 @@ impl NeuroApp {
     }
 
     pub fn refresh_tray(&self) {
-        let now_song = self.queue.current();
+        let now_song = self.now_song();
         let win_title = match now_song {
             Some(s) => {
                 let art = crate::widgets::artist_line(s);
@@ -1059,7 +1065,7 @@ impl NeuroApp {
             t.update(TraySnapshot {
                 tooltip,
                 playing: self.playing,
-                can_skip: !self.live_radio && self.p2.listen_room.is_none(),
+                can_skip: !self.state.is_external() && self.p2.listen_room.is_none(),
                 close_to_tray: self.settings.close_to_tray,
                 always_on_top: self.settings.always_on_top,
                 sleep_left: (!sleep_lbl.is_empty()).then_some(sleep_lbl),
@@ -1113,110 +1119,146 @@ impl NeuroApp {
     fn poll_audio(&mut self) -> bool {
         let mut dirty = false;
         while let Ok(ev) = self.audio_rx.try_recv() {
-            if ev.id() != self.current_load_id {
+            if ev.id() != self.state.current_id {
                 continue;
             }
             dirty = true;
-            match ev {
-                PlayerEvent::Loading { .. } => {
+            // In a room the leader moves the room on; everyone else waits for the server.
+            if self.state.is_room() {
+                if let PlayerEvent::Ended { .. } = ev {
+                    self.player_stopped();
+                    if self.listen_controls().is_leader {
+                        self.listen_send_cmd(nk_core::listen::Command::AutoAdvance);
+                    }
+                    continue;
+                }
+            }
+            let error = match &ev {
+                PlayerEvent::Error { message, .. } => Some(message.clone()),
+                _ => None,
+            };
+            match self.state.on_event(&ev) {
+                Action::None => {}
+                Action::Reconnect(delay) => {
                     self.buffering = true;
-                    self.playback_error = None;
+                    self.radio_retry_at = Some(Instant::now() + delay);
                 }
-                PlayerEvent::Playing { .. } => {
-                    self.buffering = false;
-                    self.playing = true;
-                    self.playback_error = None;
-                    if let Some(m) = self.os_media.as_mut() {
-                        m.set_playback(true, (!self.live_radio).then_some(self.position_ms));
-                    }
-                    self.discord_refresh();
-                    self.refresh_tray();
-                    self.sync_tap();
+                Action::Advance(None) if self.state.is_radio() => {
+                    self.player_stopped();
+                    self.playback_error = Some("Lost the radio stream. Press play to try again.".into());
                 }
-                PlayerEvent::Paused { .. } => {
-                    self.buffering = false;
-                    self.playing = false;
-                    if let Some(m) = self.os_media.as_mut() {
-                        m.set_playback(false, (!self.live_radio).then_some(self.position_ms));
-                    }
-                    self.discord_refresh();
-                    self.refresh_tray();
-                    self.sync_tap();
-                }
-                PlayerEvent::Position { id, ms, duration_ms } => {
-                    if let Some((target, until)) = self.seek_guard {
-                        let near = (ms as i64 - target as i64).abs() < 1_500;
-                        if near || Instant::now() >= until {
-                            self.seek_guard = None;
-                        } else {
-                            continue;
-                        }
-                    }
-                    self.buffering = false;
-                    self.position_ms = ms;
-                    if let Some(d) = duration_ms.filter(|&d| d > 0) {
-                        self.duration_ms = d;
-                    }
-                    // Report play count & listening rewards once >= 30s played (exact nk-app logic)
-                    if !self.live_radio && self.p2.listen_room.is_none() {
-                        if let Some(song_id) = self
-                            .queue
-                            .current()
-                            .filter(|s| !s.is_soundbite())
-                            .and_then(|s| s.server_id.clone())
-                        {
-                            if self.play_counter.due(id, ms) {
-                                let client = self.client.clone();
-                                let who = self.p2.who();
-                                let _ = std::thread::Builder::new().name("nk-gpui-playcnt".into()).spawn(move || {
-                                    let _ = plays::report_play(&client, &song_id, &who);
-                                });
-                            }
-                        }
-                    }
-                    // Automatic crossfade before natural end of track (exact nk-app logic)
-                    let fade_ms = self.crossfade_secs as u64 * 1000;
-                    let total_dur = duration_ms.filter(|&d| d > 0).unwrap_or(self.duration_ms);
-                    const CROSSFADE_LEAD_MS: u64 = 1_500;
-                    if fade_ms > 0
-                        && self.playing
-                        && !self.live_radio
-                        && self.p2.listen_room.is_none()
-                        && self.crossfaded_from != id
-                        && total_dur >= 2 * fade_ms
-                        && ms + fade_ms + CROSSFADE_LEAD_MS >= total_dur
-                    {
-                        self.crossfaded_from = id;
-                        if self.queue.next().is_some() {
-                            self.load_current_track_with(true, true);
-                        }
+                Action::Advance(Some(_)) => {
+                    self.load_current_track(false);
+                    if let Some(message) = error {
+                        self.playback_error = Some(format!("Skipped: {message}"));
                     }
                 }
-                PlayerEvent::Ended { .. } => {
-                    self.buffering = false;
-                    self.playing = false;
-                    self.discord_refresh();
-                    self.refresh_tray();
-                    self.sync_tap();
-                    if self.p2.listen_room.is_some() {
-                        if self.listen_controls().is_leader {
-                            self.listen_send_cmd(nk_core::listen::Command::AutoAdvance);
-                        }
-                    } else if !self.live_radio {
-                        self.play_next();
-                    }
+                Action::Advance(None) => {
+                    // The queue finished (or every song in it failed).
+                    self.has_track = false;
+                    self.player_stopped();
+                    self.playback_error = error;
                 }
-                PlayerEvent::Error { message, .. } => {
-                    self.buffering = false;
-                    self.playing = false;
-                    self.playback_error = Some(message);
-                    self.discord_refresh();
-                    self.refresh_tray();
-                    self.sync_tap();
-                }
+                Action::Update => self.on_player_update(ev),
             }
         }
         dirty
+    }
+
+    /// Playback stopped by itself (end of queue, lost stream, room song ended).
+    fn player_stopped(&mut self) {
+        self.buffering = false;
+        self.playing = false;
+        if let Some(m) = self.os_media.as_mut() {
+            m.set_playback(false, None);
+        }
+        self.discord_refresh();
+        self.refresh_tray();
+        self.sync_tap();
+    }
+
+    fn on_player_update(&mut self, ev: PlayerEvent) {
+        let external = self.state.is_external();
+        match ev {
+            PlayerEvent::Loading { .. } => {
+                self.buffering = true;
+                self.playback_error = None;
+            }
+            PlayerEvent::Playing { .. } => {
+                self.buffering = false;
+                self.playing = true;
+                self.playback_error = None;
+                if let Some(m) = self.os_media.as_mut() {
+                    m.set_playback(true, (!self.state.is_radio()).then_some(self.position_ms));
+                }
+                self.discord_refresh();
+                self.refresh_tray();
+                self.sync_tap();
+            }
+            PlayerEvent::Paused { .. } => {
+                self.buffering = false;
+                self.playing = false;
+                if let Some(m) = self.os_media.as_mut() {
+                    m.set_playback(false, (!self.state.is_radio()).then_some(self.position_ms));
+                }
+                self.discord_refresh();
+                self.refresh_tray();
+                self.sync_tap();
+            }
+            PlayerEvent::Position { id, ms, duration_ms } => {
+                if let Some((target, until)) = self.seek_guard {
+                    let near = (ms as i64 - target as i64).abs() < 1_500;
+                    if near || Instant::now() >= until {
+                        self.seek_guard = None;
+                    } else {
+                        return;
+                    }
+                }
+                self.buffering = false;
+                self.position_ms = ms;
+                if let Some(d) = duration_ms.filter(|&d| d > 0) {
+                    self.duration_ms = d;
+                }
+                // Play counts and listening rewards: queue songs the server knows, after 30 s.
+                if !external && self.has_track {
+                    if let Some(song_id) =
+                        self.state.queue.current().filter(|s| !s.is_soundbite()).and_then(|s| s.server_id.clone())
+                    {
+                        if self.play_counter.due(id, ms) {
+                            let client = self.client.clone();
+                            let who = self.p2.who();
+                            let _ = std::thread::Builder::new().name("nk-gpui-playcnt".into()).spawn(move || {
+                                let _ = plays::report_play(&client, &song_id, &who);
+                            });
+                        }
+                    }
+                }
+                if self.playing {
+                    let fade_ms = self.crossfade_secs as u64 * 1000;
+                    if self.state.crossfade_due(ms, self.duration_ms, fade_ms).is_some() {
+                        self.load_current_track_with(true, true);
+                    }
+                }
+            }
+            PlayerEvent::Ended { .. } => self.player_stopped(),
+            PlayerEvent::Error { message, .. } => {
+                self.player_stopped();
+                self.playback_error = Some(message);
+            }
+        }
+    }
+
+    /// A dropped radio stream reconnects after a short wait (see `Action::Reconnect`).
+    fn tick_radio_retry(&mut self) -> bool {
+        let Some(at) = self.radio_retry_at else { return false };
+        if Instant::now() < at {
+            return false;
+        }
+        self.radio_retry_at = None;
+        if self.state.is_radio() {
+            self.load_current_track(false);
+        }
+        true
     }
 
     fn poll_bg(&mut self) -> bool {
@@ -1264,15 +1306,16 @@ impl NeuroApp {
                     self.radio_loading = false;
                     match res {
                         Ok(state) => {
-                            if self.live_radio {
+                            if self.state.is_radio() {
                                 if let Some(ref cur) = state.current {
-                                    let song = cur.to_song();
+                                    let mut song = cur.to_song();
+                                    song.audio_url = radio::stream_url().to_owned();
                                     let changed = self
-                                        .queue
-                                        .current()
+                                        .external_song
+                                        .as_ref()
                                         .is_none_or(|old| old.title != song.title || old.artist != song.artist);
                                     if changed {
-                                        self.queue.set_items(vec![song.clone()], 0);
+                                        self.external_song = Some(song.clone());
                                         if let Some(m) = self.os_media.as_mut() {
                                             m.set_song(Some(&song));
                                             m.set_playback(self.playing, None);
@@ -1409,11 +1452,25 @@ impl NeuroApp {
     }
 
     pub fn current_singer(&self) -> Singer {
-        self.queue.current().map(|s| s.singer).unwrap_or(Singer::Neuro)
+        self.now_song().map(|s| s.singer).unwrap_or(Singer::Neuro)
     }
 
     pub fn colors(&self) -> Colors {
         Colors::from_mode(self.theme_mode, self.current_singer())
+    }
+
+    /// The song the player bar shows: the radio's or the room's while one of them plays, else the
+    /// queue's current song.
+    pub fn now_song(&self) -> Option<&Song> {
+        if self.state.is_external() {
+            self.external_song.as_ref()
+        } else {
+            self.state.queue.current()
+        }
+    }
+
+    pub fn live_radio(&self) -> bool {
+        self.state.is_radio()
     }
 
     pub fn play_list(&mut self, songs: Vec<Song>, start: usize) {
@@ -1424,17 +1481,20 @@ impl NeuroApp {
             self.p2.listen_leave_confirm = Some(PendingLocalPlay::List(songs, start));
             return;
         }
-        self.live_radio = false;
-        self.queue.set_items(songs, start);
-        self.load_current_track(false);
+        if self.state.play_list(songs, start).is_some() {
+            self.external_song = None;
+            self.radio_retry_at = None;
+            self.load_current_track(false);
+        }
     }
 
+    /// Live radio. The queue stays as it was, to pick up again afterwards.
     pub fn play_radio(&mut self) {
         if self.p2.listen_room.is_some() {
             self.p2.listen_leave_confirm = Some(PendingLocalPlay::Radio);
             return;
         }
-        let song = self
+        let mut song = self
             .radio_state
             .as_ref()
             .and_then(|r| r.current.as_ref())
@@ -1442,11 +1502,11 @@ impl NeuroApp {
             .unwrap_or_else(|| Song {
                 title: "NeuroKaraoke Radio".into(),
                 artist: "24/7 Live Stream".into(),
-                audio_url: radio::stream_url().to_owned(),
                 ..Default::default()
             });
-        self.live_radio = true;
-        self.queue.set_items(vec![song], 0);
+        song.audio_url = self.state.start_radio();
+        self.external_song = Some(song);
+        self.radio_retry_at = None;
         self.load_current_track(false);
     }
 
@@ -1459,14 +1519,23 @@ impl NeuroApp {
         }
     }
 
+    /// Adds a song after the current one or at the end; starts it when nothing is left to play.
+    /// Never interrupts the radio or a room.
     pub fn enqueue_song(&mut self, song: Song, play_next: bool) {
-        let was_empty = self.queue.current().is_none() || self.live_radio;
-        if was_empty {
-            self.play_list(vec![song], 0);
-        } else if play_next {
-            self.queue.insert_next(song);
-        } else {
-            self.queue.push(song);
+        if self.state.enqueue(song, play_next, self.has_track).is_some() {
+            self.load_current_track(false);
+        }
+    }
+
+    /// Plays the queue's item `index` (a click in the queue panel); leaves the radio.
+    pub fn play_queued(&mut self, index: usize) {
+        if self.p2.listen_room.is_some() {
+            return;
+        }
+        if self.state.play_queued(index).is_some() {
+            self.external_song = None;
+            self.radio_retry_at = None;
+            self.load_current_track(false);
         }
     }
 
@@ -1474,22 +1543,24 @@ impl NeuroApp {
         self.load_current_track_with(allow_crossfade, true);
     }
 
+    /// Loads `now_song()` into the engine; fades into it when `allow_crossfade`, crossfade is on
+    /// and something is playing.
     pub fn load_current_track_with(&mut self, allow_crossfade: bool, start_playing: bool) {
-        let Some(song) = self.queue.current().cloned() else { return };
+        let Some(song) = self.now_song().cloned() else { return };
         self.position_ms = 0;
         self.duration_ms = song.duration_ms;
         self.seek_guard = None;
-        let was_playing = self.playing;
-        let fade_ms = if allow_crossfade && !self.live_radio {
+        let fade_ms = if allow_crossfade && !self.state.is_external() && self.playing && start_playing {
             self.crossfade_secs as u64 * 1000
         } else {
             0
         };
-        let is_crossfade = fade_ms > 0 && was_playing && start_playing;
+        let is_crossfade = fade_ms > 0;
         self.buffering = !is_crossfade;
         self.playing = start_playing;
         self.playback_error = None;
-        self.current_load_id = if is_crossfade {
+        self.has_track = true;
+        self.state.current_id = if is_crossfade {
             self.engine.crossfade(song.audio_url.clone(), fade_ms)
         } else {
             self.engine.load(song.audio_url.clone())
@@ -1503,7 +1574,7 @@ impl NeuroApp {
         }
         if let Some(m) = self.os_media.as_mut() {
             m.set_song(Some(&song));
-            m.set_playback(start_playing, (!self.live_radio).then_some(0));
+            m.set_playback(start_playing, (!self.state.is_radio()).then_some(0));
         }
         self.discord_refresh();
         self.refresh_tray();
@@ -1529,23 +1600,22 @@ impl NeuroApp {
     }
 
     pub fn toggle_play_pause(&mut self) {
-        if self.live_radio {
+        if self.state.is_radio() {
             if self.playing || self.buffering {
+                // Pausing a live stream stops it; play reconnects at the live point.
                 self.engine.stop();
-                self.playing = false;
-                self.buffering = false;
-                if let Some(m) = self.os_media.as_mut() {
-                    m.set_playback(false, None);
-                }
-                self.discord_refresh();
-                self.sync_tap();
+                self.state.detach();
+                self.radio_retry_at = None;
+                self.player_stopped();
             } else {
                 self.play_radio();
             }
             return;
         }
-        if self.queue.current().is_none() {
-            if let Some(first) = self.catalog.setlists.first() {
+        if !self.has_track {
+            if self.state.queue.current().is_some() {
+                self.load_current_track(false);
+            } else if let Some(first) = self.catalog.setlists.first() {
                 if !first.songs.is_empty() {
                     self.play_list(first.songs.clone(), 0);
                 }
@@ -1566,26 +1636,26 @@ impl NeuroApp {
     }
 
     pub fn play_next(&mut self) {
-        if !self.live_radio && self.queue.next().is_some() {
+        if self.state.skip(true).is_some() {
             self.load_current_track(true);
         }
     }
 
     pub fn play_previous(&mut self) {
-        if self.live_radio {
+        if self.state.is_external() {
             return;
         }
         if self.position_ms > 3_000 {
             self.seek_to(0);
             return;
         }
-        if self.queue.previous().is_some() {
+        if self.state.skip(false).is_some() {
             self.load_current_track(false);
         }
     }
 
     pub fn seek_to(&mut self, ms: u64) {
-        if self.live_radio {
+        if self.state.is_radio() {
             return;
         }
         let clamped = if self.duration_ms > 0 { ms.min(self.duration_ms) } else { ms };
@@ -1604,9 +1674,9 @@ impl NeuroApp {
 
     pub fn discord_refresh(&self) {
         let Some(d) = self.discord.as_ref() else { return };
-        let presence = self.queue.current().map(|song| {
+        let presence = self.now_song().map(|song| {
             let now_unix = SystemTime::now().duration_since(UNIX_EPOCH).map_or(0, |dt| dt.as_secs());
-            let dur_ms = if self.live_radio {
+            let dur_ms = if self.state.is_radio() {
                 0
             } else if self.duration_ms > 0 {
                 self.duration_ms
@@ -1660,17 +1730,17 @@ impl NeuroApp {
     }
 
     pub fn toggle_shuffle(&mut self) {
-        let next = !self.queue.shuffle();
-        self.queue.set_shuffle(next);
+        let next = !self.state.queue.shuffle();
+        self.state.queue.set_shuffle(next);
     }
 
     pub fn cycle_repeat(&mut self) {
-        let next = match self.queue.repeat() {
+        let next = match self.state.queue.repeat() {
             RepeatMode::Off => RepeatMode::All,
             RepeatMode::All => RepeatMode::One,
             RepeatMode::One => RepeatMode::Off,
         };
-        self.queue.set_repeat(next);
+        self.state.queue.set_repeat(next);
     }
 
     pub fn set_eq_enabled(&mut self, on: bool) {
@@ -1886,7 +1956,7 @@ impl NeuroApp {
             "f11" => {
                 if self.screen == Screen::NowPlaying {
                     self.np_fullscreen = !self.np_fullscreen;
-                } else if self.queue.current().is_some() {
+                } else if self.now_song().is_some() {
                     self.navigate(Screen::NowPlaying, window);
                     self.np_fullscreen = true;
                 }

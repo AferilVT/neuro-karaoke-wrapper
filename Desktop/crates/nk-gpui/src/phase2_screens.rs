@@ -27,7 +27,7 @@ pub fn render_library(app: &mut NeuroApp, c: Colors, cx: &mut Context<NeuroApp>)
     let tab = app.p2.lib_tab;
     let fav_count = app.p2.favorites.len();
     let pl_count = app.p2.lib_playlists.len();
-    let current_key = app.queue.current().map(|s| s.key().to_owned());
+    let current_key = app.now_song().map(|s| s.key().to_owned());
 
     let tab_btn = |id: &'static str, label: String, t: LibraryTab| {
         let active = tab == t;
@@ -339,7 +339,7 @@ fn render_lib_playlist_detail(
     cx: &mut Context<NeuroApp>,
 ) -> impl IntoElement {
     let pl_opt = app.p2.open_lib_playlist_data.clone();
-    let current_key = app.queue.current().map(|s| s.key().to_owned());
+    let current_key = app.now_song().map(|s| s.key().to_owned());
     let search_q = app.p2.lib_pl_search.clone();
     let search_focused = app.p2.active_input == ActiveInput::LibPlaylistSearch;
     let edit_modal = if app.p2.edit_pl_open {
@@ -519,7 +519,7 @@ fn render_lib_playlist_detail(
                                                 .child(icon("play", 18.0, c.bg_primary))
                                                 .child(div().text_size(px(14.0)).font_weight(FontWeight::BOLD).text_color(c.bg_primary).child("Play"))
                                                 .on_mouse_down(MouseButton::Left, cx.listener(move |this, _, _, cx| {
-                                                    this.queue.set_shuffle(false);
+                                                    this.state.queue.set_shuffle(false);
                                                     this.play_list(songs_play.clone(), 0);
                                                     cx.notify();
                                                 })),
@@ -562,7 +562,7 @@ fn render_lib_playlist_detail(
                                                 .child(icon("shuffle", 17.0, c.text_primary))
                                                 .child(div().text_size(px(13.0)).font_weight(FontWeight::MEDIUM).text_color(c.text_primary).child("Shuffle"))
                                                 .on_mouse_down(MouseButton::Left, cx.listener(move |this, _, _, cx| {
-                                                    this.queue.set_shuffle(true);
+                                                    this.state.queue.set_shuffle(true);
                                                     this.play_list(songs_shuf.clone(), 0);
                                                     cx.notify();
                                                 })),

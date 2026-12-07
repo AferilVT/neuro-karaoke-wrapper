@@ -38,7 +38,7 @@ const NAV_ITEMS: &[NavSpec] = &[
 /// Exact 1:1 port of `components/title_bar.slint`: 36px transparent bar on `bg-base`,
 /// centered status text over the page area, draggable region, Windows caption buttons.
 pub fn render_title_bar(app: &NeuroApp, c: Colors, window: &Window) -> impl IntoElement {
-    let status = match app.queue.current() {
+    let status = match app.now_song() {
         Some(s) => {
             let art = artist_line(s);
             if art.is_empty() { s.title.clone() } else { format!("{} — {art}", s.title) }
@@ -551,7 +551,7 @@ pub fn render_sidebar(app: &mut NeuroApp, c: Colors, cx: &mut Context<NeuroApp>)
 /// Exact 1:1 port of `components/player_bar.slint`: 84px floating `bg-primary` panel,
 /// left 28% track info, center transport + gradient seek bar, right 28% controls + volume.
 pub fn render_player_bar(app: &mut NeuroApp, c: Colors, cx: &mut Context<NeuroApp>) -> impl IntoElement {
-    let current = app.queue.current().cloned();
+    let current = app.now_song().cloned();
     let has_song = current.is_some();
     let bar_px = app.cover_px(56);
     let cover = current
@@ -559,9 +559,9 @@ pub fn render_player_bar(app: &mut NeuroApp, c: Colors, cx: &mut Context<NeuroAp
         .and_then(|s| s.cover_url.as_deref())
         .and_then(|u| app.covers.get_or_request(u, bar_px, false));
 
-    let locked = app.live_radio;
-    let shuffle = app.queue.shuffle();
-    let repeat = app.queue.repeat();
+    let locked = app.live_radio();
+    let shuffle = app.state.queue.shuffle();
+    let repeat = app.state.queue.repeat();
     let progress = if app.duration_ms > 0 {
         (app.position_ms as f32 / app.duration_ms as f32).clamp(0.0, 1.0)
     } else {

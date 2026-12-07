@@ -99,7 +99,7 @@ fn render_home(app: &mut NeuroApp, c: Colors, cx: &mut Context<NeuroApp>) -> imp
         .unwrap_or_else(|| "Radio".into());
 
     let recent_pl = app.catalog.setlists.first().cloned();
-    let current_key = app.queue.current().map(|s| s.key().to_owned());
+    let current_key = app.now_song().map(|s| s.key().to_owned());
 
     let thumb_px = app.cover_px(48);
     // Pre-fetch thumbnails for recent (first 5) & trending (first 8)
@@ -240,17 +240,17 @@ fn render_home(app: &mut NeuroApp, c: Colors, cx: &mut Context<NeuroApp>) -> imp
                         .gap(px(6.0))
                         .cursor_pointer()
                         .hover(move |s| s.bg(c.play_btn_hover_bg()))
-                        .child(icon(if app.live_radio && app.playing { "pause" } else { "play" }, 18.0, c.bg_primary))
+                        .child(icon(if app.live_radio() && app.playing { "pause" } else { "play" }, 18.0, c.bg_primary))
                         .child(
                             div()
                                 .text_size(px(14.0))
                                 .font_weight(FontWeight::BOLD)
                                 .text_color(c.bg_primary)
-                                .child(if app.live_radio && app.playing { "Listening" } else { "Listen live" }),
+                                .child(if app.live_radio() && app.playing { "Listening" } else { "Listen live" }),
                         )
                         .on_mouse_down(MouseButton::Left, cx.listener(|this, _, _, cx| {
                             cx.stop_propagation();
-                            if this.live_radio {
+                            if this.live_radio() {
                                 this.toggle_play_pause();
                             } else {
                                 this.play_radio();
@@ -723,7 +723,7 @@ fn render_setlist_detail(app: &mut NeuroApp, idx: usize, c: Colors, cx: &mut Con
     let hero_px = app.cover_px(148);
     let cover = pl.display_cover().and_then(|u| app.covers.get_or_request(u, hero_px, false));
     let song_count = pl.songs.len();
-    let current_key = app.queue.current().map(|s| s.key().to_owned());
+    let current_key = app.now_song().map(|s| s.key().to_owned());
 
     div()
         .size_full()
@@ -819,7 +819,7 @@ fn render_setlist_detail(app: &mut NeuroApp, idx: usize, c: Colors, cx: &mut Con
                                                 )
                                                 .on_mouse_down(MouseButton::Left, cx.listener(move |this, _, _, cx| {
                                                     if let Some(p) = this.catalog.setlists.get(idx) {
-                                                        this.queue.set_shuffle(false);
+                                                        this.state.queue.set_shuffle(false);
                                                         this.play_list(p.songs.clone(), 0);
                                                         cx.notify();
                                                     }
@@ -849,7 +849,7 @@ fn render_setlist_detail(app: &mut NeuroApp, idx: usize, c: Colors, cx: &mut Con
                                                 )
                                                 .on_mouse_down(MouseButton::Left, cx.listener(move |this, _, _, cx| {
                                                     if let Some(p) = this.catalog.setlists.get(idx) {
-                                                        this.queue.set_shuffle(true);
+                                                        this.state.queue.set_shuffle(true);
                                                         this.play_list(p.songs.clone(), 0);
                                                         cx.notify();
                                                     }
@@ -918,7 +918,7 @@ fn render_search(app: &mut NeuroApp, c: Colors, _window: &mut Window, cx: &mut C
     let focused = app.p2.active_input == ActiveInput::Search;
     let count = app.search_results.len();
     let summary = search::summary(app.search_index.len(), &app.search_query, count, count >= MAX_RESULTS);
-    let current_key = app.queue.current().map(|s| s.key().to_owned());
+    let current_key = app.now_song().map(|s| s.key().to_owned());
 
     div()
         .size_full()
@@ -1174,7 +1174,7 @@ fn render_artist_detail(app: &mut NeuroApp, idx: usize, c: Colors, cx: &mut Cont
     let av_px = app.cover_px(110);
     let avatar = artist.image_url.as_deref().and_then(|u| app.covers.get_or_request(u, av_px, false));
     let count = artist.songs.len();
-    let current_key = app.queue.current().map(|s| s.key().to_owned());
+    let current_key = app.now_song().map(|s| s.key().to_owned());
 
     div()
         .size_full()
@@ -1675,7 +1675,7 @@ fn render_explore_detail(app: &mut NeuroApp, idx: usize, c: Colors, cx: &mut Con
         .collect();
     let count = filtered_indices.len();
     let idx_list = std::sync::Arc::new(filtered_indices);
-    let current_key = app.queue.current().map(|s| s.key().to_owned());
+    let current_key = app.now_song().map(|s| s.key().to_owned());
 
     div()
         .size_full()
@@ -1760,7 +1760,7 @@ fn render_explore_detail(app: &mut NeuroApp, idx: usize, c: Colors, cx: &mut Con
                                                 )
                                                 .on_mouse_down(MouseButton::Left, cx.listener(|this, _, _, cx| {
                                                     if !this.explore_detail_songs.is_empty() {
-                                                        this.queue.set_shuffle(false);
+                                                        this.state.queue.set_shuffle(false);
                                                         this.play_list(this.explore_detail_songs.clone(), 0);
                                                         cx.notify();
                                                     }
@@ -1806,7 +1806,7 @@ fn render_explore_detail(app: &mut NeuroApp, idx: usize, c: Colors, cx: &mut Con
                                                 .child(div().text_size(px(13.0)).font_weight(FontWeight::MEDIUM).text_color(c.text_primary).child("Shuffle"))
                                                 .on_mouse_down(MouseButton::Left, cx.listener(|this, _, _, cx| {
                                                     if !this.explore_detail_songs.is_empty() {
-                                                        this.queue.set_shuffle(true);
+                                                        this.state.queue.set_shuffle(true);
                                                         this.play_list(this.explore_detail_songs.clone(), 0);
                                                         cx.notify();
                                                     }
@@ -2034,16 +2034,16 @@ fn render_radio(app: &mut NeuroApp, c: Colors, cx: &mut Context<NeuroApp>) -> im
                                         .gap(px(8.0))
                                         .cursor_pointer()
                                         .hover(move |s| s.bg(c.play_btn_hover_bg()))
-                                        .child(icon(if app.live_radio && app.playing { "pause" } else { "play" }, 20.0, c.bg_primary))
+                                        .child(icon(if app.live_radio() && app.playing { "pause" } else { "play" }, 20.0, c.bg_primary))
                                         .child(
                                             div()
                                                 .text_size(px(14.0))
                                                 .font_weight(FontWeight::BOLD)
                                                 .text_color(c.bg_primary)
-                                                .child(if app.live_radio && app.playing { "Pause Radio" } else { "Listen Now" }),
+                                                .child(if app.live_radio() && app.playing { "Pause Radio" } else { "Listen Now" }),
                                         )
                                         .on_mouse_down(MouseButton::Left, cx.listener(|this, _, _, cx| {
-                                            if this.live_radio {
+                                            if this.live_radio() {
                                                 this.toggle_play_pause();
                                             } else {
                                                 this.play_radio();
@@ -2190,7 +2190,7 @@ fn render_now_playing(
     window: &mut Window,
     cx: &mut Context<NeuroApp>,
 ) -> impl IntoElement {
-    let Some(song) = app.queue.current().cloned() else {
+    let Some(song) = app.now_song().cloned() else {
         return div()
             .size_full()
             .flex()
@@ -2223,9 +2223,9 @@ fn render_now_playing(
     let side = ((win_w * 0.34) - 64.0).min(win_h - 340.0).clamp(150.0, 300.0);
     let bars = app.viz_bars;
     let viz_on = app.viz_on;
-    let shuffle = app.queue.shuffle();
-    let repeat = app.queue.repeat();
-    let locked = app.live_radio;
+    let shuffle = app.state.queue.shuffle();
+    let repeat = app.state.queue.repeat();
+    let locked = app.live_radio();
     let entity = cx.entity().downgrade();
 
     let lyrics_col: AnyElement = if app.lyrics_loading {
@@ -2594,7 +2594,7 @@ fn render_soundbites(app: &mut NeuroApp, c: Colors, cx: &mut Context<NeuroApp>) 
         ("sb-other", "Other", Some(3)),
     ];
     let count = app.soundbites.len();
-    let current_key = app.queue.current().map(|s| s.key().to_owned());
+    let current_key = app.now_song().map(|s| s.key().to_owned());
     let sb_focused = app.p2.active_input == ActiveInput::SoundbitesSearch;
     let sb_query = app.soundbites_query.clone();
 
