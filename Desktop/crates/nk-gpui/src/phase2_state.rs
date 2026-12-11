@@ -5,13 +5,14 @@ use nk_logic::update_flow::{self, UpdateState};
 use nk_core::api::auth as api_auth;
 use crate::listen::{PickSrc, Picked, RoomConfirm, RoomSync};
 use crate::quiz::{Quiz, QuizMsg};
+use crate::profile::ProfileLoad;
 use nk_logic::chat_state::{ChatLog, Pending};
 use nk_core::api::bandle::{self, Who};
 use nk_core::api::discord;
 use nk_core::NkError;
 use nk_logic::state::{LibraryState, Session};
 use nk_core::api::library;
-use nk_core::api::profile::{self, Badge, UploadLimits, UserProfile};
+use nk_core::api::profile::{Badge, UploadLimits, UserProfile};
 use nk_core::api::song_info::SongDetail;
 use nk_core::auth::{self, Claims};
 use nk_core::chat::conn::{ConnEvent, Connection};
@@ -122,7 +123,7 @@ pub enum P2Msg {
     PlaylistsLoaded { session: u64, res: Result<Vec<Playlist>, String> },
     PlaylistDetailLoaded { id: String, res: Result<Playlist, String> },
     PlaylistMutated(Result<(), String>),
-    ProfileLoaded(Result<(UserProfile, Vec<Badge>, Option<UploadLimits>), String>),
+    ProfileLoaded(ProfileLoad),
     EmotesLoaded(EmoteSet),
     Chat { gen: u64, ev: ConnEvent },
     ListenRooms(Result<Vec<Room>, String>),
@@ -182,6 +183,8 @@ pub struct Phase2State {
     pub badge_rarity_filter: i32,
     pub selected_badge: Option<usize>,
     pub profile_loading: bool,
+    pub profile_gen: u64,
+    pub profile_error: Option<String>,
 
     // Radio Live Chat & Emotes
     pub emotes: EmoteSet,
@@ -296,6 +299,8 @@ impl Phase2State {
             badge_rarity_filter: 0,
             selected_badge: None,
             profile_loading: false,
+            profile_gen: 0,
+            profile_error: None,
             emotes: EmoteSet::default(),
             emotes_loading: false,
             chat_open: false,
@@ -580,6 +585,10 @@ impl NeuroApp {
         self.p2.profile = None;
         self.p2.upload_limits = None;
         self.p2.badges.clear();
+        self.p2.selected_badge = None;
+        self.p2.profile_error = None;
+        self.p2.profile_loading = false;
+        self.p2.profile_gen += 1;
         self.p2.user_menu_open = false;
         if self.p2.chat_open {
             self.chat_connect();
@@ -602,20 +611,6 @@ impl NeuroApp {
             let _ = tx.send(P2Msg::FavoritesLoaded { ticket, res });
             let pls = library::fetch_playlists(&client, &token).map_err(|e| e.to_string());
             let _ = tx.send(P2Msg::PlaylistsLoaded { session, res: pls });
-        });
-    }
-
-    pub fn refresh_profile(&mut self) {
-        let Some(token) = self.p2.token() else { return };
-        self.p2.profile_loading = true;
-        let client = self.client.clone();
-        let tx = self.p2.tx.clone();
-        let _ = std::thread::Builder::new().name("nk-gpui-prof".into()).spawn(move || {
-            let limits = profile::fetch_upload_limits(&client, &token).ok();
-            let res = profile::fetch_profile(&client, &token)
-                .map(|r| (r.profile, r.badges, limits))
-                .map_err(|e| e.to_string());
-            let _ = tx.send(P2Msg::ProfileLoaded(res));
         });
     }
 
@@ -964,16 +959,7 @@ impl NeuroApp {
                 P2Msg::PlaylistMutated(Err(e)) => {
                     self.p2.auth_error = Some(e);
                 }
-                P2Msg::ProfileLoaded(res) => {
-                    self.p2.profile_loading = false;
-                    if let Ok((prof, badges, limits)) = res {
-                        self.p2.profile = Some(prof);
-                        self.p2.badges = badges;
-                        if limits.is_some() {
-                            self.p2.upload_limits = limits;
-                        }
-                    }
-                }
+                P2Msg::ProfileLoaded(load) => self.on_profile_loaded(load),
                 P2Msg::EmotesLoaded(set) => {
                     self.p2.emotes_loading = false;
                     self.p2.emotes = set;

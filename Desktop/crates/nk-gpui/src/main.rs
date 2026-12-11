@@ -10,6 +10,7 @@ mod phase2_screens;
 mod chat;
 mod listen;
 mod phase2_state;
+mod profile;
 mod quiz;
 mod screens;
 mod song_features;

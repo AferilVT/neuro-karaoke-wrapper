@@ -1347,7 +1347,31 @@ fn render_sign_in(app: &NeuroApp, c: Colors, cx: &mut Context<NeuroApp>) -> impl
 
 pub fn render_profile(app: &mut NeuroApp, c: Colors, cx: &mut Context<NeuroApp>) -> impl IntoElement {
     if !app.p2.signed_in() {
-        return render_sign_in(app, c, cx).into_any_element();
+        return profile_message(
+            "Sign in to view your Profile & Badges",
+            None,
+            Some(("Go to Library", Box::new(cx.listener(|this, _, window, cx| {
+                this.navigate(Screen::Library, window);
+                cx.notify();
+            })))),
+            c,
+        )
+        .into_any_element();
+    }
+    if app.p2.profile.is_none() {
+        return match app.p2.profile_error.clone() {
+            Some(err) if !app.p2.profile_loading => profile_message(
+                "Couldn't load your profile",
+                Some(err),
+                Some(("Retry", Box::new(cx.listener(|this, _, _, cx| {
+                    this.profile_retry();
+                    cx.notify();
+                })))),
+                c,
+            ),
+            _ => profile_message("Loading profile…", None, None, c),
+        }
+        .into_any_element();
     }
     let prof = app.p2.profile.clone();
     let claims = app.p2.claims().cloned();
@@ -1382,7 +1406,7 @@ pub fn render_profile(app: &mut NeuroApp, c: Colors, cx: &mut Context<NeuroApp>)
             (b.clone(), ic)
         })
         .collect();
-    let sel_badge_hires = app.p2.selected_badge.and_then(|idx| {
+    let sel_badge_hires = app.profile_shown_badge().and_then(|idx| {
         let b = app.p2.badges.get(idx)?;
         let ic = b
             .icon_url
@@ -1442,17 +1466,26 @@ pub fn render_profile(app: &mut NeuroApp, c: Colors, cx: &mut Context<NeuroApp>)
                                                     .text_size(px(12.0))
                                                     .font_weight(FontWeight::BOLD)
                                                     .text_color(c.primary)
-                                                    .child(if p.level_title.trim().is_empty() {
-                                                        format!("Lv. {}", p.level)
-                                                    } else {
-                                                        format!("Lv. {} · {}", p.level, p.level_title)
-                                                    }),
+                                                    .child(format!("Level {}", p.level)),
                                             )
                                             .child(
                                                 div()
                                                     .text_size(px(13.0))
                                                     .text_color(c.text_secondary)
-                                                    .child(format!("{} XP · {}/{} badges", p.total_xp, p.unlocked_badges, p.total_badges)),
+                                                    .child(format!("{} Unlocked Badges", p.unlocked_badges)),
+                                            ),
+                                    )
+                                    .child(
+                                        div()
+                                            .w(px(280.0))
+                                            .flex()
+                                            .justify_between()
+                                            .text_size(px(12.0))
+                                            .child(div().text_color(c.text_muted).child("XP Progress"))
+                                            .child(
+                                                div()
+                                                    .text_color(c.text_secondary)
+                                                    .child(nk_logic::profile_state::xp_label(p.total_xp, p.xp_to_next_level)),
                                             ),
                                     )
                                     .child(
@@ -1510,25 +1543,13 @@ pub fn render_profile(app: &mut NeuroApp, c: Colors, cx: &mut Context<NeuroApp>)
                             .flex()
                             .flex_col()
                             .child(div().text_size(px(12.0)).text_color(c.text_muted).child(lbl))
-                            .child(div().text_size(px(20.0)).font_weight(FontWeight::BOLD).text_color(c.text_primary).child(val.to_string())),
+                            .child(div().text_size(px(20.0)).font_weight(FontWeight::BOLD).text_color(c.text_primary).child(nk_logic::profile_state::format_number(val))),
                     )
             })))
         })
         // Storage & Limits (4-card progress row matching profile.slint)
         .when_some(app.p2.upload_limits.clone(), |el, lim| {
-            let ratio = |cur: u64, max: u64| -> f32 {
-                if max == 0 { 0.0 } else { (cur as f32 / max as f32).clamp(0.0, 1.0) }
-            };
-            let fmt_mb = |bytes: u64| -> String {
-                let mb = bytes as f64 / (1024.0 * 1024.0);
-                if mb >= 1024.0 {
-                    format!("{:.1} GB", mb / 1024.0)
-                } else if mb >= 10.0 {
-                    format!("{mb:.0} MB")
-                } else {
-                    format!("{mb:.1} MB")
-                }
-            };
+            use nk_logic::profile_state::{format_mb as fmt_mb, ratio};
             let cards: Vec<(&str, String, String, f32, Hsla)> = vec![
                 (
                     "Songs Uploaded",
@@ -1624,12 +1645,13 @@ pub fn render_profile(app: &mut NeuroApp, c: Colors, cx: &mut Context<NeuroApp>)
             let unlocked_badges = badges.iter().filter(|(b, _)| b.unlocked).count();
             let rarity_filter = app.p2.badge_rarity_filter;
             let rarity_chips = [
-                ("pf-r-all", "All", 0i32),
-                ("pf-r-com", "Common", 1),
-                ("pf-r-rar", "Rare", 2),
-                ("pf-r-epi", "Epic", 3),
-                ("pf-r-leg", "Legendary", 4),
+                ("pf-r-all", "ALL", 0i32),
+                ("pf-r-com", "COMMON", 1),
+                ("pf-r-rar", "RARE", 2),
+                ("pf-r-epi", "EPIC", 3),
+                ("pf-r-leg", "LEGENDARY", 4),
             ];
+            let shown = app.profile_shown_badge();
             let filtered_badges: Vec<(usize, nk_core::api::profile::Badge, Option<std::sync::Arc<RenderImage>>)> = badges
                 .iter()
                 .enumerate()
@@ -1719,11 +1741,32 @@ pub fn render_profile(app: &mut NeuroApp, c: Colors, cx: &mut Context<NeuroApp>)
                                 .text_size(px(20.0))
                                 .font_weight(FontWeight::BOLD)
                                 .text_color(c.text_primary)
-                                .child(if total_badges > 0 {
-                                    format!("Badges ({unlocked_badges} / {total_badges})")
-                                } else {
-                                    "Badges".to_owned()
-                                }),
+                                .child("Badge Collection"),
+                        )
+                        .child(
+                            div()
+                                .flex()
+                                .items_center()
+                                .gap(px(8.0))
+                                .child(div().text_size(px(12.0)).text_color(c.text_muted).child("Collection Progress"))
+                                .child(
+                                    div()
+                                        .w(px(140.0))
+                                        .h(px(6.0))
+                                        .rounded(px(3.0))
+                                        .bg(c.bg_elevated)
+                                        .overflow_hidden()
+                                        .child(div().h_full().w(relative(nk_logic::profile_state::ratio(
+                                            unlocked_badges as u64,
+                                            total_badges as u64,
+                                        ))).bg(c.bar_fill())),
+                                )
+                                .child(
+                                    div()
+                                        .text_size(px(12.0))
+                                        .text_color(c.text_secondary)
+                                        .child(format!("{unlocked_badges} / {total_badges}")),
+                                ),
                         )
                         .child(div().flex().flex_wrap().gap(px(6.0)).children(rarity_chips.into_iter().map(
                             |(id, lbl, f)| {
@@ -1759,20 +1802,8 @@ pub fn render_profile(app: &mut NeuroApp, c: Colors, cx: &mut Context<NeuroApp>)
                     } else {
                         0.0
                     };
-                    let req = if !b.requirement.trim().is_empty() {
-                        b.requirement.trim().to_owned()
-                    } else if !b.description.trim().is_empty() {
-                        b.description.trim().to_owned()
-                    } else {
-                        "Keep listening to unlock this badge.".to_owned()
-                    };
-                    let prog_txt = if b.condition_value > 0 {
-                        format!("{} / {}", b.current_progress.min(b.condition_value), b.condition_value)
-                    } else if b.unlocked {
-                        "Completed".to_owned()
-                    } else {
-                        "In progress".to_owned()
-                    };
+                    let req = nk_logic::profile_state::badge_requirement_text(&b);
+                    let prog_txt = crate::profile::progress_text(&b);
                     el.child(
                         div()
                             .rounded(px(14.0))
@@ -1827,13 +1858,20 @@ pub fn render_profile(app: &mut NeuroApp, c: Colors, cx: &mut Context<NeuroApp>)
                                                     .text_size(px(11.5))
                                                     .font_weight(FontWeight::SEMIBOLD)
                                                     .text_color(if b.unlocked { rgb(0x22C55E).into() } else { c.text_muted })
-                                                    .child(if b.unlocked { "Unlocked" } else { "Locked" }),
+                                                    .child(if b.unlocked { "ACHIEVED" } else { "LOCKED" }),
                                             ),
                                     )
                                     .when(!b.description.is_empty(), |el| {
                                         el.child(div().text_size(px(13.0)).text_color(c.text_secondary).child(b.description))
                                     })
-                                    .child(div().text_size(px(12.5)).text_color(c.text_muted).child(format!("Requirement: {req}")))
+                                    .child(
+                                        div()
+                                            .text_size(px(12.0))
+                                            .font_weight(FontWeight::BOLD)
+                                            .text_color(c.text_muted)
+                                            .child(if b.unlocked { "You Unlocked This By:" } else { "How to Unlock:" }),
+                                    )
+                                    .child(div().text_size(px(12.5)).text_color(c.text_secondary).child(req))
                                     .child(
                                         div()
                                             .flex()
@@ -1848,37 +1886,21 @@ pub fn render_profile(app: &mut NeuroApp, c: Colors, cx: &mut Context<NeuroApp>)
                                                     .overflow_hidden()
                                                     .child(div().h_full().w(relative(frac)).bg(rarity_col)),
                                             )
-                                            .child(div().text_size(px(12.0)).text_color(c.text_secondary).child(prog_txt)),
+                                            .when(!prog_txt.is_empty(), |el| {
+                                                el.child(div().text_size(px(12.0)).text_color(c.text_secondary).child(prog_txt))
+                                            }),
                                     ),
                             )
-                            .child(icon_button(
-                                "pf-badge-close",
-                                "close",
-                                18.0,
-                                false,
-                                true,
-                                c,
-                                cx.listener(|this, _, _, cx| {
-                                    this.p2.selected_badge = None;
-                                    cx.notify();
-                                }),
-                            )),
                     )
                 })
                 .child(if filtered_badges.is_empty() {
                     div()
                         .text_size(px(14.0))
                         .text_color(c.text_muted)
-                        .child(if app.p2.profile_loading {
-                            "Loading profile…"
-                        } else if total_badges == 0 {
-                            "No badges yet."
-                        } else {
-                            "No badges in this rarity."
-                        })
+                        .child("No badges in this category.")
                         .into_any_element()
                 } else {
-                    let sel_idx = app.p2.selected_badge;
+                    let sel_idx = shown;
                     div()
                         .flex()
                         .flex_wrap()
@@ -1913,11 +1935,7 @@ pub fn render_profile(app: &mut NeuroApp, c: Colors, cx: &mut Context<NeuroApp>)
                                 .cursor_pointer()
                                 .hover(move |s| s.bg(c.bg_hover))
                                 .on_mouse_down(MouseButton::Left, cx.listener(move |this, _, _, cx| {
-                                    this.p2.selected_badge = if this.p2.selected_badge == Some(orig_idx) {
-                                        None
-                                    } else {
-                                        Some(orig_idx)
-                                    };
+                                    this.p2.selected_badge = Some(orig_idx);
                                     cx.notify();
                                 }))
                                 .child(
@@ -4659,4 +4677,40 @@ fn render_host_card(app: &NeuroApp, create_focused: bool, c: Colors, cx: &mut Co
         ),
     )
     .into_any_element()
+}
+
+/// Profile's signed-out, loading and error states.
+fn profile_message(
+    title: &'static str,
+    detail: Option<String>,
+    button: Option<(&'static str, Box<dyn Fn(&MouseDownEvent, &mut Window, &mut App) + 'static>)>,
+    c: Colors,
+) -> Div {
+    div()
+        .size_full()
+        .flex()
+        .flex_col()
+        .items_center()
+        .justify_center()
+        .gap(px(12.0))
+        .child(div().text_size(px(16.0)).font_weight(FontWeight::BOLD).text_color(c.text_primary).child(title))
+        .when_some(detail, |el, d| el.child(div().text_size(px(13.0)).text_color(c.text_secondary).child(d)))
+        .when_some(button, |el, (label, on_click)| {
+            el.child(
+                div()
+                    .id("pf-msg-btn")
+                    .px(px(16.0))
+                    .py(px(8.0))
+                    .rounded(px(10.0))
+                    .bg(c.primary_soft)
+                    .border_1()
+                    .border_color(c.border_accent)
+                    .text_size(px(13.0))
+                    .font_weight(FontWeight::BOLD)
+                    .text_color(c.primary)
+                    .cursor_pointer()
+                    .child(label)
+                    .on_mouse_down(MouseButton::Left, move |ev, w, cx| on_click(ev, w, cx)),
+            )
+        })
 }
