@@ -33,13 +33,7 @@ pub fn render_screen(app: &mut NeuroApp, c: Colors, window: &mut Window, cx: &mu
             }
         }
         Screen::Search => render_search(app, c, window, cx).into_any_element(),
-        Screen::Artists => {
-            if let Some(idx) = app.open_artist {
-                render_artist_detail(app, idx, c, cx).into_any_element()
-            } else {
-                render_artists_list(app, c, cx).into_any_element()
-            }
-        }
+        Screen::Artists => render_artists(app, c, cx).into_any_element(),
         Screen::Explore => {
             if let Some(idx) = app.open_explore {
                 render_explore_detail(app, idx, c, cx).into_any_element()
@@ -1120,295 +1114,255 @@ fn render_search(app: &mut NeuroApp, c: Colors, _window: &mut Window, cx: &mut C
 // ARTISTS & DETAIL
 // =============================================================================
 
-fn render_artists_list(app: &mut NeuroApp, c: Colors, cx: &mut Context<NeuroApp>) -> impl IntoElement {
+/// Artists: the list on the left, the chosen artist (first by default) on the right.
+fn render_artists(app: &mut NeuroApp, c: Colors, cx: &mut Context<NeuroApp>) -> impl IntoElement {
     let count = app.artists.len();
+    if count == 0 {
+        return div()
+            .size_full()
+            .flex()
+            .items_center()
+            .justify_center()
+            .text_size(px(14.0))
+            .text_color(c.text_muted)
+            .child("Loading artists…")
+            .into_any_element();
+    }
+    let sel = app.open_artist.filter(|&i| i < count).unwrap_or(0);
+    let artist = app.artists[sel].clone();
+    let with_bio = app.artists.iter().filter(|a| !a.summary.is_empty()).count();
+    let hero_px = app.cover_px(126);
+    let hero = artist.image_url.as_deref().and_then(|u| app.covers.get_or_request(u, hero_px, false));
+    let covers_label = |n: usize| format!("{n} {}", if n == 1 { "cover" } else { "covers" });
+    let song_count = artist.songs.len();
+    let current_key = app.now_song().map(|s| s.key().to_owned());
+    let bio = artist.summary.trim().to_owned();
+
     div()
         .size_full()
+        .px(px(24.0))
+        .pt(px(22.0))
+        .pb(px(16.0))
         .flex()
         .flex_col()
+        .gap(px(12.0))
         .child(
             div()
-                .px(px(24.0))
-                .pt(px(22.0))
-                .pb(px(12.0))
                 .flex()
                 .flex_col()
                 .gap(px(2.0))
+                .child(div().text_size(px(28.0)).font_weight(FontWeight::BOLD).text_color(c.text_primary).child("Artists"))
                 .child(
                     div()
-                        .text_size(px(28.0))
-                        .font_weight(FontWeight::BOLD)
-                        .text_color(c.text_primary)
-                        .child("Artists"),
-                )
-                .child(
-                    div()
-                        .text_size(px(13.0))
+                        .text_size(px(12.0))
                         .text_color(c.text_muted)
-                        .child(if count == 0 && app.catalog_loading {
-                            "Loading artists…".to_owned()
-                        } else {
-                            let with_bio = app.artists.iter().filter(|a| !a.summary.is_empty()).count();
-                            format!("{count} artists · {with_bio} with biographies")
-                        }),
+                        .child(format!("{count} artists · {with_bio} with biographies")),
                 ),
         )
         .child(
-            uniform_list(
-                "artists-list",
-                count,
-                cx.processor(move |this, range: Range<usize>, _window, cx| {
-                    let mut rows = Vec::with_capacity(range.len());
-                    for idx in range {
-                        let a = this.artists[idx].clone();
-                        let av_px = this.cover_px(44);
-                        let avatar = a.image_url.as_deref().and_then(|u| this.covers.get_or_request(u, av_px, false));
-                        let summary_line: String = a.summary.split_whitespace().collect::<Vec<_>>().join(" ");
-                        let cnt = if a.songs.len() == 1 {
-                            "1 song".to_owned()
-                        } else {
-                            format!("{} songs", a.songs.len())
-                        };
-                        rows.push(
+            div()
+                .flex_1()
+                .min_h_0()
+                .flex()
+                .gap(px(20.0))
+                // Left: every artist.
+                .child(
+                    div()
+                        .w(px(308.0))
+                        .h_full()
+                        .flex_shrink_0()
+                        .rounded(px(14.0))
+                        .bg(with_alpha(c.bg_secondary, 0.7))
+                        .p(px(6.0))
+                        .child(
+                            uniform_list(
+                                "artists-list",
+                                count,
+                                cx.processor(move |this, range: Range<usize>, _window, cx| {
+                                    let mut rows = Vec::with_capacity(range.len());
+                                    let chosen = this.open_artist.unwrap_or(0);
+                                    for idx in range {
+                                        let a = this.artists[idx].clone();
+                                        let av_px = this.cover_px(48);
+                                        let avatar =
+                                            a.image_url.as_deref().and_then(|u| this.covers.get_or_request(u, av_px, false));
+                                        let on = idx == chosen;
+                                        rows.push(
+                                            div()
+                                                .id(("art-row", idx))
+                                                .w_full()
+                                                .h(px(62.0))
+                                                .pl(px(8.0))
+                                                .pr(px(12.0))
+                                                .rounded(px(10.0))
+                                                .when(on, |el| el.bg(c.primary_soft))
+                                                .flex()
+                                                .items_center()
+                                                .gap(px(12.0))
+                                                .cursor_pointer()
+                                                .hover(move |s| if on { s } else { s.bg(c.surface_subtle) })
+                                                .child(cover_box(avatar, 48.0, 24.0, c))
+                                                .child(
+                                                    div()
+                                                        .flex_1()
+                                                        .min_w_0()
+                                                        .flex()
+                                                        .flex_col()
+                                                        .gap(px(2.0))
+                                                        .child(
+                                                            div()
+                                                                .text_size(px(14.0))
+                                                                .font_weight(FontWeight::SEMIBOLD)
+                                                                .text_color(if on { c.primary } else { c.text_primary })
+                                                                .overflow_hidden()
+                                                                .whitespace_nowrap()
+                                                                .text_ellipsis()
+                                                                .child(a.name),
+                                                        )
+                                                        .child(
+                                                            div()
+                                                                .text_size(px(12.0))
+                                                                .text_color(c.text_muted)
+                                                                .child(covers_label(a.songs.len())),
+                                                        ),
+                                                )
+                                                .on_mouse_down(MouseButton::Left, cx.listener(move |this, _, _, cx| {
+                                                    this.open_artist = Some(idx);
+                                                    this.artist_songs_scroll.scroll_to_item(0, ScrollStrategy::Top);
+                                                    cx.notify();
+                                                })),
+                                        );
+                                    }
+                                    rows
+                                }),
+                            )
+                            .track_scroll(app.artists_scroll.clone())
+                            .size_full(),
+                        ),
+                )
+                // Right: the chosen artist.
+                .child(
+                    div()
+                        .flex_1()
+                        .min_w_0()
+                        .h_full()
+                        .flex()
+                        .flex_col()
+                        .gap(px(14.0))
+                        .child(
                             div()
-                                .w_full()
-                                .px(px(16.0))
+                                .rounded(px(14.0))
+                                .bg(with_alpha(c.bg_secondary, 0.7))
+                                .p(px(18.0))
+                                .flex()
+                                .flex_col()
+                                .gap(px(12.0))
                                 .child(
                                     div()
-                                        .id(("art-row", idx))
-                                        .w_full()
-                                        .h(px(62.0))
-                                        .px(px(12.0))
-                                        .rounded(px(10.0))
-                                        .overflow_hidden()
                                         .flex()
                                         .items_center()
-                                        .gap(px(14.0))
-                                        .cursor_pointer()
-                                        .hover(move |s| s.bg(c.surface_subtle))
-                                        .child(cover_box(avatar, 44.0, 22.0, c))
+                                        .gap(px(20.0))
+                                        .child(
+                                            div()
+                                                .size(px(132.0))
+                                                .flex_shrink_0()
+                                                .rounded(px(66.0))
+                                                .bg(c.bar_fill())
+                                                .p(px(3.0))
+                                                .child(cover_box(hero, 126.0, 63.0, c)),
+                                        )
                                         .child(
                                             div()
                                                 .flex_1()
                                                 .min_w_0()
                                                 .flex()
                                                 .flex_col()
-                                                .gap(px(2.0))
+                                                .gap(px(6.0))
                                                 .child(
                                                     div()
-                                                        .text_size(px(14.0))
-                                                        .font_weight(FontWeight::SEMIBOLD)
+                                                        .text_size(px(26.0))
+                                                        .font_weight(FontWeight::BOLD)
                                                         .text_color(c.text_primary)
                                                         .overflow_hidden()
                                                         .whitespace_nowrap()
                                                         .text_ellipsis()
-                                                        .child(a.name),
+                                                        .child(artist.name.clone()),
                                                 )
-                                                .when(!summary_line.is_empty(), |el| {
-                                                    el.child(
-                                                        div()
-                                                            .text_size(px(13.0))
-                                                            .text_color(c.text_muted)
-                                                            .overflow_hidden()
-                                                            .whitespace_nowrap()
-                                                            .text_ellipsis()
-                                                            .child(summary_line),
-                                                    )
-                                                }),
-                                        )
-                                        .child(
-                                            div()
-                                                .flex_shrink_0()
-                                                .px(px(10.0))
-                                                .py(px(3.0))
-                                                .rounded(px(12.0))
-                                                .bg(c.bg_elevated)
-                                                .text_size(px(12.0))
-                                                .text_color(c.text_secondary)
-                                                .child(cnt),
-                                        )
-                                        .on_mouse_down(MouseButton::Left, cx.listener(move |this, _, _, cx| {
-                                            this.open_artist = Some(idx);
-                                            this.artist_songs_scroll.scroll_to_item(0, ScrollStrategy::Top);
-                                            cx.notify();
-                                        })),
-                                ),
-                        );
-                    }
-                    rows
-                }),
-            )
-            .track_scroll(app.artists_scroll.clone())
-            .flex_1()
-            .w_full(),
-        )
-}
-
-fn render_artist_detail(app: &mut NeuroApp, idx: usize, c: Colors, cx: &mut Context<NeuroApp>) -> impl IntoElement {
-    let Some(artist) = app.artists.get(idx).cloned() else {
-        return div().p(px(24.0)).text_color(c.text_muted).child("Artist not found.");
-    };
-    let av_px = app.cover_px(110);
-    let avatar = artist.image_url.as_deref().and_then(|u| app.covers.get_or_request(u, av_px, false));
-    let count = artist.songs.len();
-    let current_key = app.now_song().map(|s| s.key().to_owned());
-
-    div()
-        .size_full()
-        .flex()
-        .flex_col()
-        .child(
-            div()
-                .px(px(24.0))
-                .pt(px(18.0))
-                .pb(px(16.0))
-                .flex()
-                .flex_col()
-                .gap(px(14.0))
-                .child(
-                    div()
-                        .id("art-back")
-                        .w(px(104.0))
-                        .px(px(10.0))
-                        .py(px(6.0))
-                        .rounded(px(10.0))
-                        .bg(c.surface_subtle)
-                        .flex()
-                        .items_center()
-                        .gap(px(6.0))
-                        .cursor_pointer()
-                        .hover(move |s| s.bg(c.bg_hover))
-                        .child(icon("back", 16.0, c.text_secondary))
-                        .child(div().text_size(px(13.0)).text_color(c.text_secondary).child("Artists"))
-                        .on_mouse_down(MouseButton::Left, cx.listener(|this, _, _, cx| {
-                            this.open_artist = None;
-                            cx.notify();
-                        })),
-                )
-                .child(
-                    div()
-                        .flex()
-                        .items_center()
-                        .gap(px(18.0))
-                        .child(cover_box(avatar, 110.0, 55.0, c))
-                        .child(
-                            div()
-                                .flex_1()
-                                .min_w_0()
-                                .flex()
-                                .flex_col()
-                                .gap(px(6.0))
-                                .child(
-                                    div()
-                                        .text_size(px(26.0))
-                                        .font_weight(FontWeight::BOLD)
-                                        .text_color(c.text_primary)
-                                        .child(artist.name),
-                                )
-                                .when(!artist.summary.is_empty(), |el| {
-                                    let bio = artist.summary.split_whitespace().collect::<Vec<_>>().join(" ");
-                                    el.child(
-                                        div()
-                                            .max_h(px(58.0))
-                                            .line_height(px(19.0))
-                                            .overflow_hidden()
-                                            .text_size(px(13.0))
-                                            .text_color(c.text_secondary)
-                                            .child(bio),
-                                    )
-                                })
-                                .child(
-                                    div()
-                                        .pt(px(4.0))
-                                        .child(
-                                            div()
-                                                .id("art-play-all")
-                                                .w(px(110.0))
-                                                .px(px(16.0))
-                                                .py(px(8.0))
-                                                .rounded(px(20.0))
-                                                .bg(c.play_btn_bg())
-                                                .flex()
-                                                .items_center()
-                                                .justify_center()
-                                                .gap(px(6.0))
-                                                .cursor_pointer()
-                                                .hover(move |s| s.bg(c.play_btn_hover_bg()))
-                                                .child(icon("play", 18.0, c.bg_primary))
                                                 .child(
                                                     div()
                                                         .text_size(px(14.0))
-                                                        .font_weight(FontWeight::BOLD)
-                                                        .text_color(c.bg_primary)
-                                                        .child("Play"),
-                                                )
-                                                .on_mouse_down(MouseButton::Left, cx.listener(move |this, _, _, cx| {
-                                                    if let Some(a) = this.artists.get(idx) {
-                                                        let songs: Vec<Song> = a
-                                                            .songs
-                                                            .iter()
-                                                            .map(|&si| this.all_songs[si].clone())
-                                                            .collect();
-                                                        this.play_list(songs, 0);
-                                                        cx.notify();
-                                                    }
-                                                })),
+                                                        .font_weight(FontWeight::SEMIBOLD)
+                                                        .text_color(c.primary)
+                                                        .child(covers_label(song_count)),
+                                                ),
                                         ),
-                                ),
+                                )
+                                .when(!bio.is_empty(), |el| {
+                                    el.child(
+                                        div()
+                                            .max_h(px(120.0))
+                                            .overflow_hidden()
+                                            .text_size(px(14.0))
+                                            .text_color(c.text_secondary)
+                                            .child(bio),
+                                    )
+                                }),
+                        )
+                        .child(
+                            uniform_list(
+                                "artist-songs",
+                                song_count,
+                                cx.processor(move |this, range: Range<usize>, _window, cx| {
+                                    let Some(a) = this.artists.get(sel) else { return Vec::new() };
+                                    let mut rows = Vec::with_capacity(range.len());
+                                    for row in range {
+                                        let song = this.all_songs[a.songs[row]].clone();
+                                        let is_cur = current_key.as_deref() == Some(song.key());
+                                        let t_px = this.cover_px(48);
+                                        let thumb =
+                                            song.cover_url.as_deref().and_then(|u| this.covers.get_or_request(u, t_px, false));
+                                        let s_next = song.clone();
+                                        let s_add = song.clone();
+                                        let s_menu = song.clone();
+                                        rows.push(song_row(
+                                            ("art-s", row),
+                                            row + 1,
+                                            &song,
+                                            thumb,
+                                            is_cur,
+                                            c,
+                                            cx.listener(move |this, _, _, cx| {
+                                                if let Some(a) = this.artists.get(sel) {
+                                                    let songs: Vec<Song> =
+                                                        a.songs.iter().map(|&si| this.all_songs[si].clone()).collect();
+                                                    this.play_list(songs, row);
+                                                    cx.notify();
+                                                }
+                                            }),
+                                            cx.listener(move |this, _, _, cx| {
+                                                this.enqueue_song(s_next.clone(), true);
+                                                cx.notify();
+                                            }),
+                                            cx.listener(move |this, _, _, cx| {
+                                                this.enqueue_song(s_add.clone(), false);
+                                                cx.notify();
+                                            }),
+                                            cx.listener(move |this, ev: &MouseDownEvent, _, cx| {
+                                                this.open_song_menu(s_menu.clone(), ev.position, None);
+                                                cx.notify();
+                                            }),
+                                        ));
+                                    }
+                                    rows
+                                }),
+                            )
+                            .track_scroll(app.artist_songs_scroll.clone())
+                            .flex_1()
+                            .w_full(),
                         ),
                 ),
         )
-        .child(
-            uniform_list(
-                "artist-songs",
-                count,
-                cx.processor(move |this, range: Range<usize>, _window, cx| {
-                    let Some(a) = this.artists.get(idx) else { return Vec::new() };
-                    let mut rows = Vec::with_capacity(range.len());
-                    for row in range {
-                        let song = this.all_songs[a.songs[row]].clone();
-                        let is_cur = current_key.as_deref() == Some(song.key());
-                        let t_px = this.cover_px(48);
-                        let thumb = song.cover_url.as_deref().and_then(|u| this.covers.get_or_request(u, t_px, false));
-                        let s_next = song.clone();
-                        let s_add = song.clone();
-                        let s_menu = song.clone();
-                        rows.push(song_row(
-                            ("art-s", row),
-                            row + 1,
-                            &song,
-                            thumb,
-                            is_cur,
-                            c,
-                            cx.listener(move |this, _, _, cx| {
-                                if let Some(a) = this.artists.get(idx) {
-                                    let songs: Vec<Song> =
-                                        a.songs.iter().map(|&si| this.all_songs[si].clone()).collect();
-                                    this.play_list(songs, row);
-                                    cx.notify();
-                                }
-                            }),
-                            cx.listener(move |this, _, _, cx| {
-                                this.enqueue_song(s_next.clone(), true);
-                                cx.notify();
-                            }),
-                            cx.listener(move |this, _, _, cx| {
-                                this.enqueue_song(s_add.clone(), false);
-                                cx.notify();
-                            }),
-                            cx.listener(move |this, ev: &MouseDownEvent, _, cx| {
-                                this.open_song_menu(s_menu.clone(), ev.position, None);
-                                cx.notify();
-                            }),
-                        ));
-                    }
-                    rows
-                }),
-            )
-            .track_scroll(app.artist_songs_scroll.clone())
-            .flex_1()
-            .w_full(),
-        )
+        .into_any_element()
 }
 
 // =============================================================================
