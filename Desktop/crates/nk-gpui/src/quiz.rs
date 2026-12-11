@@ -767,7 +767,7 @@ fn card(c: Colors) -> Div {
     div().rounded(px(16.0)).bg(with_alpha(c.bg_secondary, 0.8)).p(px(20.0)).flex().flex_col().gap(px(14.0))
 }
 
-fn primary_button(id: &'static str, label: impl Into<SharedString>, enabled: bool, c: Colors) -> Stateful<Div> {
+pub(crate) fn primary_button(id: &'static str, label: impl Into<SharedString>, enabled: bool, c: Colors) -> Stateful<Div> {
     div()
         .id(id)
         .px(px(20.0))

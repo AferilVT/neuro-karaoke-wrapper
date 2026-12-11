@@ -1428,6 +1428,17 @@ impl NeuroApp {
         }
     }
 
+    /// The Radio screen's Stop: leave radio mode and give the player bar back to the queue.
+    pub fn radio_stop(&mut self) {
+        self.engine.stop();
+        self.state.detach();
+        self.state.stop_radio();
+        self.radio_retry_at = None;
+        self.external_song = None;
+        self.has_track = false;
+        self.player_stopped();
+    }
+
     /// Live radio. The queue stays as it was, to pick up again afterwards.
     pub fn play_radio(&mut self) {
         if !self.listen_before_local_play(PendingLocalPlay::Radio) {

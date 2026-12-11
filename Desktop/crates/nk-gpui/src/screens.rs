@@ -2020,12 +2020,123 @@ fn render_explore_detail(app: &mut NeuroApp, idx: usize, c: Colors, cx: &mut Con
 
 fn render_radio(app: &mut NeuroApp, c: Colors, cx: &mut Context<NeuroApp>) -> impl IntoElement {
     let state = app.radio_state.clone();
-    let rad_px = app.cover_px(170);
+    let rad_px = app.cover_px(240);
     let cover = state
         .as_ref()
         .and_then(|r| r.current.as_ref())
         .and_then(|s| s.cover_url.as_deref())
         .and_then(|u| app.covers.get_or_request(u, rad_px, false));
+    let live = app.live_radio();
+
+    // Not loaded yet, or the first load failed: a spinner line or the error with Retry.
+    let Some(st) = state else {
+        return match app.radio_error.clone() {
+            Some(e) => div()
+                .size_full()
+                .flex()
+                .flex_col()
+                .items_center()
+                .justify_center()
+                .gap(px(12.0))
+                .child(div().text_size(px(14.0)).text_color(c.text_secondary).child(e))
+                .child(
+                    crate::quiz::primary_button("radio-retry", "Retry", true, c).on_mouse_down(
+                        MouseButton::Left,
+                        cx.listener(|this, _, _, cx| {
+                            this.start_radio_fetch();
+                            cx.notify();
+                        }),
+                    ),
+                )
+                .into_any_element(),
+            None => div()
+                .size_full()
+                .flex()
+                .items_center()
+                .justify_center()
+                .text_size(px(14.0))
+                .text_color(c.text_muted)
+                .child("Loading…")
+                .into_any_element(),
+        };
+    };
+    let cur = st.current.clone();
+    let offline = st.offline && cur.is_none();
+    let title = cur.as_ref().map(|s| s.title.clone()).unwrap_or_else(|| {
+        if st.offline { "Radio offline" } else { "Nothing playing" }.to_owned()
+    });
+    let artist = cur.as_ref().map(|s| s.original_artists.join(", ")).unwrap_or_default();
+    let cover_by = cur.as_ref().map(|s| s.cover_artist_display()).unwrap_or_default();
+    let credit = cur.as_ref().and_then(|s| s.art_credit.clone()).unwrap_or_default();
+    let message = app.radio_error.clone().unwrap_or_default();
+    let list_px = app.cover_px(48);
+    let to_rows = |songs: &[nk_core::api::radio::RadioSong], app: &mut NeuroApp| -> Vec<(Song, Option<std::sync::Arc<RenderImage>>)> {
+        songs
+            .iter()
+            .map(|s| {
+                let song = s.to_song();
+                let img = song.cover_url.as_deref().and_then(|u| app.covers.get_or_request(u, list_px, false));
+                (song, img)
+            })
+            .collect()
+    };
+    let upcoming = to_rows(&st.upcoming, app);
+    let history = to_rows(&st.history, app);
+    let radio_list = |heading: &'static str, rows: Vec<(Song, Option<std::sync::Arc<RenderImage>>)>| {
+        div()
+            .flex_1()
+            .min_w_0()
+            .flex()
+            .flex_col()
+            .gap(px(4.0))
+            .child(
+                div()
+                    .pb(px(8.0))
+                    .text_size(px(18.0))
+                    .font_weight(FontWeight::BOLD)
+                    .text_color(c.text_primary)
+                    .child(heading),
+            )
+            .when(rows.is_empty(), |el| el.child(div().text_color(c.text_muted).child("—")))
+            .children(rows.into_iter().map(move |(song, img)| {
+                let line = artist_line(&song);
+                div()
+                    .h(px(60.0))
+                    .flex()
+                    .items_center()
+                    .gap(px(12.0))
+                    .child(cover_box(img, 48.0, 8.0, c))
+                    .child(
+                        div()
+                            .flex_1()
+                            .min_w_0()
+                            .flex()
+                            .flex_col()
+                            .gap(px(2.0))
+                            .child(
+                                div()
+                                    .text_size(px(14.0))
+                                    .font_weight(FontWeight::SEMIBOLD)
+                                    .text_color(c.text_primary)
+                                    .overflow_hidden()
+                                    .whitespace_nowrap()
+                                    .text_ellipsis()
+                                    .child(song.title),
+                            )
+                            .when(!line.is_empty(), |el| {
+                                el.child(
+                                    div()
+                                        .text_size(px(12.0))
+                                        .text_color(c.text_secondary)
+                                        .overflow_hidden()
+                                        .whitespace_nowrap()
+                                        .text_ellipsis()
+                                        .child(line),
+                                )
+                            }),
+                    )
+            }))
+    };
 
     div()
         .id("radio-scroll")
@@ -2034,18 +2145,41 @@ fn render_radio(app: &mut NeuroApp, c: Colors, cx: &mut Context<NeuroApp>) -> im
         .p(px(24.0))
         .flex()
         .flex_col()
-        .gap(px(24.0))
+        .gap(px(32.0))
         .child(
             div()
-                .rounded(px(16.0))
+                .rounded(px(18.0))
                 .bg(c.radio_card_bg())
                 .border_1()
-                .border_color(c.border_accent)
+                .border_color(if live { c.border_accent } else { c.border_subtle })
                 .p(px(24.0))
                 .flex()
                 .items_center()
-                .gap(px(24.0))
-                .child(cover_box(cover, 170.0, 14.0, c))
+                .gap(px(32.0))
+                .child(
+                    div()
+                        .relative()
+                        .flex_shrink_0()
+                        .child(cover_box(cover, 240.0, 16.0, c))
+                        .when(live, |el| {
+                            el.child(
+                                div()
+                                    .absolute()
+                                    .top(px(12.0))
+                                    .left(px(12.0))
+                                    .h(px(22.0))
+                                    .px(px(9.0))
+                                    .rounded(px(11.0))
+                                    .bg(c.accent)
+                                    .flex()
+                                    .items_center()
+                                    .text_size(px(11.0))
+                                    .font_weight(FontWeight::BOLD)
+                                    .text_color(c.text_primary)
+                                    .child("● LIVE"),
+                            )
+                        }),
+                )
                 .child(
                     div()
                         .flex_1()
@@ -2053,217 +2187,81 @@ fn render_radio(app: &mut NeuroApp, c: Colors, cx: &mut Context<NeuroApp>) -> im
                         .flex()
                         .flex_col()
                         .gap(px(8.0))
+                        .when(!st.playlist_name.is_empty(), |el| {
+                            el.child(div().text_size(px(14.0)).text_color(c.text_secondary).child(st.playlist_name.clone()))
+                        })
+                        .child(div().text_size(px(32.0)).font_weight(FontWeight::BOLD).text_color(c.text_primary).child(title))
+                        .when(!artist.is_empty(), |el| {
+                            el.child(div().text_size(px(18.0)).text_color(c.text_secondary).child(artist))
+                        })
+                        .when(!cover_by.is_empty(), |el| {
+                            el.child(div().text_size(px(15.0)).text_color(c.text_secondary).child(format!("Cover by {cover_by}")))
+                        })
+                        .when(!credit.is_empty(), |el| {
+                            el.child(div().text_size(px(12.0)).text_color(c.text_muted).child(credit))
+                        })
                         .child(
                             div()
                                 .flex()
                                 .items_center()
-                                .gap(px(10.0))
+                                .gap(px(6.0))
+                                .child(icon("person", 18.0, c.text_muted))
                                 .child(
                                     div()
-                                        .px(px(10.0))
-                                        .py(px(3.0))
-                                        .rounded(px(10.0))
-                                        .bg(c.accent)
-                                        .text_size(px(12.0))
-                                        .font_weight(FontWeight::BOLD)
-                                        .text_color(c.bg_primary)
-                                        .child("● 24/7 LIVE RADIO"),
-                                )
-                                .when_some(state.as_ref(), |el, st| {
-                                    el.child(
-                                        div()
-                                            .text_size(px(13.0))
-                                            .text_color(c.text_secondary)
-                                            .child(if st.playlist_name.trim().is_empty() {
-                                                format!("{} listening", st.listener_count)
-                                            } else {
-                                                format!("{} listening · {}", st.listener_count, st.playlist_name)
-                                            }),
-                                    )
-                                }),
-                        )
-                        .child(
-                            div()
-                                .text_size(px(28.0))
-                                .font_weight(FontWeight::BOLD)
-                                .text_color(c.text_primary)
-                                .child(
-                                    state
-                                        .as_ref()
-                                        .and_then(|s| s.current.as_ref())
-                                        .map(|c| c.title.clone())
-                                        .unwrap_or_else(|| app.radio_idle_title().into()),
+                                        .text_size(px(14.0))
+                                        .text_color(c.text_muted)
+                                        .child(nk_logic::state::listeners_label(st.listener_count)),
                                 ),
                         )
-                        .when_some(state.as_ref().and_then(|s| s.current.as_ref()), |el, cur| {
-                            el.child(
-                                div()
-                                    .text_size(px(15.0))
-                                    .text_color(c.text_secondary)
-                                    .child(format!("{} · {}", cur.original_artists.join(", "), cur.cover_artist_display())),
-                            )
+                        .when(!message.is_empty(), |el| {
+                            el.child(div().text_size(px(12.0)).text_color(c.accent).child(message))
                         })
-                        .child(
-                            div()
-                                .pt(px(8.0))
-                                .flex()
-                                .gap(px(10.0))
-                                .child(
+                        .child(div().h(px(8.0)))
+                        .child(div().flex().map(|el| {
+                            if live {
+                                el.child(
                                     div()
-                                        .id("radio-play-btn")
+                                        .id("radio-stop")
+                                        .h(px(40.0))
                                         .px(px(20.0))
-                                        .py(px(10.0))
-                                        .rounded(px(22.0))
-                                        .bg(c.play_btn_bg())
-                                        .flex()
-                                        .items_center()
-                                        .gap(px(8.0))
-                                        .cursor_pointer()
-                                        .hover(move |s| s.bg(c.play_btn_hover_bg()))
-                                        .child(icon(if app.live_radio() && app.playing { "pause" } else { "play" }, 20.0, c.bg_primary))
-                                        .child(
-                                            div()
-                                                .text_size(px(14.0))
-                                                .font_weight(FontWeight::BOLD)
-                                                .text_color(c.bg_primary)
-                                                .child(if app.live_radio() && app.playing { "Pause Radio" } else { "Listen Now" }),
-                                        )
-                                        .on_mouse_down(MouseButton::Left, cx.listener(|this, _, _, cx| {
-                                            if this.live_radio() {
-                                                this.toggle_play_pause();
-                                            } else {
-                                                this.play_radio();
-                                            }
-                                            cx.notify();
-                                        })),
-                                )
-                                .child(
-                                    div()
-                                        .id("radio-chat-btn")
-                                        .px(px(16.0))
-                                        .py(px(10.0))
-                                        .rounded(px(22.0))
-                                        .bg(if app.p2.chat_open { c.primary_soft } else { c.bg_elevated })
+                                        .rounded(px(20.0))
                                         .border_1()
-                                        .border_color(if app.p2.chat_open { c.border_accent } else { c.border_subtle })
+                                        .border_color(c.primary)
                                         .flex()
                                         .items_center()
-                                        .gap(px(8.0))
+                                        .text_size(px(14.0))
+                                        .font_weight(FontWeight::SEMIBOLD)
+                                        .text_color(c.primary)
                                         .cursor_pointer()
                                         .hover(move |s| s.bg(c.bg_hover))
-                                        .child(icon("chat", 18.0, if app.p2.chat_open { c.primary } else { c.text_primary }))
-                                        .child(
-                                            div()
-                                                .text_size(px(14.0))
-                                                .font_weight(FontWeight::SEMIBOLD)
-                                                .text_color(if app.p2.chat_open { c.primary } else { c.text_primary })
-                                                .child(if app.p2.chat_open { "Hide Chat" } else { "Live Chat" }),
-                                        )
+                                        .child("Stop")
                                         .on_mouse_down(MouseButton::Left, cx.listener(|this, _, _, cx| {
-                                            this.chat_toggle();
+                                            this.radio_stop();
                                             cx.notify();
                                         })),
-                                ),
-                        ),
+                                )
+                            } else if !offline {
+                                el.child(crate::quiz::primary_button("radio-listen", "Listen live", true, c).on_mouse_down(
+                                    MouseButton::Left,
+                                    cx.listener(|this, _, _, cx| {
+                                        this.play_radio();
+                                        cx.notify();
+                                    }),
+                                ))
+                            } else {
+                                el
+                            }
+                        })),
                 ),
         )
-        .when_some(state, |el, st| {
-            el.child(
-                div()
-                    .flex()
-                    .gap(px(18.0))
-                    .child(
-                        div()
-                            .flex_1()
-                            .min_w_0()
-                            .rounded(px(14.0))
-                            .bg(with_alpha(c.bg_secondary, 0.7))
-                            .p(px(18.0))
-                            .flex()
-                            .flex_col()
-                            .gap(px(10.0))
-                            .child(
-                                div()
-                                    .text_size(px(16.0))
-                                    .font_weight(FontWeight::BOLD)
-                                    .text_color(c.text_primary)
-                                    .child("Coming up next"),
-                            )
-                            .children(st.upcoming.into_iter().map(|s| {
-                                div()
-                                    .py(px(6.0))
-                                    .border_b_1()
-                                    .border_color(c.border_subtle)
-                                    .flex()
-                                    .flex_col()
-                                    .child(
-                                        div()
-                                            .text_size(px(14.0))
-                                            .font_weight(FontWeight::SEMIBOLD)
-                                            .text_color(c.text_primary)
-                                            .overflow_hidden()
-                                            .whitespace_nowrap()
-                                            .text_ellipsis()
-                                            .child(s.title),
-                                    )
-                                    .child(
-                                        div()
-                                            .text_size(px(12.0))
-                                            .text_color(c.text_secondary)
-                                            .overflow_hidden()
-                                            .whitespace_nowrap()
-                                            .text_ellipsis()
-                                            .child(s.original_artists.join(", ")),
-                                    )
-                            })),
-                    )
-                    .child(
-                        div()
-                            .flex_1()
-                            .min_w_0()
-                            .rounded(px(14.0))
-                            .bg(with_alpha(c.bg_secondary, 0.7))
-                            .p(px(18.0))
-                            .flex()
-                            .flex_col()
-                            .gap(px(10.0))
-                            .child(
-                                div()
-                                    .text_size(px(16.0))
-                                    .font_weight(FontWeight::BOLD)
-                                    .text_color(c.text_primary)
-                                    .child("Recently played"),
-                            )
-                            .children(st.history.into_iter().take(10).map(|s| {
-                                div()
-                                    .py(px(6.0))
-                                    .border_b_1()
-                                    .border_color(c.border_subtle)
-                                    .flex()
-                                    .flex_col()
-                                    .child(
-                                        div()
-                                            .text_size(px(14.0))
-                                            .font_weight(FontWeight::MEDIUM)
-                                            .text_color(c.text_primary)
-                                            .overflow_hidden()
-                                            .whitespace_nowrap()
-                                            .text_ellipsis()
-                                            .child(s.title),
-                                    )
-                                    .child(
-                                        div()
-                                            .text_size(px(12.0))
-                                            .text_color(c.text_muted)
-                                            .overflow_hidden()
-                                            .whitespace_nowrap()
-                                            .text_ellipsis()
-                                            .child(s.original_artists.join(", ")),
-                                    )
-                            })),
-                    ),
-            )
-        })
+        .child(
+            div()
+                .flex()
+                .gap(px(40.0))
+                .child(radio_list("Up next", upcoming))
+                .child(radio_list("Recently played", history)),
+        )
+        .into_any_element()
 }
 
 // =============================================================================

@@ -113,14 +113,9 @@ pub fn cover_rect(
     }
 }
 
-/// Formats `original artist · cover singer` exactly like `nk-app::media::artist_line`.
+/// "Cover singers · original artist", the shared wording the Slint app uses.
 pub fn artist_line(song: &Song) -> String {
-    match (song.artist.is_empty(), song.cover_artists.is_empty()) {
-        (false, false) => format!("{} · {}", song.artist, song.cover_artists),
-        (false, true) => song.artist.clone(),
-        (true, false) => song.cover_artists.clone(),
-        (true, true) => String::new(),
-    }
+    nk_logic::media::artist_line(song)
 }
 
 /// Exact `Bar` from `components/player_bar.slint`: thin gradient fill bar (`primary -> accent`),
