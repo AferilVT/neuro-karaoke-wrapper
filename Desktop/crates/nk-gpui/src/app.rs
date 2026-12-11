@@ -144,6 +144,7 @@ pub struct NeuroApp {
     pub open_explore: Option<usize>,
     pub explore_detail_songs: Vec<Song>,
     pub explore_detail_loading: bool,
+    pub explore_detail_error: Option<String>,
 
     // Extras (Soundbites, Quotes, Videos, Stats)
     pub soundbites: PagedList<Soundbite>,
@@ -353,6 +354,7 @@ impl NeuroApp {
             open_explore: None,
             explore_detail_songs: Vec::new(),
             explore_detail_loading: false,
+            explore_detail_error: None,
             soundbites: PagedList::default(),
             soundbites_tag: None,
             soundbites_query: String::new(),
@@ -711,6 +713,7 @@ impl NeuroApp {
         self.open_explore = Some(idx);
         self.explore_detail_songs.clear();
         self.explore_detail_loading = true;
+        self.explore_detail_error = None;
         self.p2.explore_pl_search.clear();
         let client = self.client.clone();
         let tx = self.bg_tx.clone();
@@ -1310,15 +1313,16 @@ impl NeuroApp {
                                 self.explore_items.append(&mut list);
                                 self.explore_error = None;
                             }
-                            Err(e) => self.explore_error = Some(e),
+                            Err(e) => self.explore_error = Some(format!("Couldn't load playlists: {e}")),
                         }
                     }
                 }
                 BgMsg::ExploreDetail { id, songs } => {
                     if self.open_explore.and_then(|i| self.explore_items.get(i)).is_some_and(|p| p.id == id) {
                         self.explore_detail_loading = false;
-                        if let Ok(list) = songs {
-                            self.explore_detail_songs = list;
+                        match songs {
+                            Ok(list) => self.explore_detail_songs = list,
+                            Err(e) => self.explore_detail_error = Some(e),
                         }
                     }
                 }

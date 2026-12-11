@@ -1145,7 +1145,12 @@ fn render_artists_list(app: &mut NeuroApp, c: Colors, cx: &mut Context<NeuroApp>
                     div()
                         .text_size(px(13.0))
                         .text_color(c.text_muted)
-                        .child(format!("{count} original artists covered")),
+                        .child(if count == 0 && app.catalog_loading {
+                            "Loading artists…".to_owned()
+                        } else {
+                            let with_bio = app.artists.iter().filter(|a| !a.summary.is_empty()).count();
+                            format!("{count} artists · {with_bio} with biographies")
+                        }),
                 ),
         )
         .child(
@@ -1941,14 +1946,23 @@ fn render_explore_detail(app: &mut NeuroApp, idx: usize, c: Colors, cx: &mut Con
                         }),
                 ),
         )
-        .child(if app.explore_detail_loading {
+        .child(if app.explore_detail_loading || count == 0 {
+            let message = if app.explore_detail_loading {
+                "Loading tracks…".to_owned()
+            } else if let Some(e) = &app.explore_detail_error {
+                format!("Couldn't load this playlist: {e}")
+            } else if app.explore_detail_songs.is_empty() {
+                "This playlist has no playable songs.".to_owned()
+            } else {
+                format!("No songs match “{}”.", search_q.trim())
+            };
             div()
                 .flex_1()
                 .flex()
                 .items_center()
                 .justify_center()
                 .text_color(c.text_muted)
-                .child("Loading tracks…")
+                .child(message)
                 .into_any_element()
         } else {
             uniform_list(
@@ -2893,6 +2907,7 @@ fn render_quotes(app: &mut NeuroApp, c: Colors, cx: &mut Context<NeuroApp>) -> i
         ("qt-all", "All", None),
         ("qt-neuro", "Neuro", Some(0u8)),
         ("qt-evil", "Evil", Some(1)),
+        ("qt-hiyori", "Neuro (Hiyori)", Some(3)),
     ];
     let count = app.quotes.items.len();
     let quotes_view = app.quotes.view("quotes");
@@ -3051,6 +3066,11 @@ fn render_quotes(app: &mut NeuroApp, c: Colors, cx: &mut Context<NeuroApp>) -> i
                         q.upvotes,
                         q.date.as_deref().map(|d| format!(" · {d}")).unwrap_or_default()
                     );
+                    let meta = if q.submitter.trim().is_empty() {
+                        meta
+                    } else {
+                        format!("{meta} · Submitted by {}", q.submitter.trim())
+                    };
                     let clip_url = q.clip_url;
                     let src_url = q.source_url;
                     div()
@@ -3083,11 +3103,14 @@ fn render_quotes(app: &mut NeuroApp, c: Colors, cx: &mut Context<NeuroApp>) -> i
                                                     .text_size(px(12.0))
                                                     .text_color(c.primary)
                                                     .cursor_pointer()
-                                                    .child("Clip")
+                                                    .child("Watch clip")
                                                     .child(icon("open-in-new", 14.0, c.primary))
-                                                    .on_mouse_down(MouseButton::Left, move |_, _, _| {
-                                                        let _ = webbrowser::open(&u);
-                                                    }),
+                                                    .on_mouse_down(MouseButton::Left, cx.listener(move |this, _, _, cx| {
+                                                        if let Err(e) = webbrowser::open(&u) {
+                                                            this.show_toast(format!("Couldn't open the link: {e}"));
+                                                            cx.notify();
+                                                        }
+                                                    })),
                                             )
                                         })
                                         .when_some(src_url, |el, u| {
@@ -3103,9 +3126,12 @@ fn render_quotes(app: &mut NeuroApp, c: Colors, cx: &mut Context<NeuroApp>) -> i
                                                     .hover(move |s| s.text_color(c.text_primary))
                                                     .child("Source")
                                                     .child(icon("open-in-new", 14.0, c.text_secondary))
-                                                    .on_mouse_down(MouseButton::Left, move |_, _, _| {
-                                                        let _ = webbrowser::open(&u);
-                                                    }),
+                                                    .on_mouse_down(MouseButton::Left, cx.listener(move |this, _, _, cx| {
+                                                        if let Err(e) = webbrowser::open(&u) {
+                                                            this.show_toast(format!("Couldn't open the link: {e}"));
+                                                            cx.notify();
+                                                        }
+                                                    })),
                                             )
                                         }),
                                 ),
@@ -3254,7 +3280,7 @@ fn render_videos(app: &mut NeuroApp, c: Colors, cx: &mut Context<NeuroApp>) -> i
             uniform_list(
                 "videos-list",
                 count,
-                cx.processor(move |this, range: Range<usize>, _window, _cx| {
+                cx.processor(move |this, range: Range<usize>, _window, cx| {
                     let mut rows = Vec::with_capacity(range.len());
                     for i in range {
                         let v = this.videos.items[i].clone();
@@ -3283,9 +3309,12 @@ fn render_videos(app: &mut NeuroApp, c: Colors, cx: &mut Context<NeuroApp>) -> i
                                         .gap(px(14.0))
                                         .cursor_pointer()
                                         .hover(move |s| s.bg(c.bg_hover))
-                                        .on_mouse_down(MouseButton::Left, move |_, _, _| {
-                                            let _ = webbrowser::open(&url);
-                                        })
+                                        .on_mouse_down(MouseButton::Left, cx.listener(move |this, _, _, cx| {
+                                            if let Err(e) = webbrowser::open(&url) {
+                                                this.show_toast(format!("Couldn't open the video: {e}"));
+                                                cx.notify();
+                                            }
+                                        }))
                                         .child(cover_rect(thumb, 128.0, 72.0, 10.0, c))
                                         .child(
                                             div()
@@ -3304,6 +3333,23 @@ fn render_videos(app: &mut NeuroApp, c: Colors, cx: &mut Context<NeuroApp>) -> i
                                                         .text_ellipsis()
                                                         .child(v.name),
                                                 )
+                                                .when(v.watchalong, |el| {
+                                                    el.child(
+                                                        div()
+                                                            .flex()
+                                                            .child(
+                                                                div()
+                                                                    .px(px(6.0))
+                                                                    .py(px(1.0))
+                                                                    .rounded(px(4.0))
+                                                                    .bg(with_alpha(c.accent, 0.2))
+                                                                    .text_size(px(10.0))
+                                                                    .font_weight(FontWeight::BOLD)
+                                                                    .text_color(c.accent)
+                                                                    .child("WATCHALONG"),
+                                                            ),
+                                                    )
+                                                })
                                                 .when(!v.description.is_empty(), |el| {
                                                     el.child(
                                                         div()
@@ -4232,13 +4278,13 @@ fn render_settings(app: &NeuroApp, c: Colors, cx: &mut Context<NeuroApp>) -> imp
             let installing = app.p2.installing;
             let title = match st {
                 nk_logic::install::InstallState::Installed => "Installed on this PC",
-                nk_logic::install::InstallState::OtherCopy => "Replace installed copy",
-                _ => "Install on this PC",
+                nk_logic::install::InstallState::OtherCopy => "Running a separate copy",
+                _ => "Not installed",
             };
             let btn_lbl = if installing {
                 "Installing…"
             } else if st == nk_logic::install::InstallState::OtherCopy {
-                "Replace"
+                "Install this copy"
             } else {
                 "Install"
             };
