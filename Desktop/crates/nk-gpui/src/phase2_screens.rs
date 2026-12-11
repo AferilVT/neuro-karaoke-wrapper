@@ -2760,7 +2760,7 @@ pub fn render_listen_along(app: &mut NeuroApp, c: Colors, cx: &mut Context<Neuro
     let create_focused = app.p2.active_input == ActiveInput::CreateRoomName;
     let rooms = app.p2.listen_rooms.clone();
 
-    div()
+    let lobby = div()
         .id("listen-lobby-scroll")
         .size_full()
         .overflow_y_scroll()
@@ -2972,96 +2972,7 @@ pub fn render_listen_along(app: &mut NeuroApp, c: Colors, cx: &mut Context<Neuro
                                 ),
                         ),
                 )
-                .child(
-                    div()
-                        .flex_1()
-                        .rounded(px(14.0))
-                        .bg(with_alpha(c.bg_secondary, 0.7))
-                        .p(px(18.0))
-                        .flex()
-                        .flex_col()
-                        .gap(px(10.0))
-                        .child(
-                            div()
-                                .flex()
-                                .items_center()
-                                .justify_between()
-                                .child(div().text_size(px(16.0)).font_weight(FontWeight::BOLD).text_color(c.text_primary).child("Host a room"))
-                                .child(
-                                    div()
-                                        .flex()
-                                        .items_center()
-                                        .gap(px(8.0))
-                                        .child(div().text_size(px(12.0)).text_color(c.text_secondary).child("Public"))
-                                        .child(toggle_switch(
-                                            "la-pub-toggle",
-                                            app.p2.listen_create_public,
-                                            c,
-                                            cx.listener(|this, _, _, cx| {
-                                                this.p2.listen_create_public = !this.p2.listen_create_public;
-                                                cx.notify();
-                                            }),
-                                        )),
-                                ),
-                        )
-                        .child(
-                            div()
-                                .flex()
-                                .gap(px(8.0))
-                                .child(
-                                    div()
-                                        .id("la-create-in")
-                                        .flex_1()
-                                        .min_w_0()
-                                        .h(px(38.0))
-                                        .px(px(12.0))
-                                        .rounded(px(10.0))
-                                        .bg(c.bg_elevated)
-                                        .border_1()
-                                        .border_color(if create_focused { c.primary } else { c.border_subtle })
-                                        .flex()
-                                        .items_center()
-                                        .overflow_hidden()
-                                        .whitespace_nowrap()
-                                        .text_size(px(14.0))
-                                        .text_color(if app.p2.listen_create_name.is_empty() { c.text_muted } else { c.text_primary })
-                                        .cursor_text()
-                                        .on_mouse_down(MouseButton::Left, cx.listener(|this, _, _, cx| {
-                                            cx.stop_propagation();
-                                            this.p2.active_input = ActiveInput::CreateRoomName;
-                                            cx.notify();
-                                        }))
-                                        .child(if app.p2.listen_create_name.is_empty() {
-                                            "Room name…".to_owned()
-                                        } else if create_focused {
-                                            format!("{}|", app.p2.listen_create_name)
-                                        } else {
-                                            app.p2.listen_create_name.clone()
-                                        }),
-                                )
-                                .child(
-                                    div()
-                                        .id("la-create-btn")
-                                        .px(px(16.0))
-                                        .h(px(38.0))
-                                        .rounded(px(10.0))
-                                        .bg(c.primary_soft)
-                                        .border_1()
-                                        .border_color(c.border_accent)
-                                        .flex()
-                                        .items_center()
-                                        .text_size(px(13.0))
-                                        .font_weight(FontWeight::BOLD)
-                                        .text_color(c.primary)
-                                        .cursor_pointer()
-                                        .child("Create")
-                                        .on_mouse_down(MouseButton::Left, cx.listener(|this, _, _, cx| {
-                                            this.create_listen_room();
-                                            cx.notify();
-                                        })),
-                                ),
-                        ),
-                ),
+                .child(render_host_card(app, create_focused, c, cx)),
         )
         // Public rooms list
         .child(
@@ -3140,8 +3051,10 @@ pub fn render_listen_along(app: &mut NeuroApp, c: Colors, cx: &mut Context<Neuro
                         }))
                         .into_any_element()
                 }),
-        )
-        .into_any_element()
+        );
+    let pick_modal = (app.p2.listen_add_pl_open && !app.p2.listen_pick_for_room)
+        .then(|| render_listen_add_playlist_modal(app, c, cx).into_any_element());
+    div().relative().size_full().child(lobby).when_some(pick_modal, |el, m| el.child(m)).into_any_element()
 }
 
 fn render_listen_room(
@@ -3180,7 +3093,7 @@ fn render_listen_room(
     } else {
         None
     };
-    let add_pl_modal = if app.p2.listen_add_pl_open {
+    let add_pl_modal = if app.p2.listen_add_pl_open && app.p2.listen_pick_for_room {
         Some(render_listen_add_playlist_modal(app, c, cx).into_any_element())
     } else {
         None
@@ -3575,7 +3488,7 @@ fn render_listen_room(
                                                         cx.notify();
                                                     })),
                                             )
-                                            .child(
+                                            .when(ctl.can_edit_queue, |el| el.child(
                                                 div()
                                                     .id("la-add-pl-btn")
                                                     .px(px(10.0))
@@ -3593,12 +3506,12 @@ fn render_listen_room(
                                                     .cursor_pointer()
                                                     .hover(move |s| s.bg(c.bg_hover))
                                                     .child(icon("playlist-add", 15.0, c.text_secondary))
-                                                    .child("Playlist")
+                                                    .child("Add playlist")
                                                     .on_mouse_down(MouseButton::Left, cx.listener(|this, _, _, cx| {
-                                                        this.p2.listen_add_pl_open = true;
+                                                        this.listen_pick_open(true);
                                                         cx.notify();
                                                     })),
-                                            ),
+                                            )),
                                     )
                                 }),
                         )
@@ -4228,15 +4141,78 @@ fn render_listen_add_song_modal(app: &NeuroApp, c: Colors, cx: &mut Context<Neur
         )
 }
 
+/// "Add playlists" (replaces the room's queue) or a new room's "Start with playlists": pick any
+/// number of your playlists, favourites or setlists.
 fn render_listen_add_playlist_modal(app: &NeuroApp, c: Colors, cx: &mut Context<NeuroApp>) -> impl IntoElement {
-    let favs = app.p2.lib.favorites.clone();
-    let setlists: Vec<(String, Vec<nk_core::models::Song>)> = app
+    use crate::listen::PickSrc;
+    let for_room = app.p2.listen_pick_for_room;
+    let busy = app.p2.listen_pick_busy;
+    let picked = app.p2.listen_pick.clone();
+    let mut mine: Vec<(PickSrc, String, usize)> = Vec::new();
+    if !app.p2.lib.favorites.is_empty() {
+        mine.push((PickSrc::Favourites, "My Favourites".to_owned(), app.p2.lib.favorites.len()));
+    }
+    mine.extend(app.p2.lib_playlists.iter().map(|p| {
+        (PickSrc::Mine { id: p.id.clone(), title: p.title.clone() }, p.title.clone(), p.song_count as usize)
+    }));
+    let setlists: Vec<(PickSrc, String, usize)> = app
         .catalog
         .setlists
         .iter()
         .take(25)
-        .map(|s| (s.title.clone(), s.songs.clone()))
+        .enumerate()
+        .map(|(i, s)| (PickSrc::Setlist(i), s.title.clone(), s.songs.len()))
         .collect();
+    let signed_in = app.p2.signed_in();
+
+    let row = |key: usize, src: PickSrc, title: String, count: usize| {
+        let on = picked.contains(&src);
+        div()
+            .id(("la-pick", key))
+            .px(px(12.0))
+            .py(px(9.0))
+            .rounded(px(10.0))
+            .bg(if on { c.primary_soft } else { with_alpha(c.bg_elevated, 0.5) })
+            .border_1()
+            .border_color(if on { c.border_accent } else { transparent() })
+            .flex()
+            .items_center()
+            .gap(px(10.0))
+            .cursor_pointer()
+            .hover(move |s| s.bg(c.bg_hover))
+            .child(icon(if on { "check-circle" } else { "add" }, 16.0, if on { c.primary } else { c.text_muted }))
+            .child(
+                div()
+                    .flex_1()
+                    .min_w_0()
+                    .overflow_hidden()
+                    .whitespace_nowrap()
+                    .text_ellipsis()
+                    .text_size(px(13.0))
+                    .text_color(c.text_primary)
+                    .child(title),
+            )
+            .child(div().text_size(px(12.0)).text_color(c.text_muted).child(format!("{count} songs")))
+            .on_mouse_down(MouseButton::Left, cx.listener(move |this, _, _, cx| {
+                this.listen_pick_toggle(src.clone());
+                cx.notify();
+            }))
+    };
+    let section = |label: &'static str| {
+        div().pt(px(6.0)).text_size(px(12.0)).font_weight(FontWeight::BOLD).text_color(c.text_muted).child(label)
+    };
+    let mine_rows: Vec<_> = mine.into_iter().enumerate().map(|(i, (s, t, n))| row(i, s, t, n)).collect();
+    let set_rows: Vec<_> = setlists.into_iter().enumerate().map(|(i, (s, t, n))| row(10_000 + i, s, t, n)).collect();
+    let status = if busy {
+        "Loading playlists…".to_owned()
+    } else if picked.is_empty() {
+        String::new()
+    } else if picked.len() == 1 {
+        "1 playlist chosen".to_owned()
+    } else {
+        format!("{} playlists chosen", picked.len())
+    };
+    let can_add = !busy && !picked.is_empty();
 
     div()
         .id("la-add-pl-bg")
@@ -4247,14 +4223,14 @@ fn render_listen_add_playlist_modal(app: &NeuroApp, c: Colors, cx: &mut Context<
         .items_center()
         .justify_center()
         .on_mouse_down(MouseButton::Left, cx.listener(|this, _, _, cx| {
-            this.p2.listen_add_pl_open = false;
+            this.listen_pick_close();
             cx.notify();
         }))
         .child(
             div()
                 .id("la-add-pl-card")
                 .w(px(460.0))
-                .max_h(px(520.0))
+                .max_h(px(560.0))
                 .rounded(px(16.0))
                 .bg(c.bg_secondary)
                 .border_1()
@@ -4266,87 +4242,80 @@ fn render_listen_add_playlist_modal(app: &NeuroApp, c: Colors, cx: &mut Context<
                 .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
                 .child(
                     div()
-                        .flex()
-                        .items_center()
-                        .justify_between()
-                        .child(div().text_size(px(18.0)).font_weight(FontWeight::BOLD).text_color(c.text_primary).child("Add playlist to room"))
-                        .child(icon_button(
-                            "la-apl-close",
-                            "close",
-                            18.0,
-                            false,
-                            true,
-                            c,
-                            cx.listener(|this, _, _, cx| {
-                                this.p2.listen_add_pl_open = false;
-                                cx.notify();
-                            }),
-                        )),
+                        .text_size(px(18.0))
+                        .font_weight(FontWeight::BOLD)
+                        .text_color(c.text_primary)
+                        .child(if for_room { "Add playlists" } else { "Start with playlists (optional)" }),
                 )
+                .when(for_room, |el| {
+                    el.child(
+                        div()
+                            .text_size(px(13.0))
+                            .text_color(c.text_secondary)
+                            .child("Replaces the room's queue with the chosen playlists."),
+                    )
+                })
                 .child(
                     div()
                         .id("la-apl-list")
                         .flex_1()
-                        .min_h(px(260.0))
+                        .min_h(px(240.0))
                         .overflow_y_scroll()
                         .flex()
                         .flex_col()
                         .gap(px(6.0))
-                        .when(!favs.is_empty(), |el| {
-                            let cnt = favs.len();
-                            el.child(
-                                div()
-                                    .id("la-apl-favs")
-                                    .px(px(12.0))
-                                    .py(px(10.0))
-                                    .rounded(px(10.0))
-                                    .bg(c.primary_soft)
-                                    .border_1()
-                                    .border_color(c.border_accent)
-                                    .flex()
-                                    .items_center()
-                                    .justify_between()
-                                    .cursor_pointer()
-                                    .hover(move |s| s.bg(c.bg_hover))
-                                    .child(div().text_size(px(13.5)).font_weight(FontWeight::BOLD).text_color(c.primary).child("My Favourites"))
-                                    .child(div().text_size(px(12.0)).text_color(c.text_secondary).child(format!("{cnt} songs")))
-                                    .on_mouse_down(MouseButton::Left, cx.listener(move |this, _, _, cx| {
-                                        this.listen_add_playlist_songs("Favourites", &favs);
-                                        cx.notify();
-                                    })),
-                            )
+                        .child(section("Your playlists"))
+                        .when(mine_rows.is_empty(), |el| {
+                            el.child(div().text_size(px(13.0)).text_color(c.text_muted).child(if signed_in {
+                                "You don't have any playlists yet."
+                            } else {
+                                "Sign in from Library to use your playlists."
+                            }))
                         })
-                        .children(setlists.into_iter().enumerate().map(|(i, (name, songs))| {
-                            let cnt = songs.len();
+                        .children(mine_rows)
+                        .child(section("Setlists"))
+                        .children(set_rows),
+                )
+                .child(
+                    div()
+                        .flex()
+                        .items_center()
+                        .gap(px(8.0))
+                        .child(div().flex_1().text_size(px(12.5)).text_color(c.text_secondary).child(status))
+                        .child(
                             div()
-                                .id(("la-apl-sl", i))
-                                .px(px(12.0))
-                                .py(px(9.0))
+                                .id("la-apl-cancel")
+                                .px(px(14.0))
+                                .py(px(7.0))
                                 .rounded(px(10.0))
-                                .bg(with_alpha(c.bg_elevated, 0.5))
-                                .flex()
-                                .items_center()
-                                .justify_between()
-                                .gap(px(8.0))
+                                .bg(c.bg_elevated)
+                                .text_size(px(13.0))
+                                .text_color(c.text_secondary)
                                 .cursor_pointer()
                                 .hover(move |s| s.bg(c.bg_hover))
-                                .child(
-                                    div()
-                                        .flex_1()
-                                        .min_w_0()
-                                        .overflow_hidden()
-                                        .whitespace_nowrap()
-                                        .text_ellipsis()
-                                        .text_size(px(13.0))
-                                        .text_color(c.text_primary)
-                                        .child(name.clone()),
-                                )
-                                .child(div().text_size(px(12.0)).text_color(c.text_muted).child(format!("{cnt} songs")))
-                                .on_mouse_down(MouseButton::Left, cx.listener(move |this, _, _, cx| {
-                                    this.listen_add_playlist_songs(&name, &songs);
+                                .child("Cancel")
+                                .on_mouse_down(MouseButton::Left, cx.listener(|this, _, _, cx| {
+                                    this.listen_pick_close();
                                     cx.notify();
-                                }))
-                        })),
+                                })),
+                        )
+                        .child(
+                            div()
+                                .id("la-apl-ok")
+                                .px(px(16.0))
+                                .py(px(7.0))
+                                .rounded(px(10.0))
+                                .bg(if !for_room || can_add { c.primary } else { with_alpha(c.primary, 0.4) })
+                                .text_size(px(13.0))
+                                .font_weight(FontWeight::BOLD)
+                                .text_color(c.bg_primary)
+                                .when(!for_room || can_add, |el| el.cursor_pointer())
+                                .child(if for_room { "Add playlist" } else { "Done" })
+                                .on_mouse_down(MouseButton::Left, cx.listener(|this, _, _, cx| {
+                                    this.listen_pick_submit();
+                                    cx.notify();
+                                })),
+                        ),
                 ),
         )
 }
@@ -4427,6 +4396,45 @@ fn render_listen_settings_modal(app: &NeuroApp, c: Colors, cx: &mut Context<Neur
                             }),
                         )),
                 )
+                .when(draft.max_listeners > 0, |el| {
+                    let max = draft.max_listeners;
+                    let step = |id: &'static str, label: &'static str, delta: i64| {
+                        div()
+                            .id(id)
+                            .size(px(28.0))
+                            .rounded(px(8.0))
+                            .bg(c.bg_elevated)
+                            .flex()
+                            .items_center()
+                            .justify_center()
+                            .text_size(px(15.0))
+                            .text_color(c.text_primary)
+                            .cursor_pointer()
+                            .hover(move |s| s.bg(c.bg_hover))
+                            .child(label)
+                            .on_mouse_down(MouseButton::Left, cx.listener(move |this, _, _, cx| {
+                                let m = &mut this.p2.listen_settings_draft.max_listeners;
+                                *m = (i64::from(*m) + delta).clamp(1, 999) as u32;
+                                cx.notify();
+                            }))
+                    };
+                    el.child(
+                        div()
+                            .flex()
+                            .items_center()
+                            .justify_between()
+                            .child(div().text_size(px(13.5)).text_color(c.text_primary).child("Max listeners"))
+                            .child(
+                                div()
+                                    .flex()
+                                    .items_center()
+                                    .gap(px(8.0))
+                                    .child(step("la-s-max-down", "−", -1))
+                                    .child(div().w(px(36.0)).flex().justify_center().text_size(px(14.0)).text_color(c.text_primary).child(max.to_string()))
+                                    .child(step("la-s-max-up", "+", 1)),
+                            ),
+                    )
+                })
                 .child(
                     div()
                         .flex()
@@ -4467,4 +4475,159 @@ fn render_listen_settings_modal(app: &NeuroApp, c: Colors, cx: &mut Context<Neur
                         ),
                 ),
         )
+}
+
+/// "Host a room": the name, who may do what, and optional starting playlists. Signed out, a
+/// prompt to sign in.
+fn render_host_card(app: &NeuroApp, create_focused: bool, c: Colors, cx: &mut Context<NeuroApp>) -> AnyElement {
+    let card = div()
+        .flex_1()
+        .rounded(px(14.0))
+        .bg(with_alpha(c.bg_secondary, 0.7))
+        .p(px(18.0))
+        .flex()
+        .flex_col()
+        .gap(px(10.0))
+        .child(div().text_size(px(16.0)).font_weight(FontWeight::BOLD).text_color(c.text_primary).child("Host a room"));
+    if !app.p2.signed_in() {
+        return card
+            .child(div().text_size(px(13.0)).text_color(c.text_secondary).child("Sign in to host a room for others to join."))
+            .child(
+                div().flex().child(
+                    div()
+                        .id("la-host-signin")
+                        .px(px(16.0))
+                        .h(px(36.0))
+                        .rounded(px(10.0))
+                        .bg(c.primary_soft)
+                        .border_1()
+                        .border_color(c.border_accent)
+                        .flex()
+                        .items_center()
+                        .text_size(px(13.0))
+                        .font_weight(FontWeight::BOLD)
+                        .text_color(c.primary)
+                        .cursor_pointer()
+                        .child("Sign in to host")
+                        .on_mouse_down(MouseButton::Left, cx.listener(|this, _, window, cx| {
+                            this.navigate(Screen::Library, window);
+                            cx.notify();
+                        })),
+                ),
+            )
+            .into_any_element();
+    }
+    let busy = app.p2.listen_pick_busy;
+    let can_create = !busy && !app.p2.listen_create_name.trim().is_empty();
+    let start_picked = if app.p2.listen_pick_for_room { 0 } else { app.p2.listen_pick.len() };
+    let toggle_row = |id: &'static str, label: &'static str, on: bool, flip: fn(&mut NeuroApp)| {
+        div()
+            .flex()
+            .items_center()
+            .justify_between()
+            .child(div().text_size(px(13.0)).text_color(c.text_secondary).child(label))
+            .child(toggle_switch(
+                id,
+                on,
+                c,
+                cx.listener(move |this, _, _, cx| {
+                    flip(this);
+                    cx.notify();
+                }),
+            ))
+    };
+    card.child(
+        div()
+            .flex()
+            .gap(px(8.0))
+            .child(
+                div()
+                    .id("la-create-in")
+                    .flex_1()
+                    .min_w_0()
+                    .h(px(38.0))
+                    .px(px(12.0))
+                    .rounded(px(10.0))
+                    .bg(c.bg_elevated)
+                    .border_1()
+                    .border_color(if create_focused { c.primary } else { c.border_subtle })
+                    .flex()
+                    .items_center()
+                    .overflow_hidden()
+                    .whitespace_nowrap()
+                    .text_size(px(14.0))
+                    .text_color(if app.p2.listen_create_name.is_empty() { c.text_muted } else { c.text_primary })
+                    .cursor_text()
+                    .on_mouse_down(MouseButton::Left, cx.listener(|this, _, _, cx| {
+                        cx.stop_propagation();
+                        this.p2.active_input = ActiveInput::CreateRoomName;
+                        cx.notify();
+                    }))
+                    .child(if app.p2.listen_create_name.is_empty() {
+                        "Room name".to_owned()
+                    } else if create_focused {
+                        format!("{}|", app.p2.listen_create_name)
+                    } else {
+                        app.p2.listen_create_name.clone()
+                    }),
+            )
+            .child(
+                div()
+                    .id("la-create-btn")
+                    .px(px(16.0))
+                    .h(px(38.0))
+                    .rounded(px(10.0))
+                    .bg(if can_create { c.primary_soft } else { with_alpha(c.primary_soft, 0.4) })
+                    .border_1()
+                    .border_color(c.border_accent)
+                    .flex()
+                    .items_center()
+                    .text_size(px(13.0))
+                    .font_weight(FontWeight::BOLD)
+                    .text_color(if can_create { c.primary } else { c.text_muted })
+                    .when(can_create, |el| el.cursor_pointer())
+                    .child(if busy && !app.p2.listen_pick_for_room { "Loading playlists…" } else { "Create room" })
+                    .on_mouse_down(MouseButton::Left, cx.listener(|this, _, _, cx| {
+                        this.create_listen_room();
+                        cx.notify();
+                    })),
+            ),
+    )
+    .child(toggle_row("la-pub-toggle", "Public", app.p2.listen_create_public, |a| {
+        a.p2.listen_create_public = !a.p2.listen_create_public
+    }))
+    .child(toggle_row("la-add-toggle", "Listeners can add songs", app.p2.listen_create_add, |a| {
+        a.p2.listen_create_add = !a.p2.listen_create_add
+    }))
+    .child(toggle_row("la-ctl-toggle", "Listeners can skip & pick songs", app.p2.listen_create_control, |a| {
+        a.p2.listen_create_control = !a.p2.listen_create_control
+    }))
+    .child(
+        div().flex().child(
+            div()
+                .id("la-create-pick")
+                .px(px(12.0))
+                .py(px(6.0))
+                .rounded(px(10.0))
+                .bg(c.bg_elevated)
+                .flex()
+                .items_center()
+                .gap(px(6.0))
+                .text_size(px(12.5))
+                .text_color(c.text_secondary)
+                .cursor_pointer()
+                .hover(move |s| s.bg(c.bg_hover))
+                .child(icon("playlist-add", 15.0, c.text_secondary))
+                .child(match start_picked {
+                    0 => "Start with playlists (optional)".to_owned(),
+                    1 => "Starting with 1 playlist".to_owned(),
+                    n => format!("Starting with {n} playlists"),
+                })
+                .on_mouse_down(MouseButton::Left, cx.listener(|this, _, _, cx| {
+                    this.listen_pick_open(false);
+                    cx.notify();
+                })),
+        ),
+    )
+    .into_any_element()
 }

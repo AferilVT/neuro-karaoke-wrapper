@@ -10,7 +10,8 @@ use nk_core::listen::{
 };
 use nk_core::models::Song;
 use nk_logic::listen_host::{
-    controls, guard_needed, in_queue, is_leader, move_targets, next_repeat, queue_items, role, room_name_ok, Advance,
+    controls, guard_needed, in_queue, is_leader, merge_playlists, move_targets, next_repeat, queue_items, role,
+    room_name_ok, Advance,
     ReportGate, Role, ROOM_NAME_MAX,
 };
 use nk_logic::listen_state::{decide, estimate_ms, on_loaded, Local, SyncAction, MAX_DRIFT_MS};
@@ -35,6 +36,30 @@ fn now_ms() -> u64 {
 
 fn elapsed_ms(t: &Instant) -> u64 {
     t.elapsed().as_millis().min(u64::MAX as u128) as u64
+}
+
+/// A playlist chosen in "Create a room" or "Add playlists".
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum PickSrc {
+    Favourites,
+    Setlist(usize),
+    Mine { id: String, title: String },
+}
+
+/// What the chosen playlists are for.
+pub enum PickThen {
+    /// Replace the room's queue.
+    Room,
+    /// Create a room starting with them.
+    Create { name: String, settings: RoomSettings },
+}
+
+/// The chosen playlists, loaded (`failed`: titles that didn't load).
+pub struct Picked {
+    pub gen: u64,
+    pub then: PickThen,
+    pub lists: Vec<Vec<Song>>,
+    pub failed: Vec<String>,
 }
 
 /// A question the room asks before acting.
@@ -291,9 +316,10 @@ impl NeuroApp {
         self.join_listen_target(Target::Code(code));
     }
 
+    /// "Create": the name, who may do what, and the playlists picked to start with.
     pub fn create_listen_room(&mut self) {
         let name = self.p2.listen_create_name.trim().to_owned();
-        if name.is_empty() {
+        if name.is_empty() || self.p2.listen_pick_busy {
             return;
         }
         if !room_name_ok(&name) {
@@ -304,13 +330,150 @@ impl NeuroApp {
             self.p2.listen_error = Some("Sign in from Library to host a room.".into());
             return;
         }
-        let public = self.p2.listen_create_public;
-        self.p2.listen_create_name.clear();
+        let settings = RoomSettings {
+            public: self.p2.listen_create_public,
+            listeners_add: self.p2.listen_create_add,
+            listeners_control: self.p2.listen_create_control,
+            ..RoomSettings::default()
+        };
         self.p2.listen_error = None;
-        self.join_listen_target(Target::Create(CreateRoom {
-            name,
-            settings: RoomSettings { public, listeners_add: true, listeners_control: false, ..RoomSettings::default() },
-        }));
+        if self.p2.listen_pick.is_empty() || self.p2.listen_pick_for_room {
+            self.p2.listen_create_name.clear();
+            self.listen_create(name, settings, Vec::new());
+        } else {
+            self.listen_load_picked(PickThen::Create { name, settings });
+        }
+    }
+
+    /// Connect with `action=create`, then send the starting playlist.
+    fn listen_create(&mut self, name: String, settings: RoomSettings, songs: Vec<Song>) {
+        let items = queue_items(&songs);
+        let skipped = songs.len() - items.len();
+        self.p2.room.pending_on_open =
+            if items.is_empty() { Vec::new() } else { vec![Command::SetPlaylist(items).to_frame()] };
+        self.join_listen_target(Target::Create(CreateRoom { name, settings }));
+        if skipped > 0 {
+            self.show_toast(format!("{skipped} songs couldn't be added"));
+        }
+    }
+
+    // ---- picking playlists ---------------------------------------------------------------------
+
+    /// Opens the picker: for the room's queue (`for_room`) or for a new room's start.
+    pub fn listen_pick_open(&mut self, for_room: bool) {
+        if for_room && !self.listen_controls().can_edit_queue {
+            return;
+        }
+        if self.p2.listen_pick_for_room != for_room {
+            self.p2.listen_pick.clear();
+        }
+        self.p2.listen_pick_for_room = for_room;
+        self.p2.listen_add_pl_open = true;
+        if self.p2.signed_in() && self.p2.lib_playlists.is_empty() {
+            self.refresh_library();
+        }
+    }
+
+    pub fn listen_pick_toggle(&mut self, src: PickSrc) {
+        if self.p2.listen_pick_busy {
+            return;
+        }
+        if let Some(i) = self.p2.listen_pick.iter().position(|p| *p == src) {
+            self.p2.listen_pick.remove(i);
+        } else {
+            self.p2.listen_pick.push(src);
+        }
+    }
+
+    pub fn listen_pick_close(&mut self) {
+        self.p2.listen_add_pl_open = false;
+        if self.p2.listen_pick_for_room {
+            self.p2.listen_pick.clear();
+        }
+        // A late load for a closed dialog is dropped.
+        self.p2.listen_pick_gen += 1;
+        self.p2.listen_pick_busy = false;
+    }
+
+    /// "Add playlists": the chosen playlists replace the room's queue.
+    pub fn listen_pick_submit(&mut self) {
+        if !self.p2.listen_pick_for_room {
+            self.p2.listen_add_pl_open = false;
+            return;
+        }
+        if self.p2.listen_pick.is_empty() || self.p2.listen_pick_busy {
+            return;
+        }
+        self.listen_load_picked(PickThen::Room);
+    }
+
+    /// Loads the chosen playlists (your own ones from the server) in the order picked.
+    fn listen_load_picked(&mut self, then: PickThen) {
+        enum Part {
+            Ready(Vec<Song>),
+            Fetch(String, String),
+        }
+        let parts: Vec<Part> = self
+            .p2
+            .listen_pick
+            .iter()
+            .map(|p| match p {
+                PickSrc::Favourites => Part::Ready(self.p2.lib.favorites.clone()),
+                PickSrc::Setlist(i) => Part::Ready(self.catalog.setlists.get(*i).map(|s| s.songs.clone()).unwrap_or_default()),
+                PickSrc::Mine { id, title } => Part::Fetch(id.clone(), title.clone()),
+            })
+            .collect();
+        let token = self.p2.token();
+        self.p2.listen_pick_busy = true;
+        self.p2.listen_pick_gen += 1;
+        let gen = self.p2.listen_pick_gen;
+        let client = self.client.clone();
+        let tx = self.p2.tx.clone();
+        let _ = std::thread::Builder::new().name("nk-gpui-lapick".into()).spawn(move || {
+            let mut lists = Vec::new();
+            let mut failed = Vec::new();
+            for part in parts {
+                match part {
+                    Part::Ready(songs) => lists.push(songs),
+                    Part::Fetch(id, title) => {
+                        match token.as_deref().map(|t| nk_core::api::library::fetch_playlist(&client, t, &id)) {
+                            Some(Ok(p)) => lists.push(p.songs),
+                            _ => failed.push(title),
+                        }
+                    }
+                }
+            }
+            let _ = tx.send(P2Msg::ListenPicked(Picked { gen, then, lists, failed }));
+        });
+    }
+
+    pub fn on_listen_picked(&mut self, picked: Picked) {
+        if picked.gen != self.p2.listen_pick_gen || !self.p2.listen_pick_busy {
+            return; // cancelled while loading
+        }
+        self.p2.listen_pick_busy = false;
+        self.p2.listen_add_pl_open = false;
+        self.p2.listen_pick.clear();
+        let songs = merge_playlists(picked.lists);
+        match picked.then {
+            PickThen::Room => {
+                let items = queue_items(&songs);
+                if items.is_empty() {
+                    self.show_toast("Those playlists have no songs to add");
+                } else {
+                    self.listen_send(Command::SetPlaylist(items), "Couldn't set the queue");
+                }
+            }
+            PickThen::Create { name, settings } => {
+                self.p2.listen_create_name.clear();
+                self.listen_create(name, settings, songs);
+            }
+        }
+        match picked.failed.as_slice() {
+            [] => {}
+            [one] => self.show_toast(format!("Couldn't load {one}")),
+            many => self.show_toast(format!("Couldn't load {} playlists", many.len())),
+        }
     }
 
     /// Close the room socket and drop room state without touching whatever playback took over.
@@ -914,21 +1077,6 @@ impl NeuroApp {
         let cmd = if self.listen_is_leader() { Command::AddSong(item) } else { Command::ListenerAddSong(item) };
         if self.listen_send(cmd, "Couldn't add that song") {
             self.show_toast("Added");
-        }
-    }
-
-    /// Replace the room's queue with a playlist (the site's "Add playlist").
-    pub fn listen_add_playlist_songs(&mut self, _name: &str, songs: &[Song]) {
-        if !self.listen_controls().can_edit_queue {
-            return;
-        }
-        let items = queue_items(songs);
-        if items.is_empty() {
-            self.show_toast("Those playlists have no songs to add");
-            return;
-        }
-        if self.listen_send(Command::SetPlaylist(items), "Couldn't set the queue") {
-            self.p2.listen_add_pl_open = false;
         }
     }
 

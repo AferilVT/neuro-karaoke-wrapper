@@ -3,7 +3,7 @@ use nk_logic::install::InstallState;
 use nk_logic::install_flow;
 use nk_logic::update_flow::{self, UpdateState};
 use nk_core::api::auth as api_auth;
-use crate::listen::{RoomConfirm, RoomSync};
+use crate::listen::{PickSrc, Picked, RoomConfirm, RoomSync};
 use crate::quiz::{Quiz, QuizMsg};
 use nk_core::api::bandle::{self, Who};
 use nk_core::api::discord;
@@ -127,6 +127,7 @@ pub enum P2Msg {
     ListenRooms(Result<Vec<Room>, String>),
     Listen { gen: u64, ev: ListenConnEvent },
     Quiz(QuizMsg),
+    ListenPicked(Picked),
     SongInfoLoaded { gen: u64, res: Result<SongDetail, String> },
     UpdateChecked { manual: bool, res: Result<Option<Release>, String> },
     UpdateProgress(u32),
@@ -226,6 +227,13 @@ pub struct Phase2State {
     pub listen_settings_draft: RoomSettings,
     pub listen_viewing_room: bool,
     pub listen_confirm: Option<RoomConfirm>,
+    pub listen_create_add: bool,
+    pub listen_create_control: bool,
+    /// Playlists chosen in "Add playlists" (`listen_pick_for_room`) or for a new room.
+    pub listen_pick: Vec<PickSrc>,
+    pub listen_pick_for_room: bool,
+    pub listen_pick_busy: bool,
+    pub listen_pick_gen: u64,
     /// Our side of the room: sync, role, hosting.
     pub room: RoomSync,
 
@@ -322,6 +330,12 @@ impl Phase2State {
             listen_settings_draft: RoomSettings::default(),
             listen_viewing_room: false,
             listen_confirm: None,
+            listen_create_add: true,
+            listen_create_control: false,
+            listen_pick: Vec::new(),
+            listen_pick_for_room: false,
+            listen_pick_busy: false,
+            listen_pick_gen: 0,
             room: RoomSync::default(),
             quiz: Quiz::default(),
             update: UpdateState::default(),
@@ -1095,6 +1109,7 @@ impl NeuroApp {
                 }
                 P2Msg::Listen { gen, ev } => self.on_listen_event(gen, ev),
                 P2Msg::Quiz(m) => self.on_quiz_msg(m),
+                P2Msg::ListenPicked(p) => self.on_listen_picked(p),
                 P2Msg::SongInfoLoaded { gen, res } => {
                     if gen == self.song_info.gen {
                         self.song_info.loading = false;
