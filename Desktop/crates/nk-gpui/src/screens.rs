@@ -3282,16 +3282,23 @@ fn render_videos(app: &mut NeuroApp, c: Colors, cx: &mut Context<NeuroApp>) -> i
                 count,
                 cx.processor(move |this, range: Range<usize>, _window, cx| {
                     let mut rows = Vec::with_capacity(range.len());
+                    let today = nk_core::api::media::today();
                     for i in range {
                         let v = this.videos.items[i].clone();
                         let v_px = this.cover_px(128);
                         let thumb = v.thumbnail_url.as_deref().and_then(|u| this.covers.get_or_request(u, v_px, false));
                         let url = v.url.clone();
-                        let date_str = v
-                            .date
-                            .as_deref()
-                            .map(|d| d.split('T').next().unwrap_or(d).to_owned())
-                            .unwrap_or_default();
+                        // Some videos carry impossible future dates; Slint hides those, and shows
+                        // the length next to the date.
+                        let date_str = [
+                            nk_core::api::media::not_after(v.date.as_deref(), &today),
+                            Some(nk_core::api::media::duration_label(v.duration_s)),
+                        ]
+                        .into_iter()
+                        .flatten()
+                        .filter(|s| !s.is_empty())
+                        .collect::<Vec<_>>()
+                        .join(" · ");
                         rows.push(
                             div()
                                 .w_full()
