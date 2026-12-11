@@ -3,10 +3,8 @@ use nk_logic::install::InstallState;
 use nk_logic::install_flow;
 use nk_logic::update_flow::{self, UpdateState};
 use nk_core::api::auth as api_auth;
-use nk_core::api::bandle::{
-    self, AnswerSong, Attempt, Board, BoardPage, Clip, CompleteBody, Finished, GlobalToday, PlayStatus, Status, Today,
-    UserData, Who,
-};
+use crate::quiz::{Quiz, QuizMsg};
+use nk_core::api::bandle::{self, Who};
 use nk_core::api::discord;
 use nk_core::NkError;
 use nk_logic::state::{LibraryState, Session};
@@ -107,13 +105,6 @@ pub enum LibraryTab {
     Playlists,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
-pub enum QuizTab {
-    #[default]
-    Play,
-    Leaderboard,
-}
-
 /// Which sign-in request a `SignInDone` answers.
 pub enum SignInKind {
     Code,
@@ -134,17 +125,7 @@ pub enum P2Msg {
     Chat { gen: u64, ev: ConnEvent },
     ListenRooms(Result<Vec<Room>, String>),
     Listen { gen: u64, ev: ListenConnEvent },
-    QuizInit {
-        today: Result<Today, String>,
-        status: Result<PlayStatus, String>,
-        user: Result<UserData, String>,
-        global: Result<GlobalToday, String>,
-        songs: Result<Vec<AnswerSong>, String>,
-    },
-    QuizClip(Result<Clip, String>),
-    QuizAttemptDone(Result<Attempt, String>),
-    QuizFinished(Result<Finished, String>),
-    QuizBoard { board: Board, res: Result<BoardPage, String> },
+    Quiz(QuizMsg),
     SongInfoLoaded { gen: u64, res: Result<SongDetail, String> },
     UpdateChecked { manual: bool, res: Result<Option<Release>, String> },
     UpdateProgress(u32),
@@ -247,22 +228,7 @@ pub struct Phase2State {
     pub listen_leave_confirm: Option<PendingLocalPlay>,
 
     // Daily Bandle Quiz
-    pub quiz_tab: QuizTab,
-    pub quiz_loading: bool,
-    pub quiz_error: Option<String>,
-    pub quiz_today: Option<Today>,
-    pub quiz_status: PlayStatus,
-    pub quiz_user: UserData,
-    pub quiz_global: Option<GlobalToday>,
-    pub quiz_songs: Vec<AnswerSong>,
-    pub quiz_clip: Option<Clip>,
-    pub quiz_finished: Option<Finished>,
-    pub quiz_guess_input: String,
-    pub quiz_selected_song: Option<AnswerSong>,
-    pub quiz_busy: bool,
-    pub quiz_board_tab: Board,
-    pub quiz_board: Option<BoardPage>,
-    pub quiz_board_loading: bool,
+    pub quiz: Quiz,
 
     // Auto-update & Windows installer
     pub update: UpdateState,
@@ -355,22 +321,7 @@ impl Phase2State {
             listen_close_confirm: false,
             listen_viewing_room: false,
             listen_leave_confirm: None,
-            quiz_tab: QuizTab::Play,
-            quiz_loading: false,
-            quiz_error: None,
-            quiz_today: None,
-            quiz_status: PlayStatus::default(),
-            quiz_user: UserData::default(),
-            quiz_global: None,
-            quiz_songs: Vec::new(),
-            quiz_clip: None,
-            quiz_finished: None,
-            quiz_guess_input: String::new(),
-            quiz_selected_song: None,
-            quiz_busy: false,
-            quiz_board_tab: Board::Today,
-            quiz_board: None,
-            quiz_board_loading: false,
+            quiz: Quiz::default(),
             update: UpdateState::default(),
             install_state: InstallState::Unsupported,
             install_message: String::new(),
@@ -457,21 +408,7 @@ impl Phase2State {
         self.lib.is_favorite(song)
     }
 
-    pub fn quiz_suggestions(&self) -> Vec<&AnswerSong> {
-        let q = self.quiz_guess_input.trim().to_lowercase();
-        if q.is_empty() {
-            return Vec::new();
-        }
-        let terms: Vec<&str> = q.split_whitespace().collect();
-        self.quiz_songs
-            .iter()
-            .filter(|s| {
-                let hay = s.label.to_lowercase();
-                terms.iter().all(|t| hay.contains(t))
-            })
-            .take(8)
-            .collect()
-    }
+
 }
 
 impl NeuroApp {
@@ -608,7 +545,7 @@ impl NeuroApp {
     }
 
     /// The server refused the token (401): signed out with "Your session expired".
-    fn after_sign_out(&mut self) {
+    pub(crate) fn after_sign_out(&mut self) {
         if let Some(path) = paths::token_file() {
             auth::clear_token(&path);
         }
@@ -1257,92 +1194,6 @@ impl NeuroApp {
         }
     }
 
-    // ---- Daily Bandle Quiz ---------------------------------------------------------------------
-
-    pub fn load_quiz(&mut self) {
-        self.p2.quiz_loading = true;
-        self.p2.quiz_error = None;
-        let client = self.client.clone();
-        let who = self.p2.who();
-        let tx = self.p2.tx.clone();
-        let _ = std::thread::Builder::new().name("nk-gpui-quiz".into()).spawn(move || {
-            let today = bandle::today(&client, &who).map_err(|e| e.to_string());
-            let status = bandle::has_played(&client, &who).map_err(|e| e.to_string());
-            let user = bandle::user_data(&client, &who).map_err(|e| e.to_string());
-            let global = bandle::global_today(&client).map_err(|e| e.to_string());
-            let songs = bandle::songs(&client, &who).map_err(|e| e.to_string());
-            let _ = tx.send(P2Msg::QuizInit { today, status, user, global, songs });
-        });
-    }
-
-    pub fn start_or_fetch_quiz_clip(&mut self, attempt_num: u8, need_start: bool) {
-        let client = self.client.clone();
-        let who = self.p2.who();
-        let tx = self.p2.tx.clone();
-        let _ = std::thread::Builder::new().name("nk-gpui-qclip".into()).spawn(move || {
-            if need_start {
-                let _ = bandle::start(&client, &who);
-            }
-            let res = bandle::clip(&client, &who, attempt_num).map_err(|e| e.to_string());
-            let _ = tx.send(P2Msg::QuizClip(res));
-        });
-    }
-
-    pub fn play_quiz_clip(&mut self) {
-        let Some(clip) = self.p2.quiz_clip.clone() else { return };
-        let song = Song {
-            title: format!("Bandle Clip #{} ({}s)", clip.attempt, clip.clip_secs),
-            artist: "Daily Bandle Quiz".into(),
-            audio_url: clip.url,
-            duration_ms: clip.clip_secs as u64 * 1000,
-            ..Default::default()
-        };
-        self.play_list(vec![song], 0);
-    }
-
-    pub fn submit_quiz_guess(&mut self, skip: bool) {
-        if self.p2.quiz_busy || self.p2.quiz_finished.is_some() {
-            return;
-        }
-        let guess_id = if skip {
-            None
-        } else {
-            let picked = self
-                .p2
-                .quiz_selected_song
-                .clone()
-                .or_else(|| self.p2.quiz_suggestions().first().copied().cloned());
-            match picked {
-                Some(s) => Some(s.id),
-                None => {
-                    self.p2.quiz_error = Some("Pick a song from the suggestions before guessing.".into());
-                    return;
-                }
-            }
-        };
-        let next_num = (self.p2.quiz_status.attempts.len() as u8 + 1).min(6);
-        self.p2.quiz_busy = true;
-        self.p2.quiz_error = None;
-        let client = self.client.clone();
-        let who = self.p2.who();
-        let tx = self.p2.tx.clone();
-        let _ = std::thread::Builder::new().name("nk-gpui-qtry".into()).spawn(move || {
-            let res = bandle::attempt(&client, &who, next_num, guess_id.as_deref()).map_err(|e| e.to_string());
-            let _ = tx.send(P2Msg::QuizAttemptDone(res));
-        });
-    }
-
-    pub fn load_quiz_board(&mut self, board: Board) {
-        self.p2.quiz_board_tab = board;
-        self.p2.quiz_board_loading = true;
-        let client = self.client.clone();
-        let tx = self.p2.tx.clone();
-        let _ = std::thread::Builder::new().name("nk-gpui-qbrd".into()).spawn(move || {
-            let res = bandle::board(&client, board).map_err(|e| e.to_string());
-            let _ = tx.send(P2Msg::QuizBoard { board, res });
-        });
-    }
-
     // ---- Auto-update & Windows installer -------------------------------------------------------
 
     pub fn init_install_and_update(&mut self) {
@@ -1693,89 +1544,7 @@ impl NeuroApp {
                         _ => {}
                     }
                 }
-                P2Msg::QuizInit { today, status, user, global, songs } => {
-                    self.p2.quiz_loading = false;
-                    match today {
-                        Ok(t) => self.p2.quiz_today = Some(t),
-                        Err(e) => self.p2.quiz_error = Some(e),
-                    }
-                    if let Ok(st) = status {
-                        self.p2.quiz_status = st;
-                    }
-                    if let Ok(u) = user {
-                        if self.p2.quiz_status.has_played {
-                            self.p2.quiz_finished = u.last.clone();
-                        }
-                        self.p2.quiz_user = u;
-                    }
-                    if let Ok(g) = global {
-                        self.p2.quiz_global = Some(g);
-                    }
-                    if let Ok(s) = songs {
-                        self.p2.quiz_songs = s;
-                    }
-                    if !self.p2.quiz_status.has_played
-                        && self.p2.quiz_today.as_ref().is_some_and(|t| t.invalid.is_none())
-                    {
-                        let next_att = (self.p2.quiz_status.attempts.len() as u8 + 1).min(6);
-                        let need_start = !self.p2.quiz_status.in_progress && self.p2.quiz_status.attempts.is_empty();
-                        self.start_or_fetch_quiz_clip(next_att, need_start);
-                    }
-                }
-                P2Msg::QuizClip(res) => match res {
-                    Ok(c) => self.p2.quiz_clip = Some(c),
-                    Err(e) => self.p2.quiz_error = Some(e),
-                },
-                P2Msg::QuizAttemptDone(res) => {
-                    self.p2.quiz_busy = false;
-                    self.p2.quiz_guess_input.clear();
-                    self.p2.quiz_selected_song = None;
-                    match res {
-                        Ok(att) => {
-                            let won = att.status == Status::Correct;
-                            self.p2.quiz_status.attempts.push(att.clone());
-                            let done = won || self.p2.quiz_status.attempts.len() >= 6;
-                            if done {
-                                let attempts = self.p2.quiz_status.attempts.clone();
-                                let attempt_number = attempts.len() as u8;
-                                let client = self.client.clone();
-                                let who = self.p2.who();
-                                let tx = self.p2.tx.clone();
-                                let body = CompleteBody {
-                                    won,
-                                    attempt_number,
-                                    song_id: att.guessed_id.unwrap_or_default(),
-                                    song_title: att.guessed_title.unwrap_or_default(),
-                                    artist: String::new(),
-                                    attempts,
-                                };
-                                let _ = std::thread::Builder::new().name("nk-gpui-qfin".into()).spawn(move || {
-                                    let res = bandle::complete(&client, &who, &body).map_err(|e| e.to_string());
-                                    let _ = tx.send(P2Msg::QuizFinished(res));
-                                });
-                            } else {
-                                let next_att = (self.p2.quiz_status.attempts.len() as u8 + 1).min(6);
-                                self.start_or_fetch_quiz_clip(next_att, false);
-                            }
-                        }
-                        Err(e) => self.p2.quiz_error = Some(e),
-                    }
-                }
-                P2Msg::QuizFinished(res) => match res {
-                    Ok(fin) => {
-                        self.p2.quiz_status.has_played = true;
-                        self.p2.quiz_finished = Some(fin);
-                    }
-                    Err(e) => self.p2.quiz_error = Some(e),
-                },
-                P2Msg::QuizBoard { board, res } => {
-                    if board == self.p2.quiz_board_tab {
-                        self.p2.quiz_board_loading = false;
-                        if let Ok(page) = res {
-                            self.p2.quiz_board = Some(page);
-                        }
-                    }
-                }
+                P2Msg::Quiz(m) => self.on_quiz_msg(m),
                 P2Msg::SongInfoLoaded { gen, res } => {
                     if gen == self.song_info.gen {
                         self.song_info.loading = false;
@@ -1878,7 +1647,7 @@ impl NeuroApp {
                     let q = self.search_query.clone();
                     self.update_search(q);
                 } else if target == ActiveInput::QuizGuess {
-                    self.p2.quiz_selected_song = None;
+                    self.quiz_guess_edited();
                 }
             }
             return true;
@@ -1888,7 +1657,7 @@ impl NeuroApp {
             if target == ActiveInput::Search {
                 self.update_search(String::new());
             } else if target == ActiveInput::QuizGuess {
-                self.p2.quiz_selected_song = None;
+                self.quiz_guess_edited();
             }
             return true;
         }
@@ -1960,7 +1729,7 @@ impl NeuroApp {
                     }
                     ActiveInput::CreateRoomName => self.create_listen_room(),
                     ActiveInput::ListenAddSongSearch => {}
-                    ActiveInput::QuizGuess => self.submit_quiz_guess(false),
+                    ActiveInput::QuizGuess => self.quiz_guess(),
                     ActiveInput::SleepCustom => self.submit_sleep_custom(),
                     ActiveInput::None => {}
                 }
@@ -1973,7 +1742,7 @@ impl NeuroApp {
                     let q = self.search_query.clone();
                     self.update_search(q);
                 } else if target == ActiveInput::QuizGuess {
-                    self.p2.quiz_selected_song = None;
+                    self.quiz_guess_edited();
                 }
                 return true;
             }
@@ -2011,7 +1780,7 @@ impl NeuroApp {
                             let q = self.search_query.clone();
                             self.update_search(q);
                         } else if target == ActiveInput::QuizGuess {
-                            self.p2.quiz_selected_song = None;
+                            self.quiz_guess_edited();
                         } else if target == ActiveInput::SleepCustom {
                             self.sleep_custom_error.clear();
                         }
@@ -2045,7 +1814,7 @@ impl NeuroApp {
             ActiveInput::RoomInviteCode => &mut self.p2.listen_invite_input,
             ActiveInput::CreateRoomName => &mut self.p2.listen_create_name,
             ActiveInput::ListenAddSongSearch => &mut self.p2.listen_add_song_query,
-            ActiveInput::QuizGuess => &mut self.p2.quiz_guess_input,
+            ActiveInput::QuizGuess => &mut self.p2.quiz.guess,
             ActiveInput::SleepCustom => &mut self.sleep_custom_input,
             ActiveInput::None => &mut self.search_query,
         }

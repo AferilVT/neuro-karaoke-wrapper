@@ -1,6 +1,6 @@
 use crate::app::{NeuroApp, Screen, SoundTab};
 use crate::chrome::{SIDEBAR_COLLAPSED, SIDEBAR_WIDTH};
-use crate::phase2_screens::{render_library, render_listen_along, render_profile, render_quiz};
+use crate::phase2_screens::{render_library, render_listen_along, render_profile};
 use crate::phase2_state::ActiveInput;
 use crate::song_features::render_song_info;
 use crate::theme::{with_alpha, Colors};
@@ -57,7 +57,7 @@ pub fn render_screen(app: &mut NeuroApp, c: Colors, window: &mut Window, cx: &mu
         Screen::Library => render_library(app, c, cx).into_any_element(),
         Screen::Profile => render_profile(app, c, cx).into_any_element(),
         Screen::ListenAlong => render_listen_along(app, c, cx).into_any_element(),
-        Screen::Quiz => render_quiz(app, c, cx).into_any_element(),
+        Screen::Quiz => crate::quiz::render_quiz(app, c, cx).into_any_element(),
         Screen::SongInfo => render_song_info(app, c, cx).into_any_element(),
     }
 }

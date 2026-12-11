@@ -23,7 +23,6 @@ pub struct Colors {
     pub surface_subtle: Hsla,
     pub primary_soft: Hsla,
     pub primary_softer: Hsla,
-    pub accent_soft: Hsla,
 }
 
 impl Colors {
@@ -58,7 +57,6 @@ impl Colors {
             surface_subtle: with_alpha(bg_elevated, 0.55),
             primary_soft: with_alpha(primary, 0.14),
             primary_softer: with_alpha(primary, 0.08),
-            accent_soft: with_alpha(accent, 0.16),
         }
     }
 

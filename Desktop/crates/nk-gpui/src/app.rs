@@ -435,6 +435,7 @@ impl NeuroApp {
         app.start_home_load();
         app.start_radio_fetch();
         app.restore_session();
+        app.init_bandle_guest();
         app.start_instance_listener();
         app.init_install_and_update();
         app.apply_start_screen_env();
@@ -474,7 +475,7 @@ impl NeuroApp {
             }
             "quiz" => {
                 self.screen = Screen::Quiz;
-                self.load_quiz();
+                self.quiz_enter();
             }
             "library" => self.screen = Screen::Library,
             "profile" => {
@@ -535,6 +536,9 @@ impl NeuroApp {
     }
 
     pub fn navigate(&mut self, screen: Screen, window: &mut Window) {
+        if self.screen == Screen::Quiz && screen != Screen::Quiz {
+            self.quiz_leave();
+        }
         self.screen = screen;
         self.np_fullscreen = false;
         self.sleep_open = false;
@@ -566,9 +570,7 @@ impl NeuroApp {
                 self.fetch_listen_rooms();
             }
         } else if screen == Screen::Quiz {
-            if self.p2.quiz_today.is_none() && !self.p2.quiz_loading {
-                self.load_quiz();
-            }
+            self.quiz_enter();
         } else if screen == Screen::Profile {
             if self.p2.signed_in() && self.p2.profile.is_none() && !self.p2.profile_loading {
                 self.refresh_profile();
@@ -825,6 +827,9 @@ impl NeuroApp {
                             dirty = true;
                         }
                         if app.screen == Screen::Quiz {
+                            app.quiz_poll();
+                            dirty = true;
+                        } else if app.quiz_poll() {
                             dirty = true;
                         }
                         app.tick_auto_update();
@@ -1631,6 +1636,7 @@ impl NeuroApp {
             self.muted_prev_volume = None;
         }
         self.engine.set_volume(v);
+        self.quiz_set_volume(v);
         self.tap.set_muted(v <= 0.001);
         self.save_settings();
     }
@@ -1640,6 +1646,7 @@ impl NeuroApp {
             self.muted_prev_volume = Some(self.volume);
             self.volume = 0.0;
             self.engine.set_volume(0.0);
+            self.quiz_set_volume(0.0);
             self.tap.set_muted(true);
         } else {
             let restore = self.muted_prev_volume.take().unwrap_or(0.8);

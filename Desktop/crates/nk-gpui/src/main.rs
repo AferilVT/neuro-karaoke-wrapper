@@ -8,6 +8,7 @@ mod media_os;
 mod panels;
 mod phase2_screens;
 mod phase2_state;
+mod quiz;
 mod screens;
 mod song_features;
 mod theme;
