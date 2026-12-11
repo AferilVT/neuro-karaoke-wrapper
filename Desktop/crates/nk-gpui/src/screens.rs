@@ -617,12 +617,7 @@ fn render_setlists_grid(
                                 .text_color(c.text_primary)
                                 .child("Setlists"),
                         )
-                        .child(
-                            div()
-                                .text_size(px(13.0))
-                                .text_color(c.text_muted)
-                                .child(format!("{} official karaoke setlists", total)),
-                        ),
+
                 ),
         )
         .child(if total == 0 && (app.catalog_loading || app.catalog_error.is_none()) {
@@ -2753,10 +2748,18 @@ fn render_soundbites(app: &mut NeuroApp, c: Colors, cx: &mut Context<NeuroApp>) 
                         let s_next = song.clone();
                         let s_add = song.clone();
                         let s_menu = song.clone();
+                        // "Tag · by uploader · N plays", as the Slint list shows it.
+                        let bite = &this.soundbites.items[i];
+                        let mut meta = vec![media::soundbite_tag_label(bite.tag).to_owned()];
+                        if !bite.uploaded_by.is_empty() {
+                            meta.push(format!("by {}", bite.uploaded_by));
+                        }
+                        meta.push(nk_logic::state::plays_label(bite.play_count));
+                        let shown = Song { artist: meta.join(" · "), cover_artists: String::new(), ..song.clone() };
                         rows.push(song_row(
                             ("sb-r", i),
                             i + 1,
-                            &song,
+                            &shown,
                             thumb,
                             is_cur,
                             c,

@@ -363,7 +363,7 @@ impl NeuroApp {
             quotes_query: String::new(),
             videos: PagedList::default(),
             videos_query: String::new(),
-            stats_range: StatsRange::Week,
+            stats_range: StatsRange::Today,
             stats_data: None,
             stats_loading: false,
             stats_error: None,
@@ -1751,8 +1751,8 @@ impl NeuroApp {
         } else {
             format!("Crossfade {} s", self.crossfade_secs)
         };
-        let eq = if self.eq_enabled { "Equalizer on" } else { "Equalizer off" };
-        let fx = if !self.effects.is_neutral() { " · Effects on" } else { "" };
+        let eq = if self.eq_enabled { "equalizer on" } else { "equalizer off" };
+        let fx = if !self.effects.is_neutral() { " · effects on" } else { "" };
         format!("{cf} · {eq}{fx}")
     }
 
