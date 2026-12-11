@@ -1041,7 +1041,7 @@ fn render_search(app: &mut NeuroApp, c: Colors, _window: &mut Window, cx: &mut C
                                 .text_size(px(15.0))
                                 .text_color(if app.search_query.is_empty() { c.text_muted } else { c.text_primary })
                                 .child(if app.search_query.is_empty() {
-                                    "Search songs, original artists, or singers…".to_owned()
+                                    "Songs, artists, covers…".to_owned()
                                 } else if focused {
                                     format!("{}|", app.search_query)
                                 } else {
@@ -2376,9 +2376,9 @@ fn render_now_playing(
             .justify_center()
             .text_color(c.text_muted)
             .child(if app.lyrics.status == LyricsStatus::Failed {
-                "Couldn't load the lyrics. Check your connection."
+                "Couldn't load lyrics."
             } else {
-                "No lyrics available for this song."
+                "No lyrics for this song."
             })
             .into_any_element()
     };
