@@ -1975,12 +1975,12 @@ pub fn render_profile(app: &mut NeuroApp, c: Colors, cx: &mut Context<NeuroApp>)
 // =============================================================================
 
 pub fn render_chat_panel(app: &mut NeuroApp, c: Colors, cx: &mut Context<NeuroApp>) -> impl IntoElement {
-    let count = app.p2.chat_messages.len();
+    let count = app.p2.chat_log.messages().len();
     let status = app.p2.chat_status.clone();
     let users = app.p2.chat_user_count;
     let draft = app.p2.chat_draft.clone();
     let focused = app.p2.active_input == ActiveInput::RadioChat;
-    let signed_in = app.p2.signed_in();
+    let signed_in = app.chat_signed_in();
     let utc_offset = app.p2.utc_offset_secs;
     let np_strip = app
         .p2
@@ -2114,7 +2114,7 @@ pub fn render_chat_panel(app: &mut NeuroApp, c: Colors, cx: &mut Context<NeuroAp
                         .items_center()
                         .gap(px(8.0))
                         .child(icon("chat", 19.0, c.primary))
-                        .child(div().text_size(px(18.0)).font_weight(FontWeight::BOLD).text_color(c.text_primary).child("Radio Chat"))
+                        .child(div().text_size(px(18.0)).font_weight(FontWeight::BOLD).text_color(c.text_primary).child("Radio chat"))
                         .when(users > 0, |el| {
                             el.child(
                                 div()
@@ -2167,12 +2167,9 @@ pub fn render_chat_panel(app: &mut NeuroApp, c: Colors, cx: &mut Context<NeuroAp
                             cx.notify();
                         }))
                 })))
-                .child(
-                    div()
-                        .text_size(px(11.0))
-                        .text_color(if status == "Connected" { rgb(0x22C55E).into() } else { c.text_muted })
-                        .child(status),
-                ),
+                .when(!status.is_empty(), |el| {
+                    el.child(div().text_size(px(11.0)).text_color(c.text_muted).child(status))
+                }),
         )
         // Compact Radio Now Playing header strip (matching chat_panel.slint)
         .when_some(np_strip_rendered, |el, strip| el.child(strip))
@@ -2188,7 +2185,7 @@ pub fn render_chat_panel(app: &mut NeuroApp, c: Colors, cx: &mut Context<NeuroAp
                 .child("Waiting for messages…")
                 .into_any_element()
         } else {
-            let msgs = app.p2.chat_messages.clone();
+            let msgs: Vec<ChatMessage> = app.p2.chat_log.messages().iter().cloned().collect();
             let emote_px = app.cover_px(28);
             let emotes = app.p2.emotes.clone();
             let max_y: f32 = app.chat_vscroll.max_offset().height.into();
@@ -2368,7 +2365,7 @@ pub fn render_chat_panel(app: &mut NeuroApp, c: Colors, cx: &mut Context<NeuroAp
                         } else if draft.is_empty() {
                             div()
                                 .child(if signed_in {
-                                    "Say something…".to_owned()
+                                    "Say something...".to_owned()
                                 } else {
                                     "Guests can send emotes".to_owned()
                                 })
@@ -2581,13 +2578,14 @@ fn render_chat_row(
     c: Colors,
     on_reply: Option<Box<dyn Fn(&MouseDownEvent, &mut Window, &mut App) + 'static>>,
 ) -> AnyElement {
-    let name_col = if m.is_admin {
-        rgb(0xF59E0B).into()
-    } else if m.is_bot {
-        c.accent
-    } else {
-        c.primary
+    let name_col: Hsla = match nk_logic::chat_state::name_kind(m) {
+        1 => rgb(0xFFD54F).into(),
+        2 => rgb(0xFF8FC8).into(),
+        3 => rgb(0xFF5A5F).into(),
+        _ => c.text_primary,
     };
+    let kind = nk_logic::chat_state::name_kind(m);
+    let name = if m.display_name.is_empty() { "Guest".to_owned() } else { m.display_name.clone() };
     let hhmm = chat_time_hhmm(&m.timestamp, utc_offset);
 
     let body: AnyElement = if m.is_deleted {
@@ -2684,7 +2682,7 @@ fn render_chat_row(
                     .overflow_hidden()
                     .whitespace_nowrap()
                     .text_ellipsis()
-                    .child(format!("↩ {}: {}", r.display_name, r.content)),
+                    .child(format!("↳ Replying to {}: {}", r.display_name, r.content)),
             )
         })
         .child(
@@ -2708,8 +2706,36 @@ fn render_chat_row(
                                 .overflow_hidden()
                                 .whitespace_nowrap()
                                 .text_ellipsis()
-                                .child(m.display_name.clone()),
+                                .child(name),
                         )
+                        .when(kind == 1, |el| {
+                            el.child(
+                                div()
+                                    .flex_shrink_0()
+                                    .h(px(16.0))
+                                    .px(px(5.0))
+                                    .rounded(px(4.0))
+                                    .bg(c.primary)
+                                    .flex()
+                                    .items_center()
+                                    .text_size(px(10.0))
+                                    .font_weight(FontWeight::BOLD)
+                                    .text_color(c.bg_primary)
+                                    .child("ADMIN"),
+                            )
+                        })
+                        .when(kind >= 2, |el| {
+                            el.child(
+                                div()
+                                    .flex_shrink_0()
+                                    .px(px(4.0))
+                                    .rounded(px(4.0))
+                                    .bg(c.bg_elevated)
+                                    .text_size(px(11.0))
+                                    .text_color(c.text_secondary)
+                                    .child("bot"),
+                            )
+                        })
                         .when(m.user_level > 0, |el| {
                             el.child(
                                 div()
@@ -2719,7 +2745,7 @@ fn render_chat_row(
                                     .bg(c.primary_softer)
                                     .text_size(px(10.0))
                                     .text_color(c.primary)
-                                    .child(format!("Lv.{}", m.user_level)),
+                                    .child(format!("Lv {}", m.user_level)),
                             )
                         }),
                 )
@@ -3082,7 +3108,7 @@ fn render_listen_room(
     // Room chat scroll + emotes state
     let emote_px = app.cover_px(28);
     let emotes = app.p2.emotes.clone();
-    let room_msgs = app.p2.listen_chat.clone();
+    let room_msgs: Vec<ChatMessage> = app.p2.listen_chat.messages().iter().cloned().collect();
     let r_max_y: f32 = app.room_chat_vscroll.max_offset().height.into();
     let r_cur_y: f32 = (-app.room_chat_vscroll.offset().y).into();
     let r_scrolled_up = r_max_y > 16.0 && r_cur_y < r_max_y - 36.0;
@@ -3877,6 +3903,9 @@ fn render_listen_room(
                                     )
                                 }),
                         )
+                        .when_some(app.p2.listen_chat_notice.clone(), |el, note| {
+                            el.child(div().text_size(px(12.0)).text_color(c.accent).child(note))
+                        })
                         .when(app.p2.room_picker_open, |el| {
                             el.child(render_emote_picker(app, true, c, cx))
                         })

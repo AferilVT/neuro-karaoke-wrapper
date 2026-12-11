@@ -7,6 +7,7 @@ mod covers;
 mod media_os;
 mod panels;
 mod phase2_screens;
+mod chat;
 mod listen;
 mod phase2_state;
 mod quiz;

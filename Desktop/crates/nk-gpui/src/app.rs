@@ -823,6 +823,7 @@ impl NeuroApp {
                         dirty |= app.tick_sleep_timer();
                         dirty |= app.tick_radio_retry();
                         app.listen_tick();
+                        dirty |= app.chat_tick();
                         dirty |= app.tick_toast();
                         if (app.p2.chat_open || app.p2.listen_room.is_some()) && app.covers.has_animated_emotes() {
                             dirty = true;

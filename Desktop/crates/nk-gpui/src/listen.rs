@@ -92,7 +92,7 @@ pub struct RoomSync {
     /// In a room (connected or reconnecting).
     pub joined: bool,
     target: Option<Target>,
-    identity: Option<Identity>,
+    pub(crate) identity: Option<Identity>,
     /// Token refused (401/403) by the listen-along server; not retried until the session changes.
     refused: Option<String>,
     last_sync: Option<(Playback, Instant)>,
@@ -285,7 +285,7 @@ impl NeuroApp {
         self.p2.listen_room = None;
         self.p2.listen_queue.clear();
         self.p2.listen_listeners.clear();
-        self.p2.listen_chat.clear();
+        self.room_chat_clear();
         self.p2.listen_error = None;
         self.p2.room.reset_playback();
         self.p2.room.reset_hosting();
@@ -491,7 +491,7 @@ impl NeuroApp {
         self.p2.listen_room = None;
         self.p2.listen_queue.clear();
         self.p2.listen_listeners.clear();
-        self.p2.listen_chat.clear();
+        self.room_chat_clear();
         self.p2.listen_status.clear();
         self.p2.listen_add_song_open = false;
         self.p2.listen_add_pl_open = false;
@@ -617,6 +617,14 @@ impl NeuroApp {
                 ListenStatus::Kicked => self.listen_end_with_status("You were removed from the room"),
                 ListenStatus::Closed => self.listen_end_with_status("Room closed"),
             },
+            ListenConnEvent::Event(
+                ev @ (ListenEvent::ChatHistory(_)
+                | ListenEvent::ChatMessage(_)
+                | ListenEvent::MessageDeleted(_)
+                | ListenEvent::MessagesPurged),
+            ) => {
+                self.on_room_chat_event(ev);
+            }
             ListenConnEvent::Event(ev) => match ev {
                 ListenEvent::State { room, queue, listeners, playback, repeat } => {
                     // A (re)join: any song-end run from before is stale.
@@ -655,29 +663,12 @@ impl NeuroApp {
                     }
                 }
                 ListenEvent::ListenerLeft(uid) => self.p2.listen_listeners.retain(|x| x.user_id != uid),
-                ListenEvent::ChatHistory(msgs) => {
-                    self.p2.listen_chat = msgs;
-                    self.room_chat_vscroll.scroll_to_bottom();
-                }
-                ListenEvent::ChatMessage(m) => {
-                    let max_y: f32 = self.room_chat_vscroll.max_offset().height.into();
-                    let cur_y: f32 = (-self.room_chat_vscroll.offset().y).into();
-                    let was_at_bottom = max_y <= 4.0 || cur_y >= max_y - 48.0;
-                    self.p2.listen_chat.push(m);
-                    if self.p2.listen_chat.len() > 200 {
-                        self.p2.listen_chat.remove(0);
-                    }
-                    if was_at_bottom {
-                        self.room_chat_vscroll.scroll_to_bottom();
-                    }
-                }
-                ListenEvent::MessageDeleted(id) => {
-                    if let Some(m) = self.p2.listen_chat.iter_mut().find(|m| m.id == id) {
-                        m.is_deleted = true;
-                    }
-                }
-                ListenEvent::MessagesPurged => self.p2.listen_chat.clear(),
-                ListenEvent::Kicked | ListenEvent::Closed => {}
+                ListenEvent::ChatHistory(_)
+                | ListenEvent::ChatMessage(_)
+                | ListenEvent::MessageDeleted(_)
+                | ListenEvent::MessagesPurged
+                | ListenEvent::Kicked
+                | ListenEvent::Closed => {}
                 ListenEvent::CoHosts(ids) => {
                     for l in &mut self.p2.listen_listeners {
                         l.is_co_host = ids.iter().any(|id| id.eq_ignore_ascii_case(&l.user_id));

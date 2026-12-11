@@ -5,6 +5,7 @@ use nk_logic::update_flow::{self, UpdateState};
 use nk_core::api::auth as api_auth;
 use crate::listen::{PickSrc, Picked, RoomConfirm, RoomSync};
 use crate::quiz::{Quiz, QuizMsg};
+use nk_logic::chat_state::{ChatLog, Pending};
 use nk_core::api::bandle::{self, Who};
 use nk_core::api::discord;
 use nk_core::NkError;
@@ -13,9 +14,9 @@ use nk_core::api::library;
 use nk_core::api::profile::{self, Badge, UploadLimits, UserProfile};
 use nk_core::api::song_info::SongDetail;
 use nk_core::auth::{self, Claims};
-use nk_core::chat::conn::{ConnConfig, ConnEvent, ConnStatus, Connection};
+use nk_core::chat::conn::{ConnEvent, Connection};
 use nk_core::chat::emotes;
-use nk_core::chat::{self, ChatEvent, ChatMessage, EmoteSet, Identity, Lang, CHAT_WS};
+use nk_core::chat::{self, EmoteSet, Identity, Lang};
 use nk_core::instance::{self, Message as InstanceMessage};
 use nk_core::listen::conn::{ListenConnEvent, RoomConnection};
 use nk_core::listen::{
@@ -192,7 +193,12 @@ pub struct Phase2State {
     pub chat_user_count: u32,
     pub chat_now_playing: Option<chat::NowPlaying>,
     pub utc_offset_secs: i32,
-    pub chat_messages: Vec<ChatMessage>,
+    pub chat_log: ChatLog,
+    pub chat_identity: Option<Identity>,
+    /// The token the chat server refused (chat goes on as a guest).
+    pub chat_refused: Option<String>,
+    pub chat_pending: Option<Pending>,
+    pub chat_timed_out_until: u64,
     pub chat_draft: String,
     pub chat_reply_to: Option<(String, String)>, // (id, display_name)
     pub chat_notice: Option<String>,
@@ -215,7 +221,9 @@ pub struct Phase2State {
     pub listen_room: Option<Room>,
     pub listen_queue: Vec<RoomSong>,
     pub listen_listeners: Vec<Listener>,
-    pub listen_chat: Vec<ChatMessage>,
+    pub listen_chat: ChatLog,
+    pub listen_chat_pending: Option<Pending>,
+    pub listen_chat_notice: Option<String>,
     pub listen_chat_draft: String,
     pub listen_playback: Playback,
     pub listen_repeat: ListenRepeatMode,
@@ -293,11 +301,15 @@ impl Phase2State {
             chat_open: false,
             chat_lang: Lang::En,
             chat_gen: 0,
-            chat_status: "Disconnected".into(),
+            chat_status: String::new(),
             chat_user_count: 0,
             chat_now_playing: None,
             utc_offset_secs: local_utc_offset_secs(),
-            chat_messages: Vec::new(),
+            chat_log: ChatLog::default(),
+            chat_identity: None,
+            chat_refused: None,
+            chat_pending: None,
+            chat_timed_out_until: 0,
             chat_draft: String::new(),
             chat_reply_to: None,
             chat_notice: None,
@@ -318,7 +330,9 @@ impl Phase2State {
             listen_room: None,
             listen_queue: Vec::new(),
             listen_listeners: Vec::new(),
-            listen_chat: Vec::new(),
+            listen_chat: ChatLog::default(),
+            listen_chat_pending: None,
+            listen_chat_notice: None,
             listen_chat_draft: String::new(),
             listen_playback: Playback::default(),
             listen_repeat: ListenRepeatMode::Off,
@@ -377,13 +391,6 @@ impl Phase2State {
             Session::SignedOut { message } => message.clone(),
             _ => None,
         })
-    }
-
-    pub fn identity(&self) -> Identity {
-        match self.token() {
-            Some(t) => Identity::Token(t),
-            None => Identity::Guest(self.guest_id.clone()),
-        }
     }
 
     pub fn who(&self) -> Who {
@@ -554,6 +561,7 @@ impl NeuroApp {
             self.chat_connect();
         }
         self.listen_identity_changed();
+        self.chat_identity_changed();
     }
 
     pub fn sign_out(&mut self) {
@@ -577,6 +585,7 @@ impl NeuroApp {
             self.chat_connect();
         }
         self.listen_identity_changed();
+        self.chat_identity_changed();
     }
 
     pub fn refresh_library(&mut self) {
@@ -727,24 +736,6 @@ impl NeuroApp {
 
     // ---- Radio Live Chat -----------------------------------------------------------------------
 
-    pub fn chat_toggle(&mut self) {
-        self.p2.chat_open = !self.p2.chat_open;
-        if self.p2.chat_open {
-            self.queue_open = false;
-            if self.p2.chat_conn.is_none() {
-                self.chat_connect();
-            }
-        }
-    }
-
-    pub fn chat_set_lang(&mut self, lang: Lang) {
-        if self.p2.chat_lang == lang && self.p2.chat_conn.is_some() {
-            return;
-        }
-        self.p2.chat_lang = lang;
-        self.chat_connect();
-    }
-
     pub fn load_chat_emotes(&mut self) {
         if !self.p2.emotes.is_empty() || self.p2.emotes_loading {
             return;
@@ -800,70 +791,7 @@ impl NeuroApp {
         }
     }
 
-    pub fn chat_connect(&mut self) {
-        self.load_chat_emotes();
-        if let Some(old) = self.p2.chat_conn.take() {
-            old.close();
-        }
-        self.p2.chat_gen += 1;
-        let gen = self.p2.chat_gen;
-        self.p2.chat_messages.clear();
-        self.p2.chat_status = "Connecting…".into();
-        self.p2.chat_notice = None;
-        let cfg = ConnConfig {
-            base: CHAT_WS.to_owned(),
-            lang: self.p2.chat_lang,
-            identity: self.p2.identity(),
-            gen,
-            delay_unit_ms: 1000,
-            ping_every_ms: 25_000,
-            connect_timeout_ms: 10_000,
-        };
-        let tx = self.p2.tx.clone();
-        self.p2.chat_conn = Some(Connection::start(cfg, move |g, ev| {
-            let _ = tx.send(P2Msg::Chat { gen: g, ev });
-        }));
-    }
-
-    pub fn chat_send(&mut self) {
-        let text = self.p2.chat_draft.trim().to_owned();
-        if text.is_empty() {
-            return;
-        }
-        if !self.p2.signed_in() && !chat::is_guest_line(&text, &self.p2.emotes) {
-            self.p2.chat_notice = Some("Guests can only send emotes. Sign in on Library to send text.".into());
-            return;
-        }
-        let reply_id = self.p2.chat_reply_to.as_ref().map(|(id, _)| id.clone());
-        if let Some(conn) = &self.p2.chat_conn {
-            match conn.send(&text, reply_id.as_deref()) {
-                Ok(()) => {
-                    self.p2.chat_draft.clear();
-                    self.p2.chat_reply_to = None;
-                    self.p2.chat_notice = None;
-                    self.p2.chat_picker_open = false;
-                    self.chat_vscroll.scroll_to_bottom();
-                }
-                Err(e) => self.p2.chat_notice = Some(e.to_string()),
-            }
-        }
-    }
-
     // ---- Listen Along --------------------------------------------------------------------------
-
-    pub fn send_listen_chat(&mut self) {
-        let text = self.p2.listen_chat_draft.trim().to_owned();
-        if text.is_empty() {
-            return;
-        }
-        if let Some(conn) = &self.p2.listen_conn {
-            if conn.send_chat(&text, None).is_ok() {
-                self.p2.listen_chat_draft.clear();
-                self.p2.room_picker_open = false;
-                self.room_chat_vscroll.scroll_to_bottom();
-            }
-        }
-    }
 
     // ---- Auto-update & Windows installer -------------------------------------------------------
 
@@ -1050,53 +978,7 @@ impl NeuroApp {
                     self.p2.emotes_loading = false;
                     self.p2.emotes = set;
                 }
-                P2Msg::Chat { gen, ev } => {
-                    if gen != self.p2.chat_gen {
-                        continue;
-                    }
-                    let max_y: f32 = self.chat_vscroll.max_offset().height.into();
-                    let cur_y: f32 = (-self.chat_vscroll.offset().y).into();
-                    let was_at_bottom = max_y <= 4.0 || cur_y >= max_y - 48.0;
-                    match ev {
-                        ConnEvent::Status(ConnStatus::Connecting) => self.p2.chat_status = "Connecting…".into(),
-                        ConnEvent::Status(ConnStatus::Connected) => self.p2.chat_status = "Connected".into(),
-                        ConnEvent::Status(ConnStatus::Reconnecting { attempt }) => {
-                            self.p2.chat_status = format!("Reconnecting (#{attempt})…");
-                        }
-                        ConnEvent::Status(ConnStatus::AuthRefused) => {
-                            self.p2.chat_status = "Auth expired".into();
-                        }
-                        ConnEvent::Event(ChatEvent::History(mut msgs)) => {
-                            self.p2.chat_messages.clear();
-                            self.p2.chat_messages.append(&mut msgs);
-                            self.chat_vscroll.scroll_to_bottom();
-                        }
-                        ConnEvent::Event(ChatEvent::Message(m)) => {
-                            self.p2.chat_messages.push(m);
-                            if self.p2.chat_messages.len() > 250 {
-                                self.p2.chat_messages.remove(0);
-                            }
-                            if was_at_bottom {
-                                self.chat_vscroll.scroll_to_bottom();
-                            }
-                        }
-                        ConnEvent::Event(ChatEvent::Deleted(id)) => {
-                            if let Some(m) = self.p2.chat_messages.iter_mut().find(|m| m.id == id) {
-                                m.is_deleted = true;
-                            }
-                        }
-                        ConnEvent::Event(ChatEvent::Purged) => self.p2.chat_messages.clear(),
-                        ConnEvent::Event(ChatEvent::UserCount(n)) => self.p2.chat_user_count = n,
-                        ConnEvent::Event(ChatEvent::NowPlaying(np)) => self.p2.chat_now_playing = Some(np),
-                        ConnEvent::Event(ChatEvent::TimedOut { remaining_secs, .. }) => {
-                            let msg = match remaining_secs {
-                                Some(s) if s > 0 => format!("Timed out for {s}s."),
-                                _ => "You are timed out from chatting.".to_owned(),
-                            };
-                            self.p2.chat_notice = Some(msg);
-                        }
-                    }
-                }
+                P2Msg::Chat { gen, ev } => self.on_chat_event(gen, ev),
                 P2Msg::ListenRooms(res) => {
                     self.p2.listen_loading = false;
                     match res {
