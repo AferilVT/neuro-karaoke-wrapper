@@ -172,7 +172,6 @@ pub fn render_sidebar(app: &mut NeuroApp, c: Colors, cx: &mut Context<NeuroApp>)
                         label: &'static str,
                         icon_name: &'static str,
                         active: bool,
-                        tip_anchor: SidebarTipAnchor,
                         on_click: Box<dyn Fn(&MouseDownEvent, &mut Window, &mut App) + 'static>,
                         cx: &mut Context<NeuroApp>| {
         let fg = if active { c.primary } else { c.text_secondary };
@@ -182,7 +181,10 @@ pub fn render_sidebar(app: &mut NeuroApp, c: Colors, cx: &mut Context<NeuroApp>)
         div()
             .id(id)
             .group(grp.clone())
-            .h(px(30.0))
+            // Shrinks in short windows so every entry still fits above Settings, like sidebar.slint.
+            .flex_1()
+            .min_h(px(26.0))
+            .max_h(px(36.0))
             .rounded(px(10.0))
             .bg(bg)
             .px(px(if collapsed { 0.0 } else { 12.0 }))
@@ -192,12 +194,14 @@ pub fn render_sidebar(app: &mut NeuroApp, c: Colors, cx: &mut Context<NeuroApp>)
             .when(!collapsed, |el| el.justify_start().gap(px(14.0)))
             .cursor_pointer()
             .hover(move |s| if active { s } else { s.bg(c.surface_subtle) })
-            .on_hover(cx.listener(move |this, hovered: &bool, _, cx| {
+            .on_hover(cx.listener(move |this, hovered: &bool, window, cx| {
                 if !this.sidebar_collapsed {
                     return;
                 }
                 if *hovered {
-                    this.sidebar_hover_tip = Some((label.to_owned(), tip_anchor));
+                    // Rows stretch with the window, so the pill centres on the pointer's row.
+                    let y = f32::from(window.mouse_position().y) - 15.0;
+                    this.sidebar_hover_tip = Some((label.to_owned(), SidebarTipAnchor::Top(y)));
                     cx.notify();
                 } else if this.sidebar_hover_tip.as_ref().is_some_and(|(l, _)| l == label) {
                     this.sidebar_hover_tip = None;
@@ -224,21 +228,24 @@ pub fn render_sidebar(app: &mut NeuroApp, c: Colors, cx: &mut Context<NeuroApp>)
             .on_mouse_down(MouseButton::Left, move |ev, w, cx| on_click(ev, w, cx))
     };
 
-    let mut nav_col = div().flex().flex_col().gap(px(2.0));
-    let mut y_cursor: f32 = 90.0;
+    // At least as tall as the scroll area, so rows and headings stretch toward their largest size;
+    // below their smallest sizes the list scrolls.
+    let mut nav_col = div().min_h(relative(1.0)).flex().flex_col().gap(px(2.0));
     for item in NAV_ITEMS {
         if let Some(sec) = item.section {
             if !collapsed {
                 nav_col = nav_col.child(
                     div()
-                        .h(px(21.0))
+                        .flex_1()
+                        .min_h(px(18.0))
+                        .max_h(px(30.0))
                         .pl(px(12.0))
-                        .pb(px(2.0))
+                        .pb(px(4.0))
                         .flex()
                         .items_end()
                         .child(
                             div()
-                                .text_size(px(10.5))
+                                .text_size(px(11.0))
                                 .font_weight(FontWeight::BOLD)
                                 .text_color(c.text_muted)
                                 .child(sec),
@@ -247,23 +254,21 @@ pub fn render_sidebar(app: &mut NeuroApp, c: Colors, cx: &mut Context<NeuroApp>)
             } else {
                 nav_col = nav_col.child(
                     div()
-                        .h(px(11.0))
+                        .h(px(13.0))
+                        .flex_shrink_0()
                         .px(px(10.0))
                         .flex()
                         .items_center()
                         .child(div().w_full().h(px(1.0)).bg(c.border_subtle)),
                 );
-                y_cursor += 13.0;
             }
         }
         let target = item.screen;
-        let anchor = SidebarTipAnchor::Top(y_cursor);
-        y_cursor += 32.0;
         let listener = Box::new(cx.listener(move |this, _, window, cx| {
             this.navigate(target, window);
             cx.notify();
         }));
-        nav_col = nav_col.child(make_nav_row(item.id, item.label, item.icon, current == target, anchor, listener, cx));
+        nav_col = nav_col.child(make_nav_row(item.id, item.label, item.icon, current == target, listener, cx));
     }
 
     div()
@@ -391,6 +396,8 @@ pub fn render_sidebar(app: &mut NeuroApp, c: Colors, cx: &mut Context<NeuroApp>)
                 .id("sidebar-nav-scroll")
                 .flex_1()
                 .min_h_0()
+                .flex()
+                .flex_col()
                 .overflow_y_scroll()
                 .child(nav_col),
         )
@@ -519,16 +526,13 @@ pub fn render_sidebar(app: &mut NeuroApp, c: Colors, cx: &mut Context<NeuroApp>)
                 this.navigate(Screen::Library, window);
                 cx.notify();
             }));
-            make_nav_row(
-                "nav-signin",
-                "Sign in",
-                "person",
-                false,
-                SidebarTipAnchor::Bottom(PLAYER_HEIGHT + PANEL_GAP * 2.0 + 44.0),
-                listener,
-                cx,
-            )
-            .into_any_element()
+            // Fixed height: only the nav list above stretches.
+            div()
+                .h(px(30.0))
+                .flex()
+                .flex_col()
+                .child(make_nav_row("nav-signin", "Sign in", "person", false, listener, cx))
+                .into_any_element()
         })
         // Settings bottom row
         .child({
@@ -536,15 +540,11 @@ pub fn render_sidebar(app: &mut NeuroApp, c: Colors, cx: &mut Context<NeuroApp>)
                 this.navigate(Screen::Settings, window);
                 cx.notify();
             }));
-            make_nav_row(
-                "nav-settings",
-                "Settings",
-                "settings",
-                current == Screen::Settings,
-                SidebarTipAnchor::Bottom(PLAYER_HEIGHT + PANEL_GAP * 2.0 + 12.0),
-                listener,
-                cx,
-            )
+            div()
+                .h(px(30.0))
+                .flex()
+                .flex_col()
+                .child(make_nav_row("nav-settings", "Settings", "settings", current == Screen::Settings, listener, cx))
         })
 }
 
