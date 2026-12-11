@@ -822,6 +822,7 @@ impl NeuroApp {
                         dirty |= app.tick_visualizer();
                         dirty |= app.tick_sleep_timer();
                         dirty |= app.tick_radio_retry();
+                        app.listen_tick();
                         dirty |= app.tick_toast();
                         if (app.p2.chat_open || app.p2.listen_room.is_some()) && app.covers.has_animated_emotes() {
                             dirty = true;
@@ -1036,7 +1037,7 @@ impl NeuroApp {
             t.update(TraySnapshot {
                 tooltip,
                 playing: self.playing,
-                can_skip: !self.state.is_external() && self.p2.listen_room.is_none(),
+                can_skip: !self.state.is_radio() && (!self.state.is_room() || self.listen_controls().can_play_now),
                 close_to_tray: self.settings.close_to_tray,
                 always_on_top: self.settings.always_on_top,
                 sleep_left: (!sleep_lbl.is_empty()).then_some(sleep_lbl),
@@ -1094,14 +1095,29 @@ impl NeuroApp {
                 continue;
             }
             dirty = true;
-            // In a room the leader moves the room on; everyone else waits for the server.
+            // In a room the room decides what plays next; a leader asks it to move on.
             if self.state.is_room() {
-                if let PlayerEvent::Ended { .. } = ev {
-                    self.player_stopped();
-                    if self.listen_controls().is_leader {
-                        self.listen_send_cmd(nk_core::listen::Command::AutoAdvance);
+                match &ev {
+                    PlayerEvent::Ended { .. } => {
+                        self.listen_on_ended();
+                        self.refresh_tray();
+                        self.sync_tap();
+                        continue;
                     }
-                    continue;
+                    PlayerEvent::Error { message, .. } => {
+                        let message = message.clone();
+                        self.listen_on_error(&message);
+                        continue;
+                    }
+                    PlayerEvent::Playing { .. } => {
+                        self.listen_on_engine_ready(None);
+                    }
+                    PlayerEvent::Position { ms, .. } => {
+                        if self.listen_on_engine_ready(Some(*ms)) {
+                            continue;
+                        }
+                    }
+                    _ => {}
                 }
             }
             let error = match &ev {
@@ -1401,8 +1417,7 @@ impl NeuroApp {
         if songs.is_empty() {
             return;
         }
-        if self.p2.listen_room.is_some() {
-            self.p2.listen_leave_confirm = Some(PendingLocalPlay::List(songs, start));
+        if self.p2.room.joined && !self.listen_before_local_play(PendingLocalPlay::List(songs.clone(), start)) {
             return;
         }
         if self.state.play_list(songs, start).is_some() {
@@ -1414,8 +1429,7 @@ impl NeuroApp {
 
     /// Live radio. The queue stays as it was, to pick up again afterwards.
     pub fn play_radio(&mut self) {
-        if self.p2.listen_room.is_some() {
-            self.p2.listen_leave_confirm = Some(PendingLocalPlay::Radio);
+        if !self.listen_before_local_play(PendingLocalPlay::Radio) {
             return;
         }
         let mut song = self
@@ -1434,15 +1448,6 @@ impl NeuroApp {
         self.load_current_track(false);
     }
 
-    pub fn confirm_leave_listen_and_play(&mut self) {
-        let Some(pending) = self.p2.listen_leave_confirm.take() else { return };
-        self.leave_listen_room();
-        match pending {
-            PendingLocalPlay::List(songs, start) => self.play_list(songs, start),
-            PendingLocalPlay::Radio => self.play_radio(),
-        }
-    }
-
     /// Adds a song after the current one or at the end; starts it when nothing is left to play.
     /// Never interrupts the radio or a room.
     pub fn enqueue_song(&mut self, song: Song, play_next: bool) {
@@ -1453,7 +1458,7 @@ impl NeuroApp {
 
     /// Plays the queue's item `index` (a click in the queue panel); leaves the radio.
     pub fn play_queued(&mut self, index: usize) {
-        if self.p2.listen_room.is_some() {
+        if self.p2.room.joined {
             return;
         }
         if self.state.play_queued(index).is_some() {
@@ -1523,6 +1528,12 @@ impl NeuroApp {
     }
 
     pub fn toggle_play_pause(&mut self) {
+        if self.state.is_room() {
+            self.listen_toggle_pause();
+            self.refresh_tray();
+            self.sync_tap();
+            return;
+        }
         if self.state.is_radio() {
             if self.playing || self.buffering {
                 // Pausing a live stream stops it; play reconnects at the live point.
@@ -1559,12 +1570,18 @@ impl NeuroApp {
     }
 
     pub fn play_next(&mut self) {
+        if self.state.is_room() {
+            return self.listen_skip_next();
+        }
         if self.state.skip(true).is_some() {
             self.load_current_track(true);
         }
     }
 
     pub fn play_previous(&mut self) {
+        if self.state.is_room() {
+            return self.listen_skip_prev();
+        }
         if self.state.is_external() {
             return;
         }
@@ -1578,6 +1595,9 @@ impl NeuroApp {
     }
 
     pub fn seek_to(&mut self, ms: u64) {
+        if self.state.is_room() {
+            return self.listen_leader_seek(ms);
+        }
         if self.state.is_radio() {
             return;
         }
@@ -1655,11 +1675,17 @@ impl NeuroApp {
     }
 
     pub fn toggle_shuffle(&mut self) {
+        if self.state.is_room() {
+            return self.listen_shuffle();
+        }
         let next = !self.state.queue.shuffle();
         self.state.queue.set_shuffle(next);
     }
 
     pub fn cycle_repeat(&mut self) {
+        if self.state.is_room() {
+            return self.listen_cycle_repeat();
+        }
         let next = match self.state.queue.repeat() {
             RepeatMode::Off => RepeatMode::All,
             RepeatMode::All => RepeatMode::One,
@@ -1767,13 +1793,8 @@ impl NeuroApp {
                 cx.notify();
                 return;
             }
-            if self.p2.listen_leave_confirm.is_some() {
-                self.p2.listen_leave_confirm = None;
-                cx.notify();
-                return;
-            }
-            if self.p2.listen_close_confirm {
-                self.p2.listen_close_confirm = false;
+            if self.p2.listen_confirm.is_some() {
+                self.p2.listen_confirm = None;
                 cx.notify();
                 return;
             }

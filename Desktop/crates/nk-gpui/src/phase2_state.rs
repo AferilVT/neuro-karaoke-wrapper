@@ -3,6 +3,7 @@ use nk_logic::install::InstallState;
 use nk_logic::install_flow;
 use nk_logic::update_flow::{self, UpdateState};
 use nk_core::api::auth as api_auth;
+use crate::listen::{RoomConfirm, RoomSync};
 use crate::quiz::{Quiz, QuizMsg};
 use nk_core::api::bandle::{self, Who};
 use nk_core::api::discord;
@@ -16,10 +17,9 @@ use nk_core::chat::conn::{ConnConfig, ConnEvent, ConnStatus, Connection};
 use nk_core::chat::emotes;
 use nk_core::chat::{self, ChatEvent, ChatMessage, EmoteSet, Identity, Lang, CHAT_WS};
 use nk_core::instance::{self, Message as InstanceMessage};
-use nk_core::listen::conn::{ListenConfig, ListenConnEvent, ListenStatus, RoomConnection};
+use nk_core::listen::conn::{ListenConnEvent, RoomConnection};
 use nk_core::listen::{
-    self, Command, CreateRoom, ListenEvent, Listener, Playback, QueueItem, RepeatMode as ListenRepeatMode, Room,
-    RoomSettings, RoomSong, Target, WsProfile, LISTEN_WS,
+    Listener, Playback, RepeatMode as ListenRepeatMode, Room, RoomSettings, RoomSong, Target, WsProfile,
 };
 use nk_core::models::{Playlist, Song};
 use nk_core::paths;
@@ -77,6 +77,7 @@ pub enum ActiveInput {
 pub enum PendingLocalPlay {
     List(Vec<Song>, usize),
     Radio,
+    Join(Target),
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
@@ -223,9 +224,10 @@ pub struct Phase2State {
     pub listen_add_pl_open: bool,
     pub listen_settings_open: bool,
     pub listen_settings_draft: RoomSettings,
-    pub listen_close_confirm: bool,
     pub listen_viewing_room: bool,
-    pub listen_leave_confirm: Option<PendingLocalPlay>,
+    pub listen_confirm: Option<RoomConfirm>,
+    /// Our side of the room: sync, role, hosting.
+    pub room: RoomSync,
 
     // Daily Bandle Quiz
     pub quiz: Quiz,
@@ -318,9 +320,9 @@ impl Phase2State {
             listen_add_pl_open: false,
             listen_settings_open: false,
             listen_settings_draft: RoomSettings::default(),
-            listen_close_confirm: false,
             listen_viewing_room: false,
-            listen_leave_confirm: None,
+            listen_confirm: None,
+            room: RoomSync::default(),
             quiz: Quiz::default(),
             update: UpdateState::default(),
             install_state: InstallState::Unsupported,
@@ -537,6 +539,7 @@ impl NeuroApp {
         if self.p2.chat_open {
             self.chat_connect();
         }
+        self.listen_identity_changed();
     }
 
     pub fn sign_out(&mut self) {
@@ -559,6 +562,7 @@ impl NeuroApp {
         if self.p2.chat_open {
             self.chat_connect();
         }
+        self.listen_identity_changed();
     }
 
     pub fn refresh_library(&mut self) {
@@ -833,317 +837,6 @@ impl NeuroApp {
 
     // ---- Listen Along --------------------------------------------------------------------------
 
-    pub fn fetch_listen_rooms(&mut self) {
-        self.p2.listen_loading = true;
-        self.p2.listen_error = None;
-        let client = self.client.clone();
-        let tx = self.p2.tx.clone();
-        let _ = std::thread::Builder::new().name("nk-gpui-rooms".into()).spawn(move || {
-            let res = listen::fetch_public_rooms(&client).map_err(|e| e.to_string());
-            let _ = tx.send(P2Msg::ListenRooms(res));
-        });
-    }
-
-    pub fn join_listen_target(&mut self, target: Target) {
-        self.load_chat_emotes();
-        if let Some(old) = self.p2.listen_conn.take() {
-            old.close();
-        }
-        self.p2.listen_gen += 1;
-        let gen = self.p2.listen_gen;
-        self.p2.listen_room = None;
-        self.p2.listen_queue.clear();
-        self.p2.listen_listeners.clear();
-        self.p2.listen_chat.clear();
-        self.p2.listen_status = "Connecting to room…".into();
-        self.p2.listen_error = None;
-
-        let cfg = ListenConfig {
-            base: LISTEN_WS.to_owned(),
-            target,
-            identity: self.p2.identity(),
-            gen,
-            delay_unit_ms: 1000,
-            ping_every_ms: 25_000,
-            connect_timeout_ms: 10_000,
-            profile: self.p2.ws_profile(),
-            on_open: Vec::new(),
-        };
-        let tx = self.p2.tx.clone();
-        self.p2.listen_conn = Some(RoomConnection::start(cfg, move |g, ev| {
-            let _ = tx.send(P2Msg::Listen { gen: g, ev });
-        }));
-    }
-
-    pub fn create_listen_room(&mut self) {
-        let name = self.p2.listen_create_name.trim().to_owned();
-        if name.is_empty() {
-            self.p2.listen_error = Some("Enter a room name first.".into());
-            return;
-        }
-        if !self.p2.signed_in() {
-            self.p2.listen_error = Some("Sign in on Library to host a Listen Along room.".into());
-            return;
-        }
-        let public = self.p2.listen_create_public;
-        self.p2.listen_create_name.clear();
-        self.join_listen_target(Target::Create(CreateRoom {
-            name,
-            settings: RoomSettings { public, listeners_add: true, listeners_control: false, ..RoomSettings::default() },
-        }));
-    }
-
-    pub fn leave_listen_room(&mut self) {
-        if let Some(conn) = self.p2.listen_conn.take() {
-            conn.close();
-        }
-        self.p2.listen_room = None;
-        self.p2.listen_queue.clear();
-        self.p2.listen_listeners.clear();
-        self.p2.listen_chat.clear();
-        self.p2.listen_status.clear();
-        self.p2.listen_add_song_open = false;
-        self.p2.listen_add_pl_open = false;
-        self.p2.listen_settings_open = false;
-        self.p2.listen_close_confirm = false;
-        self.p2.listen_viewing_room = false;
-        self.p2.listen_leave_confirm = None;
-        self.p2.room_picker_open = false;
-        // Back to the queue, which was kept while in the room; play starts its current song.
-        self.state.leave_room();
-        self.state.detach();
-        self.external_song = None;
-        self.has_track = false;
-        self.engine.pause();
-        self.playing = false;
-        self.buffering = false;
-        self.refresh_tray();
-        self.sync_tap();
-    }
-
-    pub fn listen_controls(&self) -> ListenControls {
-        let Some(room) = self.p2.listen_room.as_ref() else {
-            return ListenControls::default();
-        };
-        let mut ids: Vec<&str> = Vec::new();
-        if let Some(cl) = self.p2.claims() {
-            ids.push(cl.user_id.as_str());
-            ids.push(cl.username.as_str());
-        }
-        if let Some(pr) = self.p2.profile.as_ref() {
-            ids.push(pr.user_id.as_str());
-            ids.push(pr.display_name.as_str());
-        }
-        let mine = |id: &str| !id.is_empty() && ids.iter().any(|m| !m.is_empty() && m.eq_ignore_ascii_case(id));
-        let is_host = mine(&room.host_user_id);
-        let is_cohost = !is_host && room.co_hosts.iter().any(|c| mine(c));
-        let is_leader = is_host || is_cohost;
-        ListenControls {
-            is_host,
-            is_leader,
-            can_add: is_leader || room.settings.listeners_add,
-            can_play_now: is_leader || room.settings.listeners_control,
-            can_edit_queue: is_leader,
-            can_manage_people: is_host,
-            can_settings: is_host,
-            can_close: is_host,
-        }
-    }
-
-    pub fn listen_send_cmd(&mut self, cmd: Command) {
-        if let Some(conn) = &self.p2.listen_conn {
-            if let Err(e) = conn.send(&cmd) {
-                self.p2.listen_error = Some(e.to_string());
-            }
-        }
-    }
-
-    pub fn listen_play_pause(&mut self) {
-        if !self.listen_controls().is_leader {
-            return;
-        }
-        if self.p2.listen_playback.playing {
-            self.listen_send_cmd(Command::Pause);
-        } else {
-            self.listen_send_cmd(Command::Play);
-        }
-    }
-
-    pub fn listen_skip_next(&mut self) {
-        let ctl = self.listen_controls();
-        if ctl.is_leader {
-            self.listen_send_cmd(Command::SkipNext);
-        } else if ctl.can_play_now {
-            self.listen_send_cmd(Command::ListenerSkipNext);
-        }
-    }
-
-    pub fn listen_skip_prev(&mut self) {
-        if self.listen_controls().is_leader {
-            self.listen_send_cmd(Command::SkipPrevious);
-        }
-    }
-
-    pub fn listen_shuffle(&mut self) {
-        if self.listen_controls().can_edit_queue {
-            self.listen_send_cmd(Command::ShuffleQueue);
-            self.show_toast("Shuffled room queue");
-        }
-    }
-
-    pub fn listen_cycle_repeat(&mut self) {
-        if !self.listen_controls().is_leader {
-            return;
-        }
-        let next = match self.p2.listen_repeat {
-            ListenRepeatMode::Off => ListenRepeatMode::All,
-            ListenRepeatMode::All => ListenRepeatMode::One,
-            ListenRepeatMode::One => ListenRepeatMode::Off,
-        };
-        self.p2.listen_repeat = next;
-        self.listen_send_cmd(Command::SetRepeatMode(next));
-    }
-
-    pub fn listen_play_song_at(&mut self, idx: usize) {
-        let Some(item) = self.p2.listen_queue.get(idx) else { return };
-        let id = item.queue_item_id.clone();
-        let ctl = self.listen_controls();
-        if ctl.is_leader {
-            self.listen_send_cmd(Command::PlaySongAt(id));
-        } else if ctl.can_play_now {
-            self.listen_send_cmd(Command::ListenerPlaySongAt(id));
-        }
-    }
-
-    pub fn listen_prioritize_song(&mut self, idx: usize) {
-        if !self.listen_controls().can_edit_queue {
-            return;
-        }
-        let Some(item) = self.p2.listen_queue.get(idx) else { return };
-        let id = item.queue_item_id.clone();
-        self.listen_send_cmd(Command::PrioritizeSong(id));
-    }
-
-    pub fn listen_move_song(&mut self, idx: usize, up: bool) {
-        if !self.listen_controls().can_edit_queue {
-            return;
-        }
-        let Some(item) = self.p2.listen_queue.get(idx) else { return };
-        if (up && idx == 0) || (!up && idx + 1 >= self.p2.listen_queue.len()) {
-            return;
-        }
-        let new_order = if up { i64::from(item.order) - 1 } else { i64::from(item.order) + 1 };
-        let song_id = item.queue_item_id.clone();
-        self.listen_send_cmd(Command::ReorderQueue { song_id, new_order });
-    }
-
-    pub fn listen_remove_song(&mut self, idx: usize) {
-        if !self.listen_controls().can_edit_queue {
-            return;
-        }
-        let Some(item) = self.p2.listen_queue.get(idx) else { return };
-        let id = item.queue_item_id.clone();
-        self.listen_send_cmd(Command::RemoveSong(id));
-    }
-
-    pub fn listen_add_song(&mut self, song: &Song) {
-        let ctl = self.listen_controls();
-        if !ctl.can_add {
-            return;
-        }
-        let order = self.p2.listen_queue.len() as u32;
-        let Some(item) = QueueItem::from_song(song, order) else {
-            self.show_toast("Song cannot be added to room");
-            return;
-        };
-        if ctl.is_leader {
-            self.listen_send_cmd(Command::AddSong(item));
-        } else {
-            self.listen_send_cmd(Command::ListenerAddSong(item));
-        }
-        self.show_toast(format!("Added \"{}\" to room", song.title));
-    }
-
-    pub fn listen_add_playlist_songs(&mut self, name: &str, songs: &[Song]) {
-        let ctl = self.listen_controls();
-        if !ctl.can_add {
-            return;
-        }
-        let items: Vec<QueueItem> = songs
-            .iter()
-            .filter_map(|s| QueueItem::from_song(s, 0))
-            .enumerate()
-            .map(|(i, mut q)| {
-                q.order = i as u32;
-                q
-            })
-            .collect();
-        if items.is_empty() {
-            self.show_toast("No playable songs in that playlist");
-            return;
-        }
-        let count = items.len();
-        if ctl.is_leader && self.p2.listen_queue.is_empty() {
-            self.listen_send_cmd(Command::SetPlaylist(items));
-        } else {
-            for item in items.into_iter().take(50) {
-                if ctl.is_leader {
-                    self.listen_send_cmd(Command::AddSong(item));
-                } else {
-                    self.listen_send_cmd(Command::ListenerAddSong(item));
-                }
-            }
-        }
-        self.p2.listen_add_pl_open = false;
-        self.show_toast(format!("Added {count} songs from \"{name}\""));
-    }
-
-    pub fn listen_kick_user(&mut self, user_id: String, name: &str) {
-        if !self.listen_controls().can_manage_people {
-            return;
-        }
-        self.listen_send_cmd(Command::KickUser(user_id));
-        self.show_toast(format!("Removed {name} from room"));
-    }
-
-    pub fn listen_toggle_cohost(&mut self, user_id: String, make_cohost: bool, name: &str) {
-        if !self.listen_controls().can_manage_people {
-            return;
-        }
-        if make_cohost {
-            self.listen_send_cmd(Command::PromoteCoHost(user_id));
-            self.show_toast(format!("Made {name} a co-host"));
-        } else {
-            self.listen_send_cmd(Command::DemoteCoHost(user_id));
-            self.show_toast(format!("Removed {name} as co-host"));
-        }
-    }
-
-    pub fn listen_open_settings(&mut self) {
-        if let Some(room) = self.p2.listen_room.as_ref() {
-            self.p2.listen_settings_draft = room.settings.clone();
-            self.p2.listen_settings_open = true;
-        }
-    }
-
-    pub fn listen_save_settings(&mut self) {
-        if !self.listen_controls().can_settings {
-            return;
-        }
-        let s = self.p2.listen_settings_draft.clone();
-        self.listen_send_cmd(Command::UpdateRoomSettings(s));
-        self.p2.listen_settings_open = false;
-        self.show_toast("Room settings saved");
-    }
-
-    pub fn listen_close_room_now(&mut self) {
-        if self.listen_controls().can_close {
-            self.listen_send_cmd(Command::CloseRoom);
-        }
-        self.leave_listen_room();
-        self.show_toast("Room closed");
-    }
-
     pub fn send_listen_chat(&mut self) {
         let text = self.p2.listen_chat_draft.trim().to_owned();
         if text.is_empty() {
@@ -1154,42 +847,6 @@ impl NeuroApp {
                 self.p2.listen_chat_draft.clear();
                 self.p2.room_picker_open = false;
                 self.room_chat_vscroll.scroll_to_bottom();
-            }
-        }
-    }
-
-    fn apply_room_playback(&mut self, pb: Playback) {
-        self.p2.listen_playback = pb.clone();
-        let Some(rs) = pb.song else {
-            self.engine.pause();
-            self.playing = false;
-            return;
-        };
-        if rs.audio_url.is_empty() {
-            return;
-        }
-        let song = rs.to_song();
-        let same_url =
-            self.state.is_room() && self.external_song.as_ref().is_some_and(|c| c.audio_url == song.audio_url);
-        self.state.enter_room();
-        self.radio_retry_at = None;
-        if !same_url {
-            self.external_song = Some(song);
-            self.load_current_track_with(false, pb.playing);
-            if pb.position_ms > 2_000 {
-                self.engine.seek(pb.position_ms);
-                self.position_ms = pb.position_ms;
-            }
-        } else {
-            let drift = self.position_ms.abs_diff(pb.position_ms);
-            if drift > 3_000 {
-                self.engine.seek(pb.position_ms);
-                self.position_ms = pb.position_ms;
-            }
-            if pb.playing && !self.playing {
-                self.engine.play();
-            } else if !pb.playing && self.playing {
-                self.engine.pause();
             }
         }
     }
@@ -1436,114 +1093,7 @@ impl NeuroApp {
                         Err(e) => self.p2.listen_error = Some(e),
                     }
                 }
-                P2Msg::Listen { gen, ev } => {
-                    if gen != self.p2.listen_gen {
-                        continue;
-                    }
-                    match ev {
-                        ListenConnEvent::Status(ListenStatus::Connecting) => {
-                            self.p2.listen_status = "Connecting…".into();
-                        }
-                        ListenConnEvent::Status(ListenStatus::Connected) => {
-                            self.p2.listen_status = "Connected".into();
-                        }
-                        ListenConnEvent::Status(ListenStatus::Reconnecting { attempt }) => {
-                            self.p2.listen_status = format!("Reconnecting (#{attempt})…");
-                        }
-                        ListenConnEvent::Status(ListenStatus::JoinFailed) => {
-                            self.p2.listen_error = Some("Could not join room.".into());
-                            self.leave_listen_room();
-                        }
-                        ListenConnEvent::Status(ListenStatus::AuthRefused) => {
-                            self.p2.listen_error = Some("Sign in required for this room.".into());
-                            self.leave_listen_room();
-                        }
-                        ListenConnEvent::Status(ListenStatus::Kicked) => {
-                            self.p2.listen_error = Some("You were removed from the room.".into());
-                            self.leave_listen_room();
-                        }
-                        ListenConnEvent::Status(ListenStatus::Closed) => {
-                            self.p2.listen_error = Some("The host closed the room.".into());
-                            self.leave_listen_room();
-                        }
-                        ListenConnEvent::Event(ListenEvent::State { room, queue, listeners, playback, repeat }) => {
-                            let first_join = self.p2.listen_room.is_none();
-                            self.p2.listen_room = Some(room);
-                            if first_join {
-                                self.p2.listen_viewing_room = true;
-                            }
-                            self.p2.listen_queue = queue;
-                            self.p2.listen_listeners = listeners;
-                            self.p2.listen_repeat = repeat;
-                            self.p2.listen_status = "Synced".into();
-                            self.apply_room_playback(playback);
-                            self.refresh_tray();
-                        }
-                        ListenConnEvent::Event(ListenEvent::Sync(pb)) => {
-                            self.apply_room_playback(pb);
-                        }
-                        ListenConnEvent::Event(ListenEvent::Queue(q)) => {
-                            self.p2.listen_queue = q;
-                        }
-                        ListenConnEvent::Event(ListenEvent::Listeners(n)) => {
-                            if let Some(ref mut r) = self.p2.listen_room {
-                                r.listener_count = n;
-                            }
-                        }
-                        ListenConnEvent::Event(ListenEvent::ListenerJoined(l)) => {
-                            if !self.p2.listen_listeners.iter().any(|x| x.user_id == l.user_id) {
-                                self.p2.listen_listeners.push(l);
-                            }
-                        }
-                        ListenConnEvent::Event(ListenEvent::ListenerLeft(uid)) => {
-                            self.p2.listen_listeners.retain(|x| x.user_id != uid);
-                        }
-                        ListenConnEvent::Event(ListenEvent::ChatHistory(msgs)) => {
-                            self.p2.listen_chat = msgs;
-                            self.room_chat_vscroll.scroll_to_bottom();
-                        }
-                        ListenConnEvent::Event(ListenEvent::ChatMessage(m)) => {
-                            let max_y: f32 = self.room_chat_vscroll.max_offset().height.into();
-                            let cur_y: f32 = (-self.room_chat_vscroll.offset().y).into();
-                            let was_at_bottom = max_y <= 4.0 || cur_y >= max_y - 48.0;
-                            self.p2.listen_chat.push(m);
-                            if self.p2.listen_chat.len() > 200 {
-                                self.p2.listen_chat.remove(0);
-                            }
-                            if was_at_bottom {
-                                self.room_chat_vscroll.scroll_to_bottom();
-                            }
-                        }
-                        ListenConnEvent::Event(ListenEvent::MessageDeleted(id)) => {
-                            if let Some(m) = self.p2.listen_chat.iter_mut().find(|m| m.id == id) {
-                                m.is_deleted = true;
-                            }
-                        }
-                        ListenConnEvent::Event(ListenEvent::MessagesPurged) => {
-                            self.p2.listen_chat.clear();
-                        }
-                        ListenConnEvent::Event(ListenEvent::CoHosts(ids)) => {
-                            if let Some(ref mut r) = self.p2.listen_room {
-                                r.co_hosts = ids.clone();
-                            }
-                            for l in &mut self.p2.listen_listeners {
-                                l.is_co_host = ids.iter().any(|id| id.eq_ignore_ascii_case(&l.user_id));
-                            }
-                        }
-                        ListenConnEvent::Event(ListenEvent::Settings(s)) => {
-                            if let Some(ref mut r) = self.p2.listen_room {
-                                r.settings = s;
-                            }
-                        }
-                        ListenConnEvent::Event(ListenEvent::Repeat(m)) => {
-                            self.p2.listen_repeat = m;
-                        }
-                        ListenConnEvent::Event(ListenEvent::Error(e)) => {
-                            self.p2.listen_error = Some(e);
-                        }
-                        _ => {}
-                    }
-                }
+                P2Msg::Listen { gen, ev } => self.on_listen_event(gen, ev),
                 P2Msg::Quiz(m) => self.on_quiz_msg(m),
                 P2Msg::SongInfoLoaded { gen, res } => {
                     if gen == self.song_info.gen {
@@ -1720,13 +1270,7 @@ impl NeuroApp {
                             self.pick_chat_emote(&name, true);
                         }
                     }
-                    ActiveInput::RoomInviteCode => {
-                        let code = self.p2.listen_invite_input.trim().to_owned();
-                        if !code.is_empty() {
-                            self.p2.listen_invite_input.clear();
-                            self.join_listen_target(Target::Code(code));
-                        }
-                    }
+                    ActiveInput::RoomInviteCode => self.listen_join_code(),
                     ActiveInput::CreateRoomName => self.create_listen_room(),
                     ActiveInput::ListenAddSongSearch => {}
                     ActiveInput::QuizGuess => self.quiz_guess(),

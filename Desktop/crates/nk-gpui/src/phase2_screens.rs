@@ -2805,7 +2805,11 @@ pub fn render_listen_along(app: &mut NeuroApp, c: Colors, cx: &mut Context<Neuro
                                         div()
                                             .text_size(px(12.0))
                                             .text_color(c.text_secondary)
-                                            .child(format!("{listeners} listening · {}", app.p2.listen_status)),
+                                            .child(if app.p2.listen_status.is_empty() {
+                                                format!("{listeners} listening")
+                                            } else {
+                                                format!("{listeners} listening · {}", app.p2.listen_status)
+                                            }),
                                     ),
                             ),
                     )
@@ -2846,7 +2850,7 @@ pub fn render_listen_along(app: &mut NeuroApp, c: Colors, cx: &mut Context<Neuro
                                     .hover(|s| s.bg(with_alpha(rgb(0xEF4444), 0.28)))
                                     .child("Leave")
                                     .on_mouse_down(MouseButton::Left, cx.listener(|this, _, _, cx| {
-                                        this.leave_listen_room();
+                                        this.listen_leave_ask();
                                         cx.notify();
                                     })),
                             ),
@@ -2962,12 +2966,8 @@ pub fn render_listen_along(app: &mut NeuroApp, c: Colors, cx: &mut Context<Neuro
                                         .cursor_pointer()
                                         .child("Join")
                                         .on_mouse_down(MouseButton::Left, cx.listener(|this, _, _, cx| {
-                                            let code = this.p2.listen_invite_input.trim().to_owned();
-                                            if !code.is_empty() {
-                                                this.p2.listen_invite_input.clear();
-                                                this.join_listen_target(Target::Code(code));
-                                                cx.notify();
-                                            }
+                                            this.listen_join_code();
+                                            cx.notify();
                                         })),
                                 ),
                         ),
@@ -3190,11 +3190,6 @@ fn render_listen_room(
     } else {
         None
     };
-    let close_modal = if app.p2.listen_close_confirm {
-        Some(render_listen_close_confirm(c, cx).into_any_element())
-    } else {
-        None
-    };
 
     div()
         .relative()
@@ -3301,10 +3296,14 @@ fn render_listen_room(
                                         .text_size(px(12.5))
                                         .text_color(c.text_secondary)
                                         .child(format!(
-                                            "Host: {} · {} listening · {}{}",
+                                            "Host: {} · {} listening{}{}",
                                             room.host_name,
                                             room.listener_count.max(listeners.len() as u32),
-                                            app.p2.listen_status,
+                                            if app.p2.listen_status.is_empty() {
+                                                String::new()
+                                            } else {
+                                                format!(" · {}", app.p2.listen_status)
+                                            },
                                             if ctl.is_host { " · You are host" } else if ctl.is_leader { " · Co-host" } else { "" }
                                         )),
                                 )
@@ -3363,7 +3362,7 @@ fn render_listen_room(
                                             .hover(|s| s.bg(with_alpha(rgb(0xEF4444), 0.30)))
                                             .child("Close room")
                                             .on_mouse_down(MouseButton::Left, cx.listener(|this, _, _, cx| {
-                                                this.p2.listen_close_confirm = true;
+                                                this.listen_close_room();
                                                 cx.notify();
                                             })),
                                     )
@@ -3382,7 +3381,7 @@ fn render_listen_room(
                                             .cursor_pointer()
                                             .child("Leave room")
                                             .on_mouse_down(MouseButton::Left, cx.listener(|this, _, _, cx| {
-                                                this.leave_listen_room();
+                                                this.listen_leave_ask();
                                                 cx.notify();
                                             })),
                                     )
@@ -4057,7 +4056,6 @@ fn render_listen_room(
         .when_some(add_song_modal, |el, m| el.child(m))
         .when_some(add_pl_modal, |el, m| el.child(m))
         .when_some(settings_modal, |el, m| el.child(m))
-        .when_some(close_modal, |el, m| el.child(m))
 }
 
 fn render_listen_add_song_modal(app: &NeuroApp, c: Colors, cx: &mut Context<NeuroApp>) -> impl IntoElement {
@@ -4464,76 +4462,6 @@ fn render_listen_settings_modal(app: &NeuroApp, c: Colors, cx: &mut Context<Neur
                                 .child("Save")
                                 .on_mouse_down(MouseButton::Left, cx.listener(|this, _, _, cx| {
                                     this.listen_save_settings();
-                                    cx.notify();
-                                })),
-                        ),
-                ),
-        )
-}
-
-fn render_listen_close_confirm(c: Colors, cx: &mut Context<NeuroApp>) -> impl IntoElement {
-    div()
-        .id("la-cls-bg")
-        .absolute()
-        .inset_0()
-        .bg(rgba(0x00000088))
-        .flex()
-        .items_center()
-        .justify_center()
-        .on_mouse_down(MouseButton::Left, cx.listener(|this, _, _, cx| {
-            this.p2.listen_close_confirm = false;
-            cx.notify();
-        }))
-        .child(
-            div()
-                .id("la-cls-card")
-                .w(px(380.0))
-                .rounded(px(16.0))
-                .bg(c.bg_secondary)
-                .border_1()
-                .border_color(c.border_default)
-                .p(px(22.0))
-                .flex()
-                .flex_col()
-                .gap(px(14.0))
-                .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
-                .child(div().text_size(px(18.0)).font_weight(FontWeight::BOLD).text_color(c.text_primary).child("Close this room?"))
-                .child(div().text_size(px(13.0)).text_color(c.text_secondary).child("Closing ends the session for all listeners currently in the room."))
-                .child(
-                    div()
-                        .flex()
-                        .justify_end()
-                        .gap(px(8.0))
-                        .child(
-                            div()
-                                .id("la-cls-no")
-                                .px(px(14.0))
-                                .py(px(7.0))
-                                .rounded(px(10.0))
-                                .bg(c.bg_elevated)
-                                .text_size(px(13.0))
-                                .text_color(c.text_secondary)
-                                .cursor_pointer()
-                                .child("Cancel")
-                                .on_mouse_down(MouseButton::Left, cx.listener(|this, _, _, cx| {
-                                    this.p2.listen_close_confirm = false;
-                                    cx.notify();
-                                })),
-                        )
-                        .child(
-                            div()
-                                .id("la-cls-yes")
-                                .px(px(16.0))
-                                .py(px(7.0))
-                                .rounded(px(10.0))
-                                .bg(rgb(0xEF4444))
-                                .text_size(px(13.0))
-                                .font_weight(FontWeight::BOLD)
-                                .text_color(rgb(0xFFFFFF))
-                                .cursor_pointer()
-                                .child("Close room")
-                                .on_mouse_down(MouseButton::Left, cx.listener(|this, _, _, cx| {
-                                    this.listen_close_room_now();
                                     cx.notify();
                                 })),
                         ),

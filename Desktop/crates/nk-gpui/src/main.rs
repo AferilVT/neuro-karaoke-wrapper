@@ -7,6 +7,7 @@ mod covers;
 mod media_os;
 mod panels;
 mod phase2_screens;
+mod listen;
 mod phase2_state;
 mod quiz;
 mod screens;
@@ -244,101 +245,78 @@ impl Render for NeuroApp {
             None
         };
 
-        let leave_room_modal = if self.p2.listen_leave_confirm.is_some() {
-            let rname = self
-                .p2
-                .listen_room
-                .as_ref()
-                .map(|r| r.name.clone())
-                .unwrap_or_else(|| "the Listen Along room".into());
-            Some(
-                div()
-                    .id("la-leave-guard-bg")
-                    .absolute()
-                    .inset_0()
-                    .bg(rgba(0x00000088))
-                    .flex()
-                    .items_center()
-                    .justify_center()
-                    .on_mouse_down(MouseButton::Left, cx.listener(|this, _, _, cx| {
-                        this.p2.listen_leave_confirm = None;
-                        cx.notify();
-                    }))
-                    .child(
-                        div()
-                            .id("la-leave-guard-card")
-                            .w(px(400.0))
-                            .rounded(px(16.0))
-                            .bg(c.bg_secondary)
-                            .border_1()
-                            .border_color(c.border_default)
-                            .p(px(22.0))
-                            .flex()
-                            .flex_col()
-                            .gap(px(14.0))
-                            .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
-                            .child(
-                                div()
-                                    .text_size(px(18.0))
-                                    .font_weight(FontWeight::BOLD)
-                                    .text_color(c.text_primary)
-                                    .child("Leave Listen Along room?"),
-                            )
-                            .child(
-                                div()
-                                    .text_size(px(13.0))
-                                    .text_color(c.text_secondary)
-                                    .child(format!(
-                                        "Playing music locally will disconnect you from \"{rname}\"."
-                                    )),
-                            )
-                            .child(
-                                div()
-                                    .flex()
-                                    .justify_end()
-                                    .gap(px(8.0))
-                                    .child(
-                                        div()
-                                            .id("la-lg-stay")
-                                            .px(px(14.0))
-                                            .py(px(7.0))
-                                            .rounded(px(10.0))
-                                            .bg(c.bg_elevated)
-                                            .text_size(px(13.0))
-                                            .text_color(c.text_secondary)
-                                            .cursor_pointer()
-                                            .hover(move |s| s.bg(c.bg_hover))
-                                            .child("Stay in room")
-                                            .on_mouse_down(MouseButton::Left, cx.listener(|this, _, _, cx| {
-                                                this.p2.listen_leave_confirm = None;
-                                                cx.notify();
-                                            })),
-                                    )
-                                    .child(
-                                        div()
-                                            .id("la-lg-leave")
-                                            .px(px(16.0))
-                                            .py(px(7.0))
-                                            .rounded(px(10.0))
-                                            .bg(c.primary)
-                                            .text_size(px(13.0))
-                                            .font_weight(FontWeight::BOLD)
-                                            .text_color(c.bg_primary)
-                                            .cursor_pointer()
-                                            .hover(move |s| s.bg(c.primary_light))
-                                            .child("Leave & play")
-                                            .on_mouse_down(MouseButton::Left, cx.listener(|this, _, _, cx| {
-                                                this.confirm_leave_listen_and_play();
-                                                cx.notify();
-                                            })),
-                                    ),
-                            ),
-                    )
-                    .into_any_element(),
-            )
-        } else {
-            None
-        };
+        let leave_room_modal = self.p2.listen_confirm.as_ref().map(|confirm| {
+            let (title, text, label) = confirm.texts();
+            div()
+                .id("la-confirm-bg")
+                .absolute()
+                .inset_0()
+                .bg(rgba(0x00000088))
+                .flex()
+                .items_center()
+                .justify_center()
+                .on_mouse_down(MouseButton::Left, cx.listener(|this, _, _, cx| {
+                    this.p2.listen_confirm = None;
+                    cx.notify();
+                }))
+                .child(
+                    div()
+                        .id("la-confirm-card")
+                        .w(px(400.0))
+                        .rounded(px(16.0))
+                        .bg(c.bg_secondary)
+                        .border_1()
+                        .border_color(c.border_default)
+                        .p(px(22.0))
+                        .flex()
+                        .flex_col()
+                        .gap(px(14.0))
+                        .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
+                        .child(div().text_size(px(18.0)).font_weight(FontWeight::BOLD).text_color(c.text_primary).child(title))
+                        .child(div().text_size(px(13.0)).text_color(c.text_secondary).child(text))
+                        .child(
+                            div()
+                                .flex()
+                                .justify_end()
+                                .gap(px(8.0))
+                                .child(
+                                    div()
+                                        .id("la-confirm-no")
+                                        .px(px(14.0))
+                                        .py(px(7.0))
+                                        .rounded(px(10.0))
+                                        .bg(c.bg_elevated)
+                                        .text_size(px(13.0))
+                                        .text_color(c.text_secondary)
+                                        .cursor_pointer()
+                                        .hover(move |s| s.bg(c.bg_hover))
+                                        .child("Cancel")
+                                        .on_mouse_down(MouseButton::Left, cx.listener(|this, _, _, cx| {
+                                            this.p2.listen_confirm = None;
+                                            cx.notify();
+                                        })),
+                                )
+                                .child(
+                                    div()
+                                        .id("la-confirm-yes")
+                                        .px(px(16.0))
+                                        .py(px(7.0))
+                                        .rounded(px(10.0))
+                                        .bg(rgb(0xEF4444))
+                                        .text_size(px(13.0))
+                                        .font_weight(FontWeight::BOLD)
+                                        .text_color(rgb(0xFFFFFF))
+                                        .cursor_pointer()
+                                        .child(label)
+                                        .on_mouse_down(MouseButton::Left, cx.listener(|this, _, _, cx| {
+                                            this.listen_confirm_yes();
+                                            cx.notify();
+                                        })),
+                                ),
+                        ),
+                )
+                .into_any_element()
+        });
 
         // Floating Update Available banner OR First-run Install Offer banner (matching app.slint)
         let offer_banner = if !chrome_hidden {
