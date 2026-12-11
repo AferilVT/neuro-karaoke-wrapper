@@ -3998,7 +3998,7 @@ fn render_settings(app: &NeuroApp, c: Colors, cx: &mut Context<NeuroApp>) -> imp
                 )
                 .into_any_element(),
         ))
-        // Window (Close to tray & Always on top)
+        // Window (Close to tray, and Always on top on Windows)
         .child(section(
             "Window",
             div()
@@ -4007,10 +4007,14 @@ fn render_settings(app: &NeuroApp, c: Colors, cx: &mut Context<NeuroApp>) -> imp
                 .gap(px(14.0))
                 .child(setting_row(
                     "Close to tray".to_owned(),
-                    if tray_available {
+                    if !tray_available {
+                        "The notification area isn't available, so closing quits.".to_owned()
+                    } else if cfg!(target_os = "macos") {
+                        "Closing the window hides it and keeps music playing from the menu bar.".to_owned()
+                    } else if cfg!(windows) {
                         "Closing the window keeps music playing from the notification area.".to_owned()
                     } else {
-                        "The notification area isn't available, so closing quits.".to_owned()
+                        "Closing the window minimizes it and keeps music playing from the tray.".to_owned()
                     },
                     toggle_switch(
                         "st-close-tray",
@@ -4023,7 +4027,8 @@ fn render_settings(app: &NeuroApp, c: Colors, cx: &mut Context<NeuroApp>) -> imp
                     )
                     .into_any_element(),
                 ))
-                .child(setting_row(
+                // Only Windows can keep a GPUI window on top.
+                .when(cfg!(windows), |d| d.child(setting_row(
                     "Always on top".to_owned(),
                     "Keeps the window above other windows.".to_owned(),
                     toggle_switch(
@@ -4036,7 +4041,7 @@ fn render_settings(app: &NeuroApp, c: Colors, cx: &mut Context<NeuroApp>) -> imp
                         }),
                     )
                     .into_any_element(),
-                ))
+                )))
                 .into_any_element(),
         ))
         // Discord

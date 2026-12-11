@@ -108,6 +108,9 @@ pub struct NeuroApp {
     pub os_media_rx: Receiver<OsMediaCmd>,
     pub discord: Option<Discord>,
     pub hwnd: Option<isize>,
+    /// For showing and hiding the window where there is no Win32 handle (Linux, macOS).
+    pub window_handle: AnyWindowHandle,
+    pub pending_window_act: Option<WindowAct>,
     pub tray: Option<SystemTray>,
     pub tray_rx: Receiver<TrayCmd>,
     pub quitting: bool,
@@ -325,6 +328,8 @@ impl NeuroApp {
             hwnd,
             tray,
             tray_rx,
+            window_handle: window.window_handle(),
+            pending_window_act: None,
             quitting: false,
             startup_instant: Instant::now(),
             last_auto_update_check: None,
@@ -837,6 +842,10 @@ impl NeuroApp {
                             dirty = true;
                         }
                         app.tick_auto_update();
+                        if let Some(act) = app.pending_window_act.take() {
+                            let handle = app.window_handle;
+                            cx.defer(move |cx| apply_window_act(handle, act, cx));
+                        }
                         if app.quitting {
                             app.tray = None;
                             app.discord = None;
@@ -983,15 +992,17 @@ impl NeuroApp {
         !self.quitting && self.settings.close_to_tray && self.tray.is_some()
     }
 
-    pub fn hide_to_tray(&self) {
-        if let Some(h) = self.hwnd {
-            tray::hide_window(h);
+    pub fn hide_to_tray(&mut self) {
+        match self.hwnd {
+            Some(h) => tray::hide_window(h),
+            None => self.pending_window_act = Some(WindowAct::Hide),
         }
     }
 
-    pub fn show_from_tray(&self) {
-        if let Some(h) = self.hwnd {
-            tray::show_window(h);
+    pub fn show_from_tray(&mut self) {
+        match self.hwnd {
+            Some(h) => tray::show_window(h),
+            None => self.pending_window_act = Some(WindowAct::Show),
         }
     }
 
@@ -1053,11 +1064,10 @@ impl NeuroApp {
         while let Ok(cmd) = self.tray_rx.try_recv() {
             dirty = true;
             match cmd {
-                TrayCmd::ToggleWindow => {
-                    if let Some(h) = self.hwnd {
-                        tray::toggle_window(h);
-                    }
-                }
+                TrayCmd::ToggleWindow => match self.hwnd {
+                    Some(h) => tray::toggle_window(h),
+                    None => self.pending_window_act = Some(WindowAct::Toggle),
+                },
                 TrayCmd::PlayPause => self.toggle_play_pause(),
                 TrayCmd::Next => self.play_next(),
                 TrayCmd::Previous => self.play_previous(),
@@ -1938,4 +1948,37 @@ impl Drop for NeuroApp {
         self.tray = None;
         self.engine.quit();
     }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum WindowAct {
+    Show,
+    Hide,
+    Toggle,
+}
+
+/// Shows or hides the window where Win32 isn't available. GPUI can't unmap a window, and on
+/// Linux closing the last window ends the app, so "hide" minimizes there; macOS hides the app.
+fn apply_window_act(handle: AnyWindowHandle, act: WindowAct, cx: &mut App) {
+    let active = handle.update(cx, |_, window, _| window.is_window_active()).unwrap_or(false);
+    let hide = match act {
+        WindowAct::Show => false,
+        WindowAct::Hide => true,
+        WindowAct::Toggle => active,
+    };
+    #[cfg(target_os = "macos")]
+    {
+        if hide {
+            cx.hide();
+            return;
+        }
+        cx.activate(true);
+    }
+    let _ = handle.update(cx, |_, window, _| {
+        if hide {
+            window.minimize_window();
+        } else {
+            window.activate_window();
+        }
+    });
 }
