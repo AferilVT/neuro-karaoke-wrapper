@@ -1395,7 +1395,7 @@ fn render_explore_grid(
     let sorts = [
         ("ex-updated", "Recently updated", ExploreSort::Updated),
         ("ex-plays", "Most played", ExploreSort::Plays),
-        ("ex-name", "Name", ExploreSort::Name),
+        ("ex-name", "A–Z", ExploreSort::Name),
     ];
     let ex_focused = app.p2.active_input == ActiveInput::ExploreSearch;
     let ex_query = app.explore_query.clone();
@@ -1413,42 +1413,12 @@ fn render_explore_grid(
                 .flex_col()
                 .gap(px(10.0))
                 .child(
-                    div()
-                        .flex()
-                        .items_center()
-                        .justify_between()
-                        .child(
                             div()
                                 .text_size(px(28.0))
                                 .font_weight(FontWeight::BOLD)
                                 .text_color(c.text_primary)
                                 .child("Explore"),
                         )
-                        .child(div().flex().gap(px(8.0)).children(sorts.into_iter().map(|(id, label, s)| {
-                            let active = app.explore_sort == s;
-                            div()
-                                .id(id)
-                                .px(px(12.0))
-                                .py(px(6.0))
-                                .rounded(px(16.0))
-                                .bg(if active { c.primary_soft } else { c.bg_elevated })
-                                .border_1()
-                                .border_color(if active { c.border_accent } else { c.border_subtle })
-                                .text_size(px(13.0))
-                                .font_weight(if active { FontWeight::SEMIBOLD } else { FontWeight::MEDIUM })
-                                .text_color(if active { c.primary } else { c.text_secondary })
-                                .cursor_pointer()
-                                .hover(move |st| st.bg(c.bg_hover))
-                                .child(label)
-                                .on_mouse_down(MouseButton::Left, cx.listener(move |this, _, _, cx| {
-                                    if this.explore_sort != s {
-                                        this.explore_sort = s;
-                                        this.load_explore_page(true);
-                                        cx.notify();
-                                    }
-                                }))
-                        }))),
-                )
                 .child(
                     div()
                         .flex()
@@ -1457,11 +1427,11 @@ fn render_explore_grid(
                         .child(
                             div()
                                 .id("ex-search-in")
-                                .h(px(38.0))
-                                .w(px(360.0))
+                                .h(px(40.0))
+                                .flex_1()
                                 .px(px(12.0))
-                                .rounded(px(10.0))
-                                .bg(c.bg_secondary)
+                                .rounded(px(20.0))
+                                .bg(c.bg_elevated)
                                 .border_1()
                                 .border_color(if ex_focused { c.primary } else { c.border_subtle })
                                 .flex()
@@ -1483,7 +1453,7 @@ fn render_explore_grid(
                                         .text_size(px(13.0))
                                         .text_color(if ex_query.is_empty() { c.text_muted } else { c.text_primary })
                                         .child(if ex_query.is_empty() && !ex_focused {
-                                            "Search community playlists…".to_owned()
+                                            "Search playlists, press Enter".to_owned()
                                         } else if ex_focused {
                                             format!("{ex_query}|")
                                         } else {
@@ -1507,27 +1477,32 @@ fn render_explore_grid(
                                     ))
                                 }),
                         )
-                        .child(
+                        .child(div().flex().gap(px(8.0)).children(sorts.into_iter().map(|(id, label, s)| {
+                            let active = app.explore_sort == s;
                             div()
-                                .id("ex-search-go")
-                                .h(px(38.0))
+                                .id(id)
+                                .h(px(34.0))
                                 .px(px(14.0))
-                                .rounded(px(10.0))
-                                .bg(c.bg_elevated)
-                                .border_1()
-                                .border_color(c.border_subtle)
+                                .rounded(px(17.0))
                                 .flex()
                                 .items_center()
-                                .text_size(px(13.0))
-                                .text_color(c.text_primary)
+                                .bg(if active { c.primary } else { c.bg_elevated })
+                                .text_size(px(14.0))
+                                
+                                .text_color(if active { c.bg_primary } else { c.text_secondary })
+                                .font_weight(if active { FontWeight::BOLD } else { FontWeight::MEDIUM })
                                 .cursor_pointer()
-                                .hover(move |s| s.bg(c.bg_hover))
-                                .child("Search")
-                                .on_mouse_down(MouseButton::Left, cx.listener(|this, _, _, cx| {
-                                    this.load_explore_page(true);
-                                    cx.notify();
-                                })),
-                        ),
+                                .hover(move |st| if active { st } else { st.bg(c.bg_hover) })
+                                
+                                .child(label)
+                                .on_mouse_down(MouseButton::Left, cx.listener(move |this, _, _, cx| {
+                                    if this.explore_sort != s {
+                                        this.explore_sort = s;
+                                        this.load_explore_page(true);
+                                        cx.notify();
+                                    }
+                                }))
+                        }))),
                 ),
         )
         .child(if total == 0 {
@@ -1665,14 +1640,17 @@ fn render_explore_grid(
                     .child(
                         div()
                             .id("ex-load-more")
-                            .px(px(18.0))
-                            .py(px(7.0))
-                            .rounded(px(18.0))
-                            .bg(c.bg_elevated)
-                            .text_size(px(13.0))
-                            .text_color(c.text_primary)
+                            .h(px(40.0))
+                            .px(px(20.0))
+                            .rounded(px(20.0))
+                            .flex()
+                            .items_center()
+                            .bg(c.primary)
+                            .text_size(px(14.0))
+                            .font_weight(FontWeight::BOLD)
+                            .text_color(c.bg_primary)
                             .cursor_pointer()
-                            .hover(move |s| s.bg(c.bg_hover))
+                            .hover(move |s| s.opacity(0.9))
                             .child(if app.explore_loading { "Loading…" } else { "Load more" })
                             .on_mouse_down(MouseButton::Left, cx.listener(|this, _, _, cx| {
                                 this.load_explore_page(false);
@@ -2665,28 +2643,9 @@ fn render_soundbites(app: &mut NeuroApp, c: Colors, cx: &mut Context<NeuroApp>) 
                     div()
                         .flex()
                         .items_center()
-                        .justify_between()
+                        .gap(px(12.0))
                         .child(div().text_size(px(28.0)).font_weight(FontWeight::BOLD).text_color(c.text_primary).child("Soundbites"))
-                        .child(div().flex().gap(px(6.0)).children(tags.into_iter().map(|(id, lbl, t)| {
-                            let active = app.soundbites_tag == t;
-                            div()
-                                .id(id)
-                                .px(px(12.0))
-                                .py(px(5.0))
-                                .rounded(px(14.0))
-                                .bg(if active { c.primary_soft } else { c.bg_elevated })
-                                .border_1()
-                                .border_color(if active { c.border_accent } else { c.border_subtle })
-                                .text_size(px(13.0))
-                                .text_color(if active { c.primary } else { c.text_secondary })
-                                .cursor_pointer()
-                                .child(lbl)
-                                .on_mouse_down(MouseButton::Left, cx.listener(move |this, _, _, cx| {
-                                    this.soundbites_tag = t;
-                                    this.load_soundbites_page(true);
-                                    cx.notify();
-                                }))
-                        }))),
+                        .child(div().text_size(px(14.0)).text_color(c.text_muted).child(soundbites_view.summary.clone())),
                 )
                 .child(
                     div()
@@ -2696,11 +2655,11 @@ fn render_soundbites(app: &mut NeuroApp, c: Colors, cx: &mut Context<NeuroApp>) 
                         .child(
                             div()
                                 .id("sb-search-in")
-                                .h(px(38.0))
-                                .w(px(360.0))
+                                .h(px(40.0))
+                                .flex_1()
                                 .px(px(12.0))
-                                .rounded(px(10.0))
-                                .bg(c.bg_secondary)
+                                .rounded(px(20.0))
+                                .bg(c.bg_elevated)
                                 .border_1()
                                 .border_color(if sb_focused { c.primary } else { c.border_subtle })
                                 .flex()
@@ -2722,7 +2681,7 @@ fn render_soundbites(app: &mut NeuroApp, c: Colors, cx: &mut Context<NeuroApp>) 
                                         .text_size(px(13.0))
                                         .text_color(if sb_query.is_empty() { c.text_muted } else { c.text_primary })
                                         .child(if sb_query.is_empty() && !sb_focused {
-                                            "Search soundbites…".to_owned()
+                                            "Search soundbites, press Enter".to_owned()
                                         } else if sb_focused {
                                             format!("{sb_query}|")
                                         } else {
@@ -2746,27 +2705,28 @@ fn render_soundbites(app: &mut NeuroApp, c: Colors, cx: &mut Context<NeuroApp>) 
                                     ))
                                 }),
                         )
-                        .child(
+                        .child(div().flex().gap(px(6.0)).children(tags.into_iter().map(|(id, lbl, t)| {
+                            let active = app.soundbites_tag == t;
                             div()
-                                .id("sb-search-go")
-                                .h(px(38.0))
+                                .id(id)
+                                .h(px(34.0))
                                 .px(px(14.0))
-                                .rounded(px(10.0))
-                                .bg(c.bg_elevated)
-                                .border_1()
-                                .border_color(c.border_subtle)
+                                .rounded(px(17.0))
                                 .flex()
                                 .items_center()
-                                .text_size(px(13.0))
-                                .text_color(c.text_primary)
+                                .bg(if active { c.primary } else { c.bg_elevated })
+                                .text_size(px(14.0))
+                                .text_color(if active { c.bg_primary } else { c.text_secondary })
+                                .font_weight(if active { FontWeight::BOLD } else { FontWeight::MEDIUM })
                                 .cursor_pointer()
-                                .hover(move |s| s.bg(c.bg_hover))
-                                .child("Search")
-                                .on_mouse_down(MouseButton::Left, cx.listener(|this, _, _, cx| {
+                                .hover(move |st| if active { st } else { st.bg(c.bg_hover) })
+                                .child(lbl)
+                                .on_mouse_down(MouseButton::Left, cx.listener(move |this, _, _, cx| {
+                                    this.soundbites_tag = t;
                                     this.load_soundbites_page(true);
                                     cx.notify();
-                                })),
-                        ),
+                                }))
+                        }))),
                 ),
         )
         .child(if soundbites_view.ui == ListUi::Loading {
@@ -2836,14 +2796,17 @@ fn render_soundbites(app: &mut NeuroApp, c: Colors, cx: &mut Context<NeuroApp>) 
                     .child(
                         div()
                             .id("sb-load-more")
-                            .px(px(18.0))
-                            .py(px(7.0))
-                            .rounded(px(18.0))
-                            .bg(c.bg_elevated)
-                            .text_size(px(13.0))
-                            .text_color(c.text_primary)
+                            .h(px(40.0))
+                            .px(px(20.0))
+                            .rounded(px(20.0))
+                            .flex()
+                            .items_center()
+                            .bg(c.primary)
+                            .text_size(px(14.0))
+                            .font_weight(FontWeight::BOLD)
+                            .text_color(c.bg_primary)
                             .cursor_pointer()
-                            .hover(move |s| s.bg(c.bg_hover))
+                            .hover(move |s| s.opacity(0.9))
                             .child(if app.soundbites.loading { "Loading…".to_owned() } else if let Some(e) = soundbites_view.more_failed.as_ref() { format!("Couldn't load more: {e} · Retry") } else { "Load more".to_owned() })
                             .on_mouse_down(MouseButton::Left, cx.listener(|this, _, _, cx| {
                                 this.load_soundbites_page(false);
@@ -2882,28 +2845,9 @@ fn render_quotes(app: &mut NeuroApp, c: Colors, cx: &mut Context<NeuroApp>) -> i
                     div()
                         .flex()
                         .items_center()
-                        .justify_between()
+                        .gap(px(12.0))
                         .child(div().text_size(px(28.0)).font_weight(FontWeight::BOLD).text_color(c.text_primary).child("Quotes"))
-                        .child(div().flex().gap(px(6.0)).children(chars.into_iter().map(|(id, lbl, ch)| {
-                            let active = app.quotes_character == ch;
-                            div()
-                                .id(id)
-                                .px(px(12.0))
-                                .py(px(5.0))
-                                .rounded(px(14.0))
-                                .bg(if active { c.primary_soft } else { c.bg_elevated })
-                                .border_1()
-                                .border_color(if active { c.border_accent } else { c.border_subtle })
-                                .text_size(px(13.0))
-                                .text_color(if active { c.primary } else { c.text_secondary })
-                                .cursor_pointer()
-                                .child(lbl)
-                                .on_mouse_down(MouseButton::Left, cx.listener(move |this, _, _, cx| {
-                                    this.quotes_character = ch;
-                                    this.load_quotes_page(true);
-                                    cx.notify();
-                                }))
-                        }))),
+                        .child(div().text_size(px(14.0)).text_color(c.text_muted).child(quotes_view.summary.clone())),
                 )
                 .child(
                     div()
@@ -2913,11 +2857,11 @@ fn render_quotes(app: &mut NeuroApp, c: Colors, cx: &mut Context<NeuroApp>) -> i
                         .child(
                             div()
                                 .id("qt-search-in")
-                                .h(px(38.0))
-                                .w(px(360.0))
+                                .h(px(40.0))
+                                .flex_1()
                                 .px(px(12.0))
-                                .rounded(px(10.0))
-                                .bg(c.bg_secondary)
+                                .rounded(px(20.0))
+                                .bg(c.bg_elevated)
                                 .border_1()
                                 .border_color(if qt_focused { c.primary } else { c.border_subtle })
                                 .flex()
@@ -2939,7 +2883,7 @@ fn render_quotes(app: &mut NeuroApp, c: Colors, cx: &mut Context<NeuroApp>) -> i
                                         .text_size(px(13.0))
                                         .text_color(if qt_query.is_empty() { c.text_muted } else { c.text_primary })
                                         .child(if qt_query.is_empty() && !qt_focused {
-                                            "Search quotes…".to_owned()
+                                            "Search quotes, press Enter".to_owned()
                                         } else if qt_focused {
                                             format!("{qt_query}|")
                                         } else {
@@ -2963,27 +2907,28 @@ fn render_quotes(app: &mut NeuroApp, c: Colors, cx: &mut Context<NeuroApp>) -> i
                                     ))
                                 }),
                         )
-                        .child(
+                        .child(div().flex().gap(px(6.0)).children(chars.into_iter().map(|(id, lbl, ch)| {
+                            let active = app.quotes_character == ch;
                             div()
-                                .id("qt-search-go")
-                                .h(px(38.0))
+                                .id(id)
+                                .h(px(34.0))
                                 .px(px(14.0))
-                                .rounded(px(10.0))
-                                .bg(c.bg_elevated)
-                                .border_1()
-                                .border_color(c.border_subtle)
+                                .rounded(px(17.0))
                                 .flex()
                                 .items_center()
-                                .text_size(px(13.0))
-                                .text_color(c.text_primary)
+                                .bg(if active { c.primary } else { c.bg_elevated })
+                                .text_size(px(14.0))
+                                .text_color(if active { c.bg_primary } else { c.text_secondary })
+                                .font_weight(if active { FontWeight::BOLD } else { FontWeight::MEDIUM })
                                 .cursor_pointer()
-                                .hover(move |s| s.bg(c.bg_hover))
-                                .child("Search")
-                                .on_mouse_down(MouseButton::Left, cx.listener(|this, _, _, cx| {
+                                .hover(move |st| if active { st } else { st.bg(c.bg_hover) })
+                                .child(lbl)
+                                .on_mouse_down(MouseButton::Left, cx.listener(move |this, _, _, cx| {
+                                    this.quotes_character = ch;
                                     this.load_quotes_page(true);
                                     cx.notify();
-                                })),
-                        ),
+                                }))
+                        }))),
                 ),
         )
         .child(if quotes_view.ui == ListUi::Loading {
@@ -3012,81 +2957,74 @@ fn render_quotes(app: &mut NeuroApp, c: Colors, cx: &mut Context<NeuroApp>) -> i
                 .gap(px(10.0))
                 .children(quotes.into_iter().enumerate().map(|(i, q)| {
                     let who = media::quote_character_label(q.character);
-                    let meta = format!(
-                        "{} · {} upvotes{}",
-                        who,
-                        q.upvotes,
-                        q.date.as_deref().map(|d| format!(" · {d}")).unwrap_or_default()
-                    );
-                    let meta = if q.submitter.trim().is_empty() {
-                        meta
-                    } else {
-                        format!("{meta} · Submitted by {}", q.submitter.trim())
+                    let who_color: Hsla = rgb(match q.character {
+                        1 => nk_core::theme::EVIL.primary,
+                        3 => nk_core::theme::NEURO.accent,
+                        _ => nk_core::theme::NEURO.primary,
+                    })
+                    .into();
+                    let submitter = q.submitter.trim().to_owned();
+                    let link = |id: (&'static str, usize), label: &'static str, ic: &'static str, url: String| {
+                        div()
+                            .id(id)
+                            .h(px(32.0))
+                            .px(px(12.0))
+                            .rounded(px(16.0))
+                            .border_1()
+                            .border_color(c.border_accent)
+                            .flex()
+                            .items_center()
+                            .gap(px(6.0))
+                            .cursor_pointer()
+                            .hover(move |s| s.bg(c.primary_soft).border_color(c.primary))
+                            .child(icon(ic, 15.0, c.primary))
+                            .child(div().text_size(px(12.0)).font_weight(FontWeight::SEMIBOLD).text_color(c.primary).child(label))
+                            .on_mouse_down(MouseButton::Left, cx.listener(move |this, _, _, cx| {
+                                if let Err(e) = webbrowser::open(&url) {
+                                    this.show_toast(format!("Couldn't open the link: {e}"));
+                                    cx.notify();
+                                }
+                            }))
                     };
-                    let clip_url = q.clip_url;
-                    let src_url = q.source_url;
                     div()
                         .id(("qt-row", i))
                         .p(px(16.0))
-                        .rounded(px(12.0))
-                        .bg(with_alpha(c.bg_secondary, 0.7))
+                        .rounded(px(14.0))
+                        .bg(c.bg_secondary)
+                        .border_1()
+                        .border_color(with_alpha(who_color, 0.3))
                         .flex()
                         .flex_col()
-                        .gap(px(8.0))
-                        .child(div().text_size(px(15.0)).line_height(px(22.0)).text_color(c.text_primary).child(format!("“{}”", q.text)))
+                        .gap(px(10.0))
                         .child(
                             div()
                                 .flex()
                                 .items_center()
-                                .justify_between()
-                                .child(div().text_size(px(12.0)).text_color(c.text_muted).child(meta))
+                                .gap(px(8.0))
+                                .child(div().text_size(px(14.0)).font_weight(FontWeight::BOLD).text_color(who_color).child(who))
+                                .child(div().flex_1().text_size(px(12.0)).text_color(c.text_muted).child(q.date.clone().unwrap_or_default()))
+                                .child(icon("thumb-up", 15.0, c.text_muted))
+                                .child(div().text_size(px(12.0)).text_color(c.text_secondary).child(nk_logic::state::thousands(q.upvotes))),
+                        )
+                        .child(div().text_size(px(18.0)).line_height(px(26.0)).text_color(c.text_primary).child(format!("\u{201c}{}\u{201d}", q.text)))
+                        .child(
+                            div()
+                                .flex()
+                                .items_center()
+                                .gap(px(8.0))
                                 .child(
                                     div()
-                                        .flex()
-                                        .items_center()
-                                        .gap(px(12.0))
-                                        .when_some(clip_url, |el, u| {
-                                            el.child(
-                                                div()
-                                                    .id(("qt-clip", i))
-                                                    .flex()
-                                                    .items_center()
-                                                    .gap(px(4.0))
-                                                    .text_size(px(12.0))
-                                                    .text_color(c.primary)
-                                                    .cursor_pointer()
-                                                    .child("Watch clip")
-                                                    .child(icon("open-in-new", 14.0, c.primary))
-                                                    .on_mouse_down(MouseButton::Left, cx.listener(move |this, _, _, cx| {
-                                                        if let Err(e) = webbrowser::open(&u) {
-                                                            this.show_toast(format!("Couldn't open the link: {e}"));
-                                                            cx.notify();
-                                                        }
-                                                    })),
-                                            )
-                                        })
-                                        .when_some(src_url, |el, u| {
-                                            el.child(
-                                                div()
-                                                    .id(("qt-src", i))
-                                                    .flex()
-                                                    .items_center()
-                                                    .gap(px(4.0))
-                                                    .text_size(px(12.0))
-                                                    .text_color(c.text_secondary)
-                                                    .cursor_pointer()
-                                                    .hover(move |s| s.text_color(c.text_primary))
-                                                    .child("Source")
-                                                    .child(icon("open-in-new", 14.0, c.text_secondary))
-                                                    .on_mouse_down(MouseButton::Left, cx.listener(move |this, _, _, cx| {
-                                                        if let Err(e) = webbrowser::open(&u) {
-                                                            this.show_toast(format!("Couldn't open the link: {e}"));
-                                                            cx.notify();
-                                                        }
-                                                    })),
-                                            )
-                                        }),
-                                ),
+                                        .flex_1()
+                                        .min_w_0()
+                                        .overflow_hidden()
+                                        .whitespace_nowrap()
+                                        .text_ellipsis()
+                                        .text_size(px(12.0))
+                                        .text_color(c.text_muted)
+                                        .when(!submitter.is_empty(), |el| el.child(format!("Submitted by {submitter}"))),
+                                )
+                                .when_some(q.clip_url.clone(), |el, u| el.child(link(("qt-clip", i), "Watch clip", "play", u)))
+                                .when_some(q.source_url.clone(), |el, u| el.child(link(("qt-src", i), "Source", "open-in-new", u))),
                         )
                 }))
                 .when(quotes_view.can_load_more, |el| {
@@ -3098,14 +3036,17 @@ fn render_quotes(app: &mut NeuroApp, c: Colors, cx: &mut Context<NeuroApp>) -> i
                             .child(
                                 div()
                                     .id("qt-load-more")
-                                    .px(px(18.0))
-                                    .py(px(7.0))
-                                    .rounded(px(18.0))
-                                    .bg(c.bg_elevated)
-                                    .text_size(px(13.0))
-                                    .text_color(c.text_primary)
-                                    .cursor_pointer()
-                                    .hover(move |s| s.bg(c.bg_hover))
+                            .h(px(40.0))
+                            .px(px(20.0))
+                            .rounded(px(20.0))
+                            .flex()
+                            .items_center()
+                            .bg(c.primary)
+                            .text_size(px(14.0))
+                            .font_weight(FontWeight::BOLD)
+                            .text_color(c.bg_primary)
+                            .cursor_pointer()
+                            .hover(move |s| s.opacity(0.9))
                                     .child(if app.quotes.loading { "Loading…".to_owned() } else if let Some(e) = quotes_view.more_failed.as_ref() { format!("Couldn't load more: {e} · Retry") } else { "Load more".to_owned() })
                                     .on_mouse_down(MouseButton::Left, cx.listener(|this, _, _, cx| {
                                         this.load_quotes_page(false);
@@ -3136,7 +3077,14 @@ fn render_videos(app: &mut NeuroApp, c: Colors, cx: &mut Context<NeuroApp>) -> i
                 .flex()
                 .flex_col()
                 .gap(px(10.0))
-                .child(div().text_size(px(28.0)).font_weight(FontWeight::BOLD).text_color(c.text_primary).child("Videos"))
+                .child(
+                    div()
+                        .flex()
+                        .items_center()
+                        .gap(px(12.0))
+                        .child(div().text_size(px(28.0)).font_weight(FontWeight::BOLD).text_color(c.text_primary).child("Videos"))
+                        .child(div().text_size(px(14.0)).text_color(c.text_muted).child(videos_view.summary.clone())),
+                )
                 .child(
                     div()
                         .flex()
@@ -3145,11 +3093,11 @@ fn render_videos(app: &mut NeuroApp, c: Colors, cx: &mut Context<NeuroApp>) -> i
                         .child(
                             div()
                                 .id("vid-search-in")
-                                .h(px(38.0))
-                                .w(px(360.0))
+                                .h(px(40.0))
+                                .flex_1()
                                 .px(px(12.0))
-                                .rounded(px(10.0))
-                                .bg(c.bg_secondary)
+                                .rounded(px(20.0))
+                                .bg(c.bg_elevated)
                                 .border_1()
                                 .border_color(if v_focused { c.primary } else { c.border_subtle })
                                 .flex()
@@ -3171,7 +3119,7 @@ fn render_videos(app: &mut NeuroApp, c: Colors, cx: &mut Context<NeuroApp>) -> i
                                         .text_size(px(13.0))
                                         .text_color(if v_query.is_empty() { c.text_muted } else { c.text_primary })
                                         .child(if v_query.is_empty() && !v_focused {
-                                            "Search videos…".to_owned()
+                                            "Search videos, press Enter".to_owned()
                                         } else if v_focused {
                                             format!("{v_query}|")
                                         } else {
@@ -3195,27 +3143,7 @@ fn render_videos(app: &mut NeuroApp, c: Colors, cx: &mut Context<NeuroApp>) -> i
                                     ))
                                 }),
                         )
-                        .child(
-                            div()
-                                .id("vid-search-go")
-                                .h(px(38.0))
-                                .px(px(14.0))
-                                .rounded(px(10.0))
-                                .bg(c.bg_elevated)
-                                .border_1()
-                                .border_color(c.border_subtle)
-                                .flex()
-                                .items_center()
-                                .text_size(px(13.0))
-                                .text_color(c.text_primary)
-                                .cursor_pointer()
-                                .hover(move |s| s.bg(c.bg_hover))
-                                .child("Search")
-                                .on_mouse_down(MouseButton::Left, cx.listener(|this, _, _, cx| {
-                                    this.load_videos_page(true);
-                                    cx.notify();
-                                })),
-                        ),
+                        ,
                 ),
         )
         .child(if videos_view.ui == ListUi::Loading {
@@ -3348,14 +3276,17 @@ fn render_videos(app: &mut NeuroApp, c: Colors, cx: &mut Context<NeuroApp>) -> i
                     .child(
                         div()
                             .id("vid-load-more")
-                            .px(px(18.0))
-                            .py(px(7.0))
-                            .rounded(px(18.0))
-                            .bg(c.bg_elevated)
-                            .text_size(px(13.0))
-                            .text_color(c.text_primary)
+                            .h(px(40.0))
+                            .px(px(20.0))
+                            .rounded(px(20.0))
+                            .flex()
+                            .items_center()
+                            .bg(c.primary)
+                            .text_size(px(14.0))
+                            .font_weight(FontWeight::BOLD)
+                            .text_color(c.bg_primary)
                             .cursor_pointer()
-                            .hover(move |s| s.bg(c.bg_hover))
+                            .hover(move |s| s.opacity(0.9))
                             .child(if app.videos.loading { "Loading…".to_owned() } else if let Some(e) = videos_view.more_failed.as_ref() { format!("Couldn't load more: {e} · Retry") } else { "Load more".to_owned() })
                             .on_mouse_down(MouseButton::Left, cx.listener(|this, _, _, cx| {
                                 this.load_videos_page(false);
