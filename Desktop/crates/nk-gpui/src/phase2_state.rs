@@ -175,6 +175,10 @@ pub struct Phase2State {
     pub lib_tab: LibraryTab,
     pub lib_playlists: Vec<Playlist>,
     pub lib_loading: bool,
+    /// Why favourites, playlists or the open playlist didn't load.
+    pub lib_fav_error: Option<String>,
+    pub lib_pl_error: Option<String>,
+    pub lib_detail_error: Option<String>,
     pub open_lib_playlist: Option<String>,
     pub open_lib_playlist_data: Option<Playlist>,
     pub new_playlist_open: bool,
@@ -287,6 +291,9 @@ impl Phase2State {
             lib_tab: LibraryTab::Favorites,
             lib_playlists: Vec::new(),
             lib_loading: false,
+            lib_fav_error: None,
+            lib_pl_error: None,
+            lib_detail_error: None,
             open_lib_playlist: None,
             open_lib_playlist_data: None,
             new_playlist_open: false,
@@ -620,6 +627,8 @@ impl NeuroApp {
     pub fn refresh_library(&mut self) {
         let Some(token) = self.p2.token() else { return };
         self.p2.lib_loading = true;
+        self.p2.lib_fav_error = None;
+        self.p2.lib_pl_error = None;
         let ticket = self.p2.lib.begin_favorites();
         let session = self.p2.lib.session_gen();
         let client = self.client.clone();
@@ -669,6 +678,7 @@ impl NeuroApp {
         let Some(token) = self.p2.token() else { return };
         self.p2.open_lib_playlist = Some(id.clone());
         self.p2.open_lib_playlist_data = None;
+        self.p2.lib_detail_error = None;
         self.p2.lib_pl_search.clear();
         self.p2.edit_pl_open = false;
         self.p2.delete_pl_confirm = None;
@@ -1458,7 +1468,10 @@ impl NeuroApp {
                 P2Msg::FavoritesLoaded { ticket, res } => {
                     self.p2.lib_loading = false;
                     let had_session = self.p2.signed_in();
-                    self.p2.lib.on_favorites_from(ticket, res);
+                    let error = res.as_ref().err().map(|e| e.to_string());
+                    if self.p2.lib.on_favorites_from(ticket, res) {
+                        self.p2.lib_fav_error = error;
+                    }
                     if had_session && !self.p2.signed_in() {
                         self.after_sign_out();
                     }
@@ -1479,14 +1492,19 @@ impl NeuroApp {
                         continue;
                     }
                     self.p2.lib_loading = false;
-                    if let Ok(list) = res {
-                        self.p2.lib_playlists = list;
+                    match res {
+                        Ok(list) => {
+                            self.p2.lib_playlists = list;
+                            self.p2.lib_pl_error = None;
+                        }
+                        Err(e) => self.p2.lib_pl_error = Some(e),
                     }
                 }
                 P2Msg::PlaylistDetailLoaded { id, res } => {
                     if self.p2.open_lib_playlist.as_deref() == Some(id.as_str()) {
-                        if let Ok(pl) = res {
-                            self.p2.open_lib_playlist_data = Some(pl);
+                        match res {
+                            Ok(pl) => self.p2.open_lib_playlist_data = Some(pl),
+                            Err(e) => self.p2.lib_detail_error = Some(e),
                         }
                     }
                 }

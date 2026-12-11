@@ -207,10 +207,10 @@ pub fn render_library(app: &mut NeuroApp, c: Colors, cx: &mut Context<NeuroApp>)
                     .items_center()
                     .justify_center()
                     .text_color(c.text_muted)
-                    .child(if app.p2.lib_loading {
-                        "Loading favourites…"
-                    } else {
-                        "No favourites yet. Click the heart on any playing song to save it."
+                    .child(match (&app.p2.lib_fav_error, app.p2.lib_loading) {
+                        (_, true) => "Loading favourites…".to_owned(),
+                        (Some(e), false) => format!("Couldn't load favourites: {e}"),
+                        (None, false) => "Nothing here yet — favourite a song on the web or in the app and it shows up here.".to_owned(),
                     })
                     .into_any_element()
             } else {
@@ -266,10 +266,10 @@ pub fn render_library(app: &mut NeuroApp, c: Colors, cx: &mut Context<NeuroApp>)
                 .items_center()
                 .justify_center()
                 .text_color(c.text_muted)
-                .child(if app.p2.lib_loading {
-                    "Loading playlists…"
-                } else {
-                    "No playlists yet. Click New playlist to create one."
+                .child(match (&app.p2.lib_pl_error, app.p2.lib_loading) {
+                    (_, true) => "Loading playlists…".to_owned(),
+                    (Some(e), false) => format!("Couldn't load playlists: {e}"),
+                    (None, false) => "You haven't made any playlists yet.".to_owned(),
                 })
                 .into_any_element()
         } else {
@@ -467,6 +467,13 @@ fn render_lib_playlist_detail(
                 if pl.is_public { "Public" } else { "Private" }
             );
             let idx_list = std::sync::Arc::new(filtered_indices);
+            let empty_msg = (shown_count == 0).then(|| {
+                if total_count == 0 {
+                    "This playlist has no songs yet. Add some from any song's ⋯ menu.".to_owned()
+                } else {
+                    format!("No songs match “{}”.", app.p2.lib_pl_search.trim())
+                }
+            });
 
             div()
                 .flex_1()
@@ -623,6 +630,9 @@ fn render_lib_playlist_detail(
                                 }),
                         ),
                 )
+                .when_some(empty_msg, |el, msg| {
+                    el.child(div().py(px(24.0)).flex().justify_center().text_color(c.text_muted).child(msg))
+                })
                 .child(
                     uniform_list(
                         "lib-pl-songs",
@@ -679,7 +689,17 @@ fn render_lib_playlist_detail(
                 )
                 .into_any_element()
         } else {
-            div().flex_1().flex().items_center().justify_center().text_color(c.text_muted).child("Loading playlist…").into_any_element()
+            div()
+                .flex_1()
+                .flex()
+                .items_center()
+                .justify_center()
+                .text_color(c.text_muted)
+                .child(match &app.p2.lib_detail_error {
+                    Some(e) => format!("Couldn't load this playlist: {e}"),
+                    None => "Loading playlist…".to_owned(),
+                })
+                .into_any_element()
         })
         .when_some(edit_modal, |el, m| el.child(m))
         .when_some(delete_modal, |el, m| el.child(m))
