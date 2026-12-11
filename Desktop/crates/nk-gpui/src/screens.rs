@@ -99,7 +99,8 @@ fn render_home(app: &mut NeuroApp, c: Colors, cx: &mut Context<NeuroApp>) -> imp
         .map(|r| format!("Radio · {} listening", r.listener_count))
         .unwrap_or_else(|| "Radio".into());
 
-    let recent_pl = app.catalog.setlists.first().cloned();
+    let recent_idx = nk_logic::state::latest_setlist(&app.catalog.setlists);
+    let recent_pl = recent_idx.and_then(|i| app.catalog.setlists.get(i)).cloned();
     let current_key = app.now_song().map(|s| s.key().to_owned());
 
     let thumb_px = app.cover_px(48);
@@ -247,7 +248,7 @@ fn render_home(app: &mut NeuroApp, c: Colors, cx: &mut Context<NeuroApp>) -> imp
                                 .text_size(px(14.0))
                                 .font_weight(FontWeight::BOLD)
                                 .text_color(c.bg_primary)
-                                .child(if app.live_radio() && app.playing { "Listening" } else { "Listen live" }),
+                                .child(if app.live_radio() && app.playing { "Listening" } else { "Listen" }),
                         )
                         .on_mouse_down(MouseButton::Left, cx.listener(|this, _, _, cx| {
                             cx.stop_propagation();
@@ -276,12 +277,12 @@ fn render_home(app: &mut NeuroApp, c: Colors, cx: &mut Context<NeuroApp>) -> imp
                     .flex_col()
                     .gap(px(10.0))
                     .child(section_title(
-                        format!("Latest setlist — {}", pl.title),
-                        Some(("home-open-recent", "View all")),
+                        "Recent setlist",
+                        Some(("home-open-recent", "Show all")),
                         c,
-                        Some(Box::new(cx.listener(|this, _, window, cx| {
+                        Some(Box::new(cx.listener(move |this, _, window, cx| {
                             this.navigate(Screen::Setlists, window);
-                            this.open_setlist = Some(0);
+                            this.open_setlist = recent_idx;
                             cx.notify();
                         }))),
                     ))
@@ -292,6 +293,17 @@ fn render_home(app: &mut NeuroApp, c: Colors, cx: &mut Context<NeuroApp>) -> imp
                             .py(px(10.0))
                             .flex()
                             .flex_col()
+                            .child(
+                                div()
+                                    .px(px(20.0))
+                                    .text_size(px(18.0))
+                                    .font_weight(FontWeight::BOLD)
+                                    .text_color(c.text_primary)
+                                    .overflow_hidden()
+                                    .whitespace_nowrap()
+                                    .text_ellipsis()
+                                    .child(pl.title.clone()),
+                            )
                             .child(
                                 div()
                                     .px(px(20.0))
@@ -340,7 +352,21 @@ fn render_home(app: &mut NeuroApp, c: Colors, cx: &mut Context<NeuroApp>) -> imp
                 .flex()
                 .flex_col()
                 .gap(px(10.0))
-                .child(section_title("Trending this week", None, c, None))
+                .child(section_title(
+                    "Trending this week",
+                    Some(("home-search-all", "Search all songs")),
+                    c,
+                    Some(Box::new(cx.listener(|this, _, window, cx| {
+                        this.navigate(Screen::Search, window);
+                        cx.notify();
+                    }))),
+                ))
+                .child(
+                    div()
+                        .text_size(px(13.0))
+                        .text_color(c.text_secondary)
+                        .child("The most played songs of the past 7 days. Click one to play the list from there."),
+                )
                 .child(
                     div()
                         .rounded(px(14.0))
@@ -349,11 +375,38 @@ fn render_home(app: &mut NeuroApp, c: Colors, cx: &mut Context<NeuroApp>) -> imp
                         .flex()
                         .flex_col()
                         .child(if trending_rows.is_empty() {
+                            let error = app.home_data.as_ref().and_then(|h| h.trending.as_ref().err()).map(|e| e.to_string());
+                            let message = match (&error, app.home_loading) {
+                                (_, true) => "Loading trending songs…".to_owned(),
+                                (Some(e), false) => format!("Couldn't load trending songs ({e})."),
+                                (None, false) => "Nothing has been played this week yet.".to_owned(),
+                            };
                             div()
                                 .p(px(18.0))
-                                .text_size(px(14.0))
-                                .text_color(c.text_muted)
-                                .child(if app.home_loading { "Loading trending songs…" } else { "No trending data." })
+                                .flex()
+                                .items_center()
+                                .justify_between()
+                                .gap(px(12.0))
+                                .child(div().text_size(px(14.0)).text_color(c.text_muted).child(message))
+                                .when(error.is_some() && !app.home_loading, |el| {
+                                    el.child(
+                                        div()
+                                            .id("home-trending-retry")
+                                            .px(px(16.0))
+                                            .py(px(6.0))
+                                            .rounded(px(16.0))
+                                            .bg(c.bg_elevated)
+                                            .text_size(px(13.0))
+                                            .text_color(c.text_primary)
+                                            .cursor_pointer()
+                                            .hover(move |s| s.bg(c.bg_hover))
+                                            .child("Retry")
+                                            .on_mouse_down(MouseButton::Left, cx.listener(|this, _, _, cx| {
+                                                this.start_home_load();
+                                                cx.notify();
+                                            })),
+                                    )
+                                })
                                 .into_any_element()
                         } else {
                             let all_t = trending_list.clone();
@@ -507,6 +560,14 @@ fn render_home(app: &mut NeuroApp, c: Colors, cx: &mut Context<NeuroApp>) -> imp
                                 })),
                         )
                     }),
+            )
+        })
+        .when(app.home_data.as_ref().is_some_and(|h| h.distribution.is_some() || !h.genres.is_empty()), |el| {
+            el.child(
+                div()
+                    .text_size(px(12.0))
+                    .text_color(c.text_muted)
+                    .child("Stats come from the NeuroKaraoke database and may not cover the whole catalog."),
             )
         })
 }
