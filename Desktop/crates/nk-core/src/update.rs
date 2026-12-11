@@ -1,5 +1,5 @@
 //! Finding a newer release on GitHub and checking what was downloaded. The UI asks before
-//! anything is installed; see `nk_app::update` for the swap.
+//! anything is installed; see `nk_logic::update` for the swap.
 use crate::api::http::Client;
 use crate::NkError;
 use serde_json::Value;

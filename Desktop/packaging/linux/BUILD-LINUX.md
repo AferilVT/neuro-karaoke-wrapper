@@ -7,8 +7,8 @@ Debian/Ubuntu, see the top of `packaging/linux/package.sh`.
 ## 1. Install the tools (once)
 
 ```sh
-sudo pacman -S --needed base-devel rustup alsa-lib fontconfig libxkbcommon wayland \
-    libx11 libxcursor libxrandr libxi xdg-utils noto-fonts-cjk wl-clipboard xclip
+sudo pacman -S --needed base-devel rustup alsa-lib fontconfig libxkbcommon libxcb wayland \
+    vulkan-icd-loader libx11 libxcursor libxrandr libxi xdg-utils noto-fonts-cjk wl-clipboard xclip
 rustup default stable
 ```
 

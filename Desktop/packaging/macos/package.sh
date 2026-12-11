@@ -19,7 +19,7 @@ if command -v rustup >/dev/null; then
     rustup target add aarch64-apple-darwin x86_64-apple-darwin
 fi
 for target in aarch64-apple-darwin x86_64-apple-darwin; do
-    cargo build --release --locked -p nk-app --target "$target"
+    cargo build --release --locked -p nk-gpui --target "$target"
 done
 
 app="dist/Neuro Karaoke Player.app"
@@ -32,7 +32,7 @@ sed "s/@VERSION@/$version/g" packaging/macos/Info.plist > "$app/Contents/Info.pl
 
 iconset="$(mktemp -d)/neurokaraoke.iconset"
 mkdir -p "$iconset"
-src=crates/nk-app/assets/icon-256.png
+src=crates/nk-gpui/assets/icon-256.png
 for size in 16 32 128 256; do
     sips -z "$size" "$size" "$src" --out "$iconset/icon_${size}x${size}.png" >/dev/null
     double=$((size * 2))

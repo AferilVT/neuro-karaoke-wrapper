@@ -314,7 +314,7 @@ mod clipboard_tests {
     }
 
     /// Uses the real clipboard (restores its text afterwards), so it only runs on request:
-    /// `cargo test -p nk-app --lib -- --ignored clipboard`
+    /// `cargo test -p nk-logic -- --ignored clipboard`
     #[test]
     #[ignore]
     fn copy_link_puts_the_text_on_the_clipboard() {

@@ -176,7 +176,7 @@ pub struct NeuroApp {
     pub toast: Option<(String, Instant)>,
 
     // Playback state
-    /// Queue, radio/room source and the engine's current load (shared with the Slint app).
+    /// Queue, radio/room source and the engine's current load (from nk-logic).
     pub state: AppState,
     /// The radio's or room's song while one of them plays (the queue is kept meanwhile).
     pub external_song: Option<Song>,
@@ -260,6 +260,8 @@ impl NeuroApp {
         }
         let (tray_tx, tray_rx) = mpsc::channel();
         let suppress_tray = std::env::var_os("NK_GPUI_SCREEN").is_some() || std::env::var_os("NK_GPUI_NO_TRAY").is_some();
+        // Linux desktops without a tray host (plain GNOME) get no tray, so closing quits.
+        let suppress_tray = suppress_tray || !nk_logic::platform::tray_host_available();
         let tray = if suppress_tray {
             None
         } else {

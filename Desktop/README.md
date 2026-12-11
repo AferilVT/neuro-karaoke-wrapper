@@ -1,8 +1,8 @@
 # Neuro Karaoke Player
 
 A native desktop player for the Neuro-sama and Evil Neuro karaoke covers on
-[NeuroKaraoke](https://neurokaraoke.com), written in Rust. It runs on Windows, Linux and macOS
-and uses about 40–60 MB of memory.
+[NeuroKaraoke](https://neurokaraoke.com), written in Rust with [GPUI](https://www.gpui.rs). It runs
+on Windows, Linux and macOS.
 
 ## What it does
 
@@ -31,9 +31,9 @@ and uses about 40–60 MB of memory.
 | macOS (Apple silicon only, smaller) | `Neuro.Karaoke.Player.Setup.Apple.Silicon.zip` | Unzip and move the app to Applications. |
 
 In Linux file names, `<cpu>` is `x86_64` (most PCs) or `arm64`. The Linux builds run on glibc 2.31 or newer (Ubuntu 20.04, Debian 11, Fedora 32 and later). Every
-Linux build expects ALSA (PipeWire and PulseAudio provide it), fontconfig, a CJK font for
-Japanese titles (such as Noto Sans CJK) and `xdg-utils`; the packages pull these in. For
-copying, install `wl-clipboard` (Wayland) or `xclip` (X11). The tray icon needs a
+Linux build expects ALSA (PipeWire and PulseAudio provide it), fontconfig, a Vulkan graphics
+driver (Mesa provides one), a CJK font for Japanese titles (such as Noto Sans CJK) and
+`xdg-utils`; the packages pull these in. The tray icon needs a
 StatusNotifier host: KDE and most desktops have one, GNOME needs the AppIndicator extension.
 
 Windows builds aren't code-signed yet, so SmartScreen may ask you to confirm the first run

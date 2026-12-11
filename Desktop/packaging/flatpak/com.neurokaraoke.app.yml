@@ -10,6 +10,8 @@ finish-args:
   - --share=network
   - --socket=wayland
   - --socket=fallback-x11
+  # GPUI draws with the GPU (Vulkan).
+  - --device=dri
   - --socket=pulseaudio
   # Media keys, the tray icon (the app is process 2 in its sandbox).
   - --own-name=org.mpris.MediaPlayer2.neurokaraoke

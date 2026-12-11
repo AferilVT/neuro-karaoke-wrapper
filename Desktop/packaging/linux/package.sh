@@ -16,7 +16,7 @@
 #
 # Build needs (Debian/Ubuntu names):
 #   build-essential pkg-config libasound2-dev libfontconfig1-dev libxkbcommon-dev
-#   libwayland-dev libx11-dev libxcursor-dev libxrandr-dev libxi-dev
+#   libxkbcommon-x11-dev libxcb1-dev libwayland-dev libx11-dev libxcursor-dev libxrandr-dev libxi-dev
 # Optional tools: rpm (rpmbuild), appimagetool + its type2 runtime ($APPIMAGETOOL,
 # $APPIMAGE_RUNTIME; default ~/.local/appimage/), Python 3.14+ for the Arch package.
 #
@@ -43,11 +43,11 @@ if command -v cargo-zigbuild >/dev/null && command -v zig >/dev/null; then
     # The build machine's libasound.so was built against its own (newer) glibc; at run time the
     # user's libasound is loaded, which matches theirs, so don't check its symbols against $glibc.
     export RUSTFLAGS="$RUSTFLAGS -C link-arg=-Wl,--allow-shlib-undefined"
-    cargo zigbuild --release --locked -p nk-app --target "$target.$glibc"
+    cargo zigbuild --release --locked -p nk-gpui --target "$target.$glibc"
     bin="target/$target/release/neurokaraoke"
 else
     echo "cargo-zigbuild/zig not found: plain build, needs this machine's glibc or newer" >&2
-    cargo build --release --locked -p nk-app
+    cargo build --release --locked -p nk-gpui
     bin=target/release/neurokaraoke
     glibc=$(ldd --version | head -1 | grep -o '[0-9]\+\.[0-9]\+$')
 fi
@@ -56,7 +56,7 @@ need=$(objdump -T "$bin" | grep -o 'GLIBC_[0-9.]*' | sed 's/GLIBC_//' | sort -t.
 echo "binary needs glibc $need"
 mkdir -p dist
 desktop=packaging/linux/neurokaraoke.desktop
-icon=crates/nk-app/assets/icon-256.png
+icon=crates/nk-gpui/assets/icon-256.png
 
 # A staged /usr tree shared by the .deb and the .rpm.
 stage="$(mktemp -d)"
@@ -95,7 +95,7 @@ Version: $version
 Architecture: $deb_arch
 Maintainer: Neuro Karaoke
 Installed-Size: $(du -sk "$deb/usr" | cut -f1)
-Depends: libc6 (>= $need), libgcc-s1, libasound2t64 | libasound2, libfontconfig1, libxkbcommon0, libxkbcommon-x11-0, libwayland-client0, libx11-6, libx11-xcb1, libxcursor1, libxi6, xdg-utils
+Depends: libc6 (>= $need), libgcc-s1, libasound2t64 | libasound2, libfontconfig1, libxkbcommon0, libxkbcommon-x11-0, libwayland-client0, libx11-6, libx11-xcb1, libxcb1, libxcursor1, libxi6, libvulkan1, mesa-vulkan-drivers | vulkan-icd, xdg-utils
 Recommends: fonts-noto-cjk, wl-clipboard | xclip
 Section: sound
 Priority: optional
@@ -123,6 +123,7 @@ BuildArch:      $arch
 # start by the window layer.
 Requires:       libxkbcommon.so.0()(64bit), libxkbcommon-x11.so.0()(64bit), libwayland-client.so.0()(64bit)
 Requires:       libX11.so.6()(64bit), libX11-xcb.so.1()(64bit), libXcursor.so.1()(64bit), libXi.so.6()(64bit)
+Requires:       libxcb.so.1()(64bit), libvulkan.so.1()(64bit)
 Requires:       xdg-utils
 Recommends:     wl-clipboard
 

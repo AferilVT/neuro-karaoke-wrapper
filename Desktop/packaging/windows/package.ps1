@@ -1,6 +1,6 @@
 # Builds the Windows release: dist\Neuro.Karaoke.Setup.exe. The exe installs
 # itself for the current user on first run (Start menu, desktop shortcut, Apps & features,
-# neurokaraoke:// links); see crates/nk-app/src/platform/installer.rs.
+# neurokaraoke:// links); see crates/nk-logic/src/platform/installer.rs.
 #
 # Needs the MSVC Rust toolchain (rustup default stable-x86_64-pc-windows-msvc) and the Visual
 # Studio C++ build tools. The exe isn't code-signed, so SmartScreen may warn on first run.
@@ -16,7 +16,7 @@ $env:RUSTFLAGS = "$env:RUSTFLAGS --remap-path-prefix=$root=. --remap-path-prefix
 # cargo reports progress on stderr, which Windows PowerShell 5.1 would turn into a stopping
 # error under 'Stop'; its exit code is what counts.
 $ErrorActionPreference = 'Continue'
-cargo build --release --locked -p nk-app
+cargo build --release --locked -p nk-gpui
 if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 $ErrorActionPreference = 'Stop'
 

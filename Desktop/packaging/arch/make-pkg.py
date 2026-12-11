@@ -14,7 +14,8 @@ DEPENDS = [
     "gcc-libs",
     "alsa-lib",           # sound (PipeWire/Pulse provide their ALSA plugin)
     "fontconfig",
-    "libxkbcommon", "wayland", "libx11", "libxcursor", "libxi",  # loaded at start by the window layer
+    "libxkbcommon", "libxkbcommon-x11", "libxcb", "wayland", "libx11", "libxcursor", "libxi",  # the window layer
+    "vulkan-icd-loader", "vulkan-driver",  # GPUI draws with Vulkan
     "dbus",               # media keys, tray
     "xdg-utils",          # opening links, the sign-in link handler
     "wl-clipboard",       # copying (Wayland)
@@ -39,7 +40,7 @@ if not binary.is_file():
 files = {  # path in the package -> (source, mode)
     "usr/bin/neurokaraoke": (binary, 0o755),
     "usr/share/applications/neurokaraoke.desktop": (root / "packaging/linux/neurokaraoke.desktop", 0o644),
-    "usr/share/icons/hicolor/256x256/apps/neurokaraoke.png": (root / "crates/nk-app/assets/icon-256.png", 0o644),
+    "usr/share/icons/hicolor/256x256/apps/neurokaraoke.png": (root / "crates/nk-gpui/assets/icon-256.png", 0o644),
     "usr/share/licenses/neurokaraoke/LICENSE": (root / "LICENSE", 0o644),
 }
 now = int(time.time())

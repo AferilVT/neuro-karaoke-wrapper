@@ -78,7 +78,7 @@ pub fn tray_host_available() -> bool {
 
 /// The app icon a desktop entry names (`Icon=neurokaraoke`).
 #[cfg(target_os = "linux")]
-const ICON_PNG: &[u8] = include_bytes!("../../assets/icon-256.png");
+const ICON_PNG: &[u8] = include_bytes!("../../../nk-gpui/assets/icon-256.png");
 
 /// Writes the desktop entry and icon under `~/.local/share` and makes the entry the
 /// `neurokaraoke://` handler. Skips the files that are already up to date.

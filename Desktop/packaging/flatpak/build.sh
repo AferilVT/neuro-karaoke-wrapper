@@ -16,7 +16,7 @@ trap 'rm -rf "$work"' EXIT
 mkdir "$work/stage"
 cp packaging/flatpak/com.neurokaraoke.app.yml "$work/"
 cp "$bin" "$work/stage/neurokaraoke"
-cp crates/nk-app/assets/icon-256.png "$work/stage/icon.png"
+cp crates/nk-gpui/assets/icon-256.png "$work/stage/icon.png"
 cp LICENSE "$work/stage/LICENSE"
 sed -e 's|^Exec=.*|Exec=neurokaraoke %u|' -e 's|^Icon=.*|Icon=com.neurokaraoke.app|' \
     packaging/linux/neurokaraoke.desktop > "$work/stage/com.neurokaraoke.app.desktop"

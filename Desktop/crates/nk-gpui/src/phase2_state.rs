@@ -145,7 +145,7 @@ pub struct Phase2State {
     pub guest_id: String,
 
     // Auth & Library & Profile
-    /// Who is signed in, favourites, and the sign-in in progress (shared with the Slint app).
+    /// Who is signed in, favourites, and the sign-in in progress (from nk-logic).
     pub lib: LibraryState,
     pub show_code: bool,
     pub show_pass: bool,
@@ -453,17 +453,40 @@ impl NeuroApp {
     pub fn start_instance_listener(&mut self) {
         let Some(path) = paths::instance_file() else { return };
         let tx = self.p2.tx.clone();
+        let listen_tx = tx.clone();
         let _ = instance::listen(&path, move |msg| {
-            let _ = tx.send(P2Msg::InstanceMsg(msg));
+            let _ = listen_tx.send(P2Msg::InstanceMsg(msg));
         });
+        // macOS sends links to the running app as Apple Events instead of starting a second copy.
+        #[cfg(target_os = "macos")]
+        {
+            let link_tx = tx.clone();
+            nk_logic::platform::listen_for_links(move |url| {
+                let msg = instance::message_for_args(&[String::new(), url]);
+                if matches!(msg, InstanceMessage::Link(_)) {
+                    let _ = link_tx.send(P2Msg::InstanceMsg(msg));
+                }
+            });
+        }
+        // Started from a link with no copy running (cold start from the browser).
+        let args: Vec<String> = std::env::args().collect();
+        let msg = instance::message_for_args(&args);
+        if matches!(msg, InstanceMessage::Link(_)) {
+            let _ = tx.send(P2Msg::InstanceMsg(msg));
+        }
     }
 
     pub fn start_discord_sign_in(&mut self) {
         if self.p2.auth_busy() {
             return;
         }
-        if let Err(err) = register_neurokaraoke_protocol() {
-            self.p2.auth_error = Some(format!("Couldn't register neurokaraoke:// link ({err}). Use a pairing code instead."));
+        // Make `neurokaraoke://` links reach this exe (the AppImage, not its mount, when there is one).
+        let registered = std::env::current_exe()
+            .map_err(|e| e.to_string())
+            .map(|exe| nk_logic::platform::launcher(&exe, std::env::var_os("APPIMAGE").as_deref()))
+            .and_then(|exe| nk_logic::platform::register_link(&exe));
+        if registered.is_err() {
+            self.p2.auth_error = Some("Couldn't set up Discord sign-in here. Use a pairing code instead.".into());
             return;
         }
         self.p2.auth_error = None;
@@ -1248,111 +1271,3 @@ impl NeuroApp {
     }
 }
 
-/// Registers `neurokaraoke://` per-user (HKCU on Windows) so Discord's OAuth callback
-/// returns directly to this executable.
-fn register_neurokaraoke_protocol() -> Result<(), String> {
-    let exe = std::env::current_exe().map_err(|e| e.to_string())?;
-    #[cfg(windows)]
-    {
-        use std::ffi::OsStr;
-        use std::os::windows::ffi::OsStrExt;
-        use std::ptr::{null, null_mut};
-        use windows_sys::Win32::Foundation::ERROR_SUCCESS;
-        use windows_sys::Win32::System::Registry::{
-            RegCloseKey, RegCreateKeyExW, RegGetValueW, RegSetValueExW, HKEY, HKEY_CURRENT_USER, KEY_WRITE,
-            REG_OPTION_NON_VOLATILE, REG_SZ, RRF_RT_REG_SZ,
-        };
-
-        const ROOT: &str = r"Software\Classes\neurokaraoke";
-        const COMMAND: &str = r"Software\Classes\neurokaraoke\shell\open\command";
-        let cmd = format!("\"{}\" \"%1\"", exe.display());
-
-        let wide = |s: &str| -> Vec<u16> { OsStr::new(s).encode_wide().chain(std::iter::once(0)).collect() };
-        let read_cmd = || -> Option<String> {
-            let sub = wide(COMMAND);
-            let mut buf = vec![0u16; 1024];
-            let mut size = (buf.len() * 2) as u32;
-            let rc = unsafe {
-                RegGetValueW(
-                    HKEY_CURRENT_USER,
-                    sub.as_ptr(),
-                    null(),
-                    RRF_RT_REG_SZ,
-                    null_mut(),
-                    buf.as_mut_ptr().cast(),
-                    &mut size,
-                )
-            };
-            if rc != ERROR_SUCCESS {
-                return None;
-            }
-            let len = (size as usize / 2).saturating_sub(1);
-            Some(String::from_utf16_lossy(&buf[..len.min(buf.len())]))
-        };
-        if read_cmd().as_deref() == Some(cmd.as_str()) {
-            return Ok(());
-        }
-        let write_val = |subkey: &str, name: Option<&str>, val: &str| -> Result<(), String> {
-            let sub = wide(subkey);
-            let mut key: HKEY = null_mut();
-            let rc = unsafe {
-                RegCreateKeyExW(
-                    HKEY_CURRENT_USER,
-                    sub.as_ptr(),
-                    0,
-                    null(),
-                    REG_OPTION_NON_VOLATILE,
-                    KEY_WRITE,
-                    null(),
-                    &mut key,
-                    null_mut(),
-                )
-            };
-            if rc != ERROR_SUCCESS {
-                return Err(format!("RegCreateKeyExW failed ({rc})"));
-            }
-            let name_w = name.map(wide);
-            let data = wide(val);
-            let rc = unsafe {
-                RegSetValueExW(
-                    key,
-                    name_w.as_ref().map_or(null(), |n| n.as_ptr()),
-                    0,
-                    REG_SZ,
-                    data.as_ptr().cast(),
-                    (data.len() * 2) as u32,
-                )
-            };
-            unsafe { RegCloseKey(key) };
-            if rc == ERROR_SUCCESS {
-                Ok(())
-            } else {
-                Err(format!("RegSetValueExW failed ({rc})"))
-            }
-        };
-        write_val(ROOT, None, "URL:NeuroKaraoke")?;
-        write_val(ROOT, Some("URL Protocol"), "")?;
-        write_val(COMMAND, None, &cmd)
-    }
-    #[cfg(target_os = "linux")]
-    {
-        let home = std::env::var_os("HOME").ok_or("HOME not set")?;
-        let apps_dir = std::path::PathBuf::from(home).join(".local/share/applications");
-        std::fs::create_dir_all(&apps_dir).map_err(|e| e.to_string())?;
-        let desktop_path = apps_dir.join("neurokaraoke-gpui-handler.desktop");
-        let body = format!(
-            "[Desktop Entry]\nType=Application\nName=Neuro Karaoke Player\nExec=\"{}\" %u\nTerminal=false\nNoDisplay=true\nMimeType=x-scheme-handler/neurokaraoke;\n",
-            exe.display()
-        );
-        std::fs::write(&desktop_path, body).map_err(|e| e.to_string())?;
-        let _ = std::process::Command::new("xdg-mime")
-            .args(["default", "neurokaraoke-gpui-handler.desktop", "x-scheme-handler/neurokaraoke"])
-            .status();
-        Ok(())
-    }
-    #[cfg(all(not(windows), not(target_os = "linux")))]
-    {
-        let _ = exe;
-        Ok(())
-    }
-}

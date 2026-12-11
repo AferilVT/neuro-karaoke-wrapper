@@ -760,7 +760,7 @@ impl NeuroApp {
 }
 
 // =============================================================================
-// SCREEN (follows nk-app/ui/screens/quiz.slint)
+// SCREEN (follows the retired Slint quiz screen)
 // =============================================================================
 
 fn card(c: Colors) -> Div {

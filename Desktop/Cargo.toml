@@ -1,6 +1,6 @@
 [workspace]
 resolver = "2"
-members = ["crates/nk-core", "crates/nk-audio", "crates/nk-logic", "crates/nk-app", "crates/nk-gpui"]
+members = ["crates/nk-core", "crates/nk-audio", "crates/nk-logic", "crates/nk-gpui"]
 
 [workspace.package]
 version = "1.9.0"
@@ -14,9 +14,7 @@ codegen-units = 1
 panic = "abort"
 strip = true
 
-# Quick optimised builds for UI work (with `--features shots`): no LTO, parallel codegen.
-[profile.shots]
-inherits = "release"
-lto = false
-codegen-units = 256
-incremental = true
+# gpui 0.2 pulls in xattr 0.2.3 (through zed-async-tar), which uses libc::ENOATTR; libc 0.2.190+
+# dropped that name on Linux. This copy uses ENODATA there instead. Remove once gpui moves on.
+[patch.crates-io]
+xattr = { path = "patches/xattr-0.2.3" }

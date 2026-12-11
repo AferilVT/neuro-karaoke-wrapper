@@ -150,7 +150,7 @@ Download `Neuro.Karaoke.Player.apk` from the [latest release](../../releases/lat
 
 ## Development
 ### Desktop (`./Desktop/`)
-Rust (stable) with [Slint](https://slint.dev). Run the tests with `cargo test --workspace`; build the
+Rust (stable) with [GPUI](https://www.gpui.rs). Run the tests with `cargo test --workspace`; build the
 release files with the scripts in `Desktop/packaging/`.
 
 ### Android (`./Android/`)

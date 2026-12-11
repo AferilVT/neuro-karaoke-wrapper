@@ -593,13 +593,14 @@ impl Render for NeuroApp {
 }
 
 fn main() {
+    nk_logic::platform::tune_allocator();
     let start_time = Instant::now();
     let args: Vec<String> = std::env::args().collect();
     if nk_logic::install::wants_uninstall(&args) {
         nk_logic::install_flow::run_uninstall();
         return;
     }
-    // Single-instance handover & `neurokaraoke://` deep-link forwarding (matching nk-app).
+    // Single-instance handover & `neurokaraoke://` deep-link forwarding (nk-logic install_flow).
     let launch_msg = nk_core::instance::message_for_args(&args);
     let suppress_single_instance = std::env::var_os("NK_GPUI_SCREEN").is_some();
     if !suppress_single_instance {

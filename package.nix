@@ -8,6 +8,8 @@
   alsa-lib,
   fontconfig,
   libxkbcommon,
+  libxcb,
+  vulkan-loader,
   wayland,
   libx11,
   libxcursor,
@@ -33,7 +35,7 @@ rustPlatform.buildRustPackage {
 
   src = ./Desktop;
   cargoLock.lockFile = ./Desktop/Cargo.lock;
-  cargoBuildFlags = [ "-p" "nk-app" ];
+  cargoBuildFlags = [ "-p" "nk-gpui" ];
   # The tests run in CI; several need a network or sockets.
   doCheck = false;
 
@@ -46,6 +48,8 @@ rustPlatform.buildRustPackage {
   buildInputs = [
     alsa-lib
     fontconfig
+    libxkbcommon
+    libxcb
     stdenv.cc.cc.lib
   ];
 
@@ -59,6 +63,7 @@ rustPlatform.buildRustPackage {
     libxi
     libxrandr
     dbus
+    vulkan-loader
   ];
 
   postInstall = ''
@@ -66,7 +71,7 @@ rustPlatform.buildRustPackage {
       $out/share/applications/neurokaraoke.desktop
     substituteInPlace $out/share/applications/neurokaraoke.desktop \
       --replace-fail "Exec=/usr/bin/neurokaraoke" "Exec=neurokaraoke"
-    install -Dm644 crates/nk-app/assets/icon-256.png \
+    install -Dm644 crates/nk-gpui/assets/icon-256.png \
       $out/share/icons/hicolor/256x256/apps/neurokaraoke.png
   '';
 

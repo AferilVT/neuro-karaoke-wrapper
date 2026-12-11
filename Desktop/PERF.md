@@ -1,5 +1,8 @@
 # Performance baseline (Plan 1)
 
+> Historical: these numbers are for the Slint front end, which GPUI replaced on 2026-12-11. The
+> 60 MB memory cap was dropped with that move.
+
 Measured 2026-11-16 on Windows 11 (26100), release builds, window 1296×760.
 
 Scenario: launch, open the Evil Halloween setlist, play a song for about 6 s, pause, wait 30 s, then read `Get-Process`.

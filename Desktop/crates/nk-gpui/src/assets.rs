@@ -4,14 +4,14 @@ use nk_core::theme::ThemeMode;
 use std::borrow::Cow;
 use std::sync::Arc;
 
-pub const ROBOTO_FONT: &[u8] = include_bytes!("../../nk-app/fonts/Roboto-Variable.ttf");
+pub const ROBOTO_FONT: &[u8] = include_bytes!("../fonts/Roboto-Variable.ttf");
 
-const LOGO_NEURO_PNG: &[u8] = include_bytes!("../../nk-app/assets/logo-neuro.png");
-const LOGO_EVIL_PNG: &[u8] = include_bytes!("../../nk-app/assets/logo-evil.png");
-const LOGO_TWINS_PNG: &[u8] = include_bytes!("../../nk-app/assets/logo-twins.png");
-const COIN_NEURO_PNG: &[u8] = include_bytes!("../../nk-app/assets/coin-neuro.png");
-const COIN_EVIL_PNG: &[u8] = include_bytes!("../../nk-app/assets/coin-evil.png");
-const COIN_TWINS_PNG: &[u8] = include_bytes!("../../nk-app/assets/coin-twins.png");
+const LOGO_NEURO_PNG: &[u8] = include_bytes!("../assets/logo-neuro.png");
+const LOGO_EVIL_PNG: &[u8] = include_bytes!("../assets/logo-evil.png");
+const LOGO_TWINS_PNG: &[u8] = include_bytes!("../assets/logo-twins.png");
+const COIN_NEURO_PNG: &[u8] = include_bytes!("../assets/coin-neuro.png");
+const COIN_EVIL_PNG: &[u8] = include_bytes!("../assets/coin-evil.png");
+const COIN_TWINS_PNG: &[u8] = include_bytes!("../assets/coin-twins.png");
 
 pub struct Logos {
     pub neuro: Arc<RenderImage>,
@@ -54,7 +54,7 @@ fn decode_png_bgra(bytes: &[u8]) -> Arc<RenderImage> {
     Arc::new(RenderImage::new(smallvec::smallvec![image::Frame::new(buf)]))
 }
 
-/// Serves all Material Design SVG icons (transcribed 1:1 from `nk-app/ui/theme.slint`)
+/// Serves all Material Design SVG icons (transcribed 1:1 from the retired Slint app's `theme.slint`)
 /// and Windows caption glyphs as crisp GPUI SVGs.
 pub struct NkAssets;
 
