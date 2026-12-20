@@ -35,6 +35,11 @@ const NAV_ITEMS: &[NavSpec] = &[
     NavSpec { id: "nav-stats", label: "Stats", icon: "stats", screen: Screen::Stats, section: None },
 ];
 
+/// macOS puts its own close/minimize/zoom buttons on the left of our title bar; elsewhere we draw them.
+fn draws_window_buttons(os: &str) -> bool {
+    os != "macos"
+}
+
 /// Exact 1:1 port of `components/title_bar.slint`: 36px transparent bar on `bg-base`,
 /// centered status text over the page area, draggable region, Windows caption buttons.
 pub fn render_title_bar(app: &NeuroApp, c: Colors, window: &Window) -> impl IntoElement {
@@ -124,22 +129,24 @@ pub fn render_title_bar(app: &NeuroApp, c: Colors, window: &Window) -> impl Into
         // Draggable left + centered status region
         .child(drag_region)
         // Right-aligned Windows caption controls (PR #32 rounded padded buttons)
-        .child(
-            div()
-                .h_full()
-                .p(px(4.0))
-                .flex()
-                .items_center()
-                .gap(px(8.0))
-                .child(caption_btn("win-min", "win-min", WindowControlArea::Min, false))
-                .child(caption_btn(
-                    "win-max",
-                    if maximized { "win-restore" } else { "win-max" },
-                    WindowControlArea::Max,
-                    false,
-                ))
-                .child(caption_btn("win-close", "win-close", WindowControlArea::Close, true)),
-        )
+        .when(draws_window_buttons(std::env::consts::OS), |el| {
+            el.child(
+                div()
+                    .h_full()
+                    .p(px(4.0))
+                    .flex()
+                    .items_center()
+                    .gap(px(8.0))
+                    .child(caption_btn("win-min", "win-min", WindowControlArea::Min, false))
+                    .child(caption_btn(
+                        "win-max",
+                        if maximized { "win-restore" } else { "win-max" },
+                        WindowControlArea::Max,
+                        false,
+                    ))
+                    .child(caption_btn("win-close", "win-close", WindowControlArea::Close, true)),
+            )
+        })
 }
 
 /// Exact 1:1 port of `components/sidebar.slint`: floating `bg-primary` rounded panel,
@@ -973,4 +980,16 @@ pub fn render_player_bar(app: &mut NeuroApp, c: Colors, cx: &mut Context<NeuroAp
                         })),
                 )
         })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::draws_window_buttons;
+
+    #[test]
+    fn only_macos_brings_its_own_window_buttons() {
+        assert!(draws_window_buttons("windows"));
+        assert!(draws_window_buttons("linux"));
+        assert!(!draws_window_buttons("macos"));
+    }
 }
