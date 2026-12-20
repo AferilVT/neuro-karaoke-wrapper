@@ -1,12 +1,16 @@
-//! Bug reports from the app's "Report a bug" form, posted to the maintainers' Discord channel.
+//! Bug reports from the app's "Report a bug" form. They go to the relay in `/bug-relay`, which
+//! passes them on to the maintainers' Discord channel; the app never knows the webhook.
 use crate::api::http::Client;
 use crate::NkError;
 use serde_json::{json, Value};
 
-/// The website's form has the same limit.
+/// The relay's address (see /bug-relay/README.md). Not a secret. Empty: no relay yet.
+const RELAY_URL: &str = "";
+
+/// The website's form has the same limit, and so does the relay.
 pub const MAX_DESCRIPTION: usize = 2000;
 pub const MAX_CONTACT: usize = 64;
-/// Where reports go when this build has no webhook.
+/// Where reports go while there is no relay.
 pub const ISSUES_URL: &str = "https://github.com/AferilVT/neuro-karaoke-wrapper/issues";
 
 /// "Where did the bug occur?"
@@ -23,25 +27,8 @@ pub struct BugReport {
     pub system: String,
 }
 
-/// The webhook built into this app, if any (see build.rs).
-pub fn webhook() -> Option<&'static str> {
-    static URL: std::sync::OnceLock<Option<String>> = std::sync::OnceLock::new();
-    URL.get_or_init(|| unscramble(env!("NK_BUG_WEBHOOK_BUILT")).filter(|u| u.starts_with("https://"))).as_deref()
-}
-
-/// Undoes build.rs; `mask` is the same function there.
-fn unscramble(hex: &str) -> Option<String> {
-    let bytes = hex
-        .as_bytes()
-        .chunks(2)
-        .enumerate()
-        .map(|(i, pair)| u8::from_str_radix(std::str::from_utf8(pair).ok()?, 16).ok().map(|b| b ^ mask(i)))
-        .collect::<Option<Vec<u8>>>()?;
-    String::from_utf8(bytes).ok()
-}
-
-fn mask(i: usize) -> u8 {
-    (i as u8).wrapping_mul(167).wrapping_add(91) ^ (i as u8).rotate_left(3)
+pub fn relay() -> Option<&'static str> {
+    Some(RELAY_URL).filter(|u| !u.is_empty())
 }
 
 /// App version and system are all that is sent besides what the user typed.
@@ -78,25 +65,12 @@ fn clip(text: &str, max: usize) -> String {
 }
 
 fn payload(r: &BugReport) -> Value {
-    let mut fields = vec![
-        json!({ "name": "Where", "value": r.area, "inline": true }),
-        json!({ "name": "Version", "value": r.version, "inline": true }),
-        json!({ "name": "System", "value": clip(&r.system, 200), "inline": true }),
-    ];
-    let contact = clip(&r.contact, MAX_CONTACT);
-    if !contact.is_empty() {
-        fields.push(json!({ "name": "Discord name", "value": contact, "inline": true }));
-    }
     json!({
-        "username": "Neuro Karaoke bug reports",
-        // Nothing a user types may ping anyone.
-        "allowed_mentions": { "parse": [] },
-        "embeds": [{
-            "title": "Bug report (desktop app)",
-            "description": clip(&r.description, MAX_DESCRIPTION),
-            "color": 0x00D4FF,
-            "fields": fields,
-        }],
+        "area": r.area,
+        "description": clip(&r.description, MAX_DESCRIPTION),
+        "contact": clip(&r.contact, MAX_CONTACT),
+        "version": r.version,
+        "system": clip(&r.system, 200),
     })
 }
 
@@ -104,11 +78,11 @@ pub fn send(client: &Client, url: &str, report: &BugReport) -> Result<(), NkErro
     client.post_json_with(url, &[], &payload(report)).map(drop)
 }
 
-/// What the form says when sending failed. Never the raw error: it can carry the webhook address.
+/// What the form says when sending failed.
 pub fn failure_text(e: &NkError) -> &'static str {
     match e {
         NkError::Http(429) => "Too many reports right now. Try again in a minute.",
-        NkError::Http(401 | 403 | 404) => "This version can't send reports anymore. Try updating the app.",
+        NkError::Http(400 | 404 | 405 | 410 | 413 | 415) => "This version can't send reports anymore. Try updating the app.",
         NkError::Network(_) => "Couldn't send the report. Check your connection.",
         _ => "Couldn't send the report. Try again later.",
     }
@@ -159,15 +133,27 @@ mod tests {
     }
 
     #[test]
-    fn posts_the_report_without_pings() {
+    fn posts_what_the_relay_expects() {
         let (url, t) = serve("204 No Content");
         send(&Client::new(), &url, &report()).unwrap();
         let body: Value = serde_json::from_str(&t.join().unwrap()).unwrap();
-        assert_eq!(body["allowed_mentions"]["parse"], json!([]));
-        let embed = &body["embeds"][0];
-        assert_eq!(embed["description"], "It stops\nafter a song @everyone");
-        let names: Vec<_> = embed["fields"].as_array().unwrap().iter().map(|f| f["name"].as_str().unwrap()).collect();
-        assert_eq!(names, ["Where", "Version", "System"], "no contact field when it was left out");
+        assert_eq!(
+            body,
+            json!({
+                "area": "Radio",
+                "description": "It stops\nafter a song @everyone",
+                "contact": "",
+                "version": "1.2.3",
+                "system": "TestOS (x86_64)",
+            })
+        );
+    }
+
+    #[test]
+    fn the_relay_address_is_a_relay_and_not_a_webhook() {
+        if let Some(url) = relay() {
+            assert!(url.starts_with("https://") && url.ends_with("/report") && !url.contains("discord"), "{url}");
+        }
     }
 
     #[test]
@@ -180,29 +166,11 @@ mod tests {
     }
 
     #[test]
-    fn failures_never_show_the_address() {
-        let e = NkError::Network("https://discord.com/api/webhooks/1/secret refused".into());
-        assert!(!failure_text(&e).contains("discord"));
-    }
-
-    #[test]
-    fn the_scrambled_address_comes_back_whole() {
-        let url = format!("https://example.com/{}", "a-Z_9".repeat(60));
-        let hex: String = url.bytes().enumerate().map(|(i, b)| format!("{:02x}", b ^ mask(i))).collect();
-        assert!(!hex.contains("example"));
-        assert_eq!(unscramble(&hex), Some(url));
-        // The address this build was given, if any, must survive build.rs.
-        let built = env!("NK_BUG_WEBHOOK_BUILT");
-        assert_eq!(webhook().is_some(), !built.is_empty());
-        assert_eq!(unscramble("zz"), None);
-    }
-
-    #[test]
     fn long_text_is_cut_by_characters() {
         let r = BugReport { description: "歌".repeat(3000), contact: "n".repeat(100), ..report() };
         let p = payload(&r);
-        assert_eq!(p["embeds"][0]["description"].as_str().unwrap().chars().count(), MAX_DESCRIPTION);
-        assert_eq!(p["embeds"][0]["fields"][3]["value"].as_str().unwrap().len(), MAX_CONTACT);
+        assert_eq!(p["description"].as_str().unwrap().chars().count(), MAX_DESCRIPTION);
+        assert_eq!(p["contact"].as_str().unwrap().len(), MAX_CONTACT);
     }
 
     #[test]

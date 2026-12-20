@@ -1,6 +1,5 @@
-//! "Report a bug": the website's form, for the desktop app. Reports go to the maintainers'
-//! Discord channel through `nk_core::api::bug_report`; a build without the webhook opens the
-//! GitHub issues page instead.
+//! "Report a bug": the website's form, for the desktop app. Reports go through the relay in
+//! `nk_core::api::bug_report`; a build without one opens the GitHub issues page instead.
 use crate::app::NeuroApp;
 use crate::phase2_state::{ActiveInput, P2Msg};
 use crate::theme::{with_alpha, Colors};
@@ -53,7 +52,7 @@ impl BugForm {
 
 impl NeuroApp {
     pub fn open_bug_report(&mut self) {
-        if bug_report::webhook().is_none() {
+        if bug_report::relay().is_none() {
             if webbrowser::open(bug_report::ISSUES_URL).is_err() {
                 self.show_toast("Couldn't open the browser");
             }
@@ -72,7 +71,7 @@ impl NeuroApp {
     }
 
     pub fn send_bug_report(&mut self) {
-        let Some(url) = bug_report::webhook() else { return };
+        let Some(url) = bug_report::relay() else { return };
         if self.p2.bug.sending {
             return;
         }

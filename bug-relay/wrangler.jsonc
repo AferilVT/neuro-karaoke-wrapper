@@ -1,0 +1,15 @@
+{
+	"$schema": "node_modules/wrangler/config-schema.json",
+	"name": "nk-bug-relay",
+	"main": "src/index.js",
+	"compatibility_date": "2026-12-01",
+	"workers_dev": true,
+	"preview_urls": false,
+	// The webhook is NOT here. It is a secret: npx wrangler secret put DISCORD_WEBHOOK
+	"ratelimits": [
+		// Per sender, then everyone together (so many senders can't flood the channel either).
+		// Cloudflare counts per location, so these are approximate. Needs Wrangler 4.36+.
+		{ "name": "PER_SENDER", "namespace_id": "7301", "simple": { "limit": 3, "period": 60 } },
+		{ "name": "EVERYONE", "namespace_id": "7302", "simple": { "limit": 20, "period": 60 } }
+	]
+}

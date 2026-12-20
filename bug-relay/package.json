@@ -1,0 +1,8 @@
+{
+  "name": "nk-bug-relay",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "test": "node --test"
+  }
+}

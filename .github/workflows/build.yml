@@ -76,9 +76,6 @@ jobs:
 
       - name: Build
         shell: pwsh
-        env:
-          # Where in-app bug reports go; without it the app links to GitHub issues.
-          NK_BUG_WEBHOOK: ${{ secrets.BUG_WEBHOOK }}
         run: ./packaging/windows/package.ps1
 
       - name: Upload Windows artifacts
@@ -148,9 +145,6 @@ jobs:
           chmod +x ~/.local/appimage/appimagetool
 
       - name: Build
-        env:
-          # Where in-app bug reports go; without it the app links to GitHub issues.
-          NK_BUG_WEBHOOK: ${{ secrets.BUG_WEBHOOK }}
         run: bash packaging/linux/package.sh
 
       - name: Build Flatpak
@@ -200,9 +194,6 @@ jobs:
 
       # Universal .dmg plus an Apple-silicon-only .zip, both signed ad hoc (not notarized).
       - name: Build
-        env:
-          # Where in-app bug reports go; without it the app links to GitHub issues.
-          NK_BUG_WEBHOOK: ${{ secrets.BUG_WEBHOOK }}
         run: bash packaging/macos/package.sh
 
       - name: Upload macOS artifacts
