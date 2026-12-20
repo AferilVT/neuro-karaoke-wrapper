@@ -534,6 +534,19 @@ pub fn render_sidebar(app: &mut NeuroApp, c: Colors, cx: &mut Context<NeuroApp>)
                 .child(make_nav_row("nav-signin", "Sign in", "person", false, listener, cx))
                 .into_any_element()
         })
+        // Report a bug bottom row
+        .child({
+            let listener = Box::new(cx.listener(|this, _, _, cx| {
+                cx.stop_propagation();
+                this.open_bug_report();
+                cx.notify();
+            }));
+            div()
+                .h(px(30.0))
+                .flex()
+                .flex_col()
+                .child(make_nav_row("nav-bug", "Report a bug", "bug", false, listener, cx))
+        })
         // Settings bottom row
         .child({
             let listener = Box::new(cx.listener(|this, _, window, cx| {

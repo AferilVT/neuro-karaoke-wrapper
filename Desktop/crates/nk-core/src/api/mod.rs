@@ -3,6 +3,7 @@ pub mod discord;
 pub mod http;
 pub mod artists;
 pub mod bandle;
+pub mod bug_report;
 pub mod explore;
 pub mod home;
 pub mod library;

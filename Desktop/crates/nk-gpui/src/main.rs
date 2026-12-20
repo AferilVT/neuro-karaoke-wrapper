@@ -2,6 +2,7 @@
 
 mod app;
 mod assets;
+mod bug_report;
 mod chrome;
 mod covers;
 mod media_os;
@@ -246,6 +247,8 @@ impl Render for NeuroApp {
         } else {
             None
         };
+
+        let bug_modal = self.p2.bug.open.then(|| crate::bug_report::render_bug_report(self, c, cx).into_any_element());
 
         let leave_room_modal = self.p2.listen_confirm.as_ref().map(|confirm| {
             let (title, text, label) = confirm.texts();
@@ -587,7 +590,8 @@ impl Render for NeuroApp {
                     .when_some(sleep_menu, |el, sm| el.child(sm))
                     .when_some(sound_modal, |el, snd| el.child(snd))
                     .when_some(leave_room_modal, |el, lm| el.child(lm))
-                    .when_some(song_menu, |el, sm| el.child(sm)),
+                    .when_some(song_menu, |el, sm| el.child(sm))
+                    .when_some(bug_modal, |el, bm| el.child(bm)),
             )
     }
 }

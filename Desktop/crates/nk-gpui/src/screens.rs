@@ -4225,6 +4225,32 @@ fn render_settings(app: &NeuroApp, c: Colors, cx: &mut Context<NeuroApp>) -> imp
                 .into_any_element(),
             ))
         })
+        .child(section(
+            "Help",
+            setting_row(
+                "Report a bug".to_owned(),
+                "Tell us what went wrong. Reports go straight to the people who make this app.".to_owned(),
+                div()
+                    .id("st-report-bug")
+                    .px(px(16.0))
+                    .py(px(7.0))
+                    .rounded(px(18.0))
+                    .bg(c.primary)
+                    .text_size(px(13.0))
+                    .font_weight(FontWeight::BOLD)
+                    .text_color(c.bg_primary)
+                    .cursor_pointer()
+                    .hover(move |s| s.bg(c.primary_light))
+                    .child("Report a bug")
+                    .on_mouse_down(MouseButton::Left, cx.listener(|this, _, _, cx| {
+                        cx.stop_propagation();
+                        this.open_bug_report();
+                        cx.notify();
+                    }))
+                    .into_any_element(),
+            )
+            .into_any_element(),
+        ))
         // About
         .child(section(
             "About",

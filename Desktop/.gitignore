@@ -1,3 +1,6 @@
 target/
 .superpowers/
 dist/
+
+# The Discord webhook bug reports go to (see crates/nk-core/build.rs). Never commit it.
+bug-webhook.txt

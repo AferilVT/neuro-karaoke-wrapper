@@ -498,6 +498,7 @@ impl NeuroApp {
                 self.load_stats();
             }
             "settings" => self.screen = Screen::Settings,
+            "bug" => self.open_bug_report(),
             "sleep" => {
                 self.screen = Screen::Settings;
                 self.sleep_open = true;
@@ -1782,6 +1783,11 @@ impl NeuroApp {
         let key = event.keystroke.key.as_str();
 
         if key == "escape" {
+            if self.p2.bug.open {
+                self.close_bug_report();
+                cx.notify();
+                return;
+            }
             if self.song_menu.is_some() {
                 self.song_menu = None;
                 cx.notify();

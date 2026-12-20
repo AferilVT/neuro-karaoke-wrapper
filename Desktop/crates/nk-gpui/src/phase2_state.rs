@@ -25,6 +25,7 @@ use nk_core::listen::{
 };
 use nk_core::models::{Playlist, Song};
 use nk_core::paths;
+use nk_core::api::bug_report;
 use nk_core::update::Release;
 use std::sync::mpsc::{self, Receiver, Sender};
 
@@ -73,6 +74,8 @@ pub enum ActiveInput {
     ListenAddSongSearch,
     QuizGuess,
     SleepCustom,
+    BugDescription,
+    BugContact,
 }
 
 #[derive(Debug, Clone)]
@@ -133,12 +136,14 @@ pub enum P2Msg {
     SongInfoLoaded { gen: u64, res: Result<SongDetail, String> },
     UpdateChecked { manual: bool, res: Result<Option<Release>, String> },
     UpdateProgress(u32),
+    BugReportSent(Result<(), NkError>),
     UpdateSwapped(Result<(), String>),
     #[cfg(windows)]
     InstallDone { plan: install_flow::Plan, res: Result<(), String> },
 }
 
 pub struct Phase2State {
+    pub bug: crate::bug_report::BugForm,
     pub tx: Sender<P2Msg>,
     pub rx: Receiver<P2Msg>,
     pub active_input: ActiveInput,
@@ -266,6 +271,7 @@ impl Phase2State {
             tx,
             rx,
             active_input: ActiveInput::None,
+            bug: Default::default(),
             guest_id: bandle::new_guest_id(),
             lib: LibraryState::default(),
             show_code: false,
@@ -932,6 +938,7 @@ impl NeuroApp {
                         self.quitting = true;
                     }
                 },
+                P2Msg::BugReportSent(res) => self.on_bug_report_sent(res),
                 P2Msg::SignInDone { attempt, kind, res } => self.on_sign_in_done(attempt, kind, res),
                 P2Msg::FavoritesLoaded { ticket, res } => {
                     self.p2.lib_loading = false;
@@ -1072,6 +1079,7 @@ impl NeuroApp {
             ActiveInput::RoomEmoteSearch => self.screen == Screen::ListenAlong && self.p2.room_picker_open,
             ActiveInput::QuizGuess => self.screen == Screen::Quiz,
             ActiveInput::SleepCustom => self.sleep_open,
+            ActiveInput::BugDescription | ActiveInput::BugContact => self.p2.bug.open,
             ActiveInput::None => false,
         };
         if !visible {
@@ -1085,9 +1093,14 @@ impl NeuroApp {
         // Ctrl+V paste & Ctrl+Backspace / Ctrl+U clear
         if ctrl && key.eq_ignore_ascii_case("v") {
             if let Some(pasted) = cx.read_from_clipboard().and_then(|c| c.text()) {
-                let clean: String = pasted.chars().filter(|c| !c.is_control()).collect();
+                let clean: String = pasted
+                    .chars()
+                    .filter(|c| !c.is_control() || (*c == '\n' && target == ActiveInput::BugDescription))
+                    .collect();
                 let max_len = if target == ActiveInput::RadioChat || target == ActiveInput::RoomChat {
                     chat::MAX_CHARS
+                } else if let Some(max) = bug_input_max(target) {
+                    max
                 } else if target == ActiveInput::PairingCode {
                     12
                 } else {
@@ -1104,6 +1117,8 @@ impl NeuroApp {
                     self.update_search(q);
                 } else if target == ActiveInput::QuizGuess {
                     self.quiz_guess_edited();
+                } else if target == ActiveInput::BugDescription {
+                    self.p2.bug.scroll.scroll_to_bottom();
                 }
             }
             return true;
@@ -1119,7 +1134,9 @@ impl NeuroApp {
         }
         match key {
             "escape" => {
-                if target == ActiveInput::SleepCustom {
+                if matches!(target, ActiveInput::BugDescription | ActiveInput::BugContact) {
+                    self.close_bug_report();
+                } else if target == ActiveInput::SleepCustom {
                     self.sleep_open = false;
                 } else if target == ActiveInput::ChatEmoteSearch {
                     self.p2.chat_picker_open = false;
@@ -1139,6 +1156,12 @@ impl NeuroApp {
                     return true;
                 } else if target == ActiveInput::LoginPass {
                     self.p2.active_input = ActiveInput::LoginUser;
+                    return true;
+                } else if target == ActiveInput::BugDescription {
+                    self.p2.active_input = ActiveInput::BugContact;
+                    return true;
+                } else if target == ActiveInput::BugContact {
+                    self.p2.active_input = ActiveInput::BugDescription;
                     return true;
                 }
                 return false;
@@ -1181,6 +1204,13 @@ impl NeuroApp {
                     ActiveInput::ListenAddSongSearch => {}
                     ActiveInput::QuizGuess => self.quiz_guess(),
                     ActiveInput::SleepCustom => self.submit_sleep_custom(),
+                    ActiveInput::BugDescription => {
+                        if self.p2.bug.description.chars().count() < bug_report::MAX_DESCRIPTION {
+                            self.p2.bug.description.push('\n');
+                            self.p2.bug.scroll.scroll_to_bottom();
+                        }
+                    }
+                    ActiveInput::BugContact => self.send_bug_report(),
                     ActiveInput::None => {}
                 }
                 return true;
@@ -1215,6 +1245,8 @@ impl NeuroApp {
                     if let Some(s) = to_push {
                         let max_len = if target == ActiveInput::RadioChat || target == ActiveInput::RoomChat {
                             chat::MAX_CHARS
+                        } else if let Some(max) = bug_input_max(target) {
+                            max
                         } else if target == ActiveInput::PairingCode {
                             12
                         } else if target == ActiveInput::SleepCustom {
@@ -1225,6 +1257,9 @@ impl NeuroApp {
                         let buf = self.active_input_buf_mut(target);
                         if buf.chars().count() < max_len {
                             buf.push_str(&s);
+                        }
+                        if target == ActiveInput::BugDescription {
+                            self.p2.bug.scroll.scroll_to_bottom();
                         }
                         if target == ActiveInput::Search {
                             let q = self.search_query.clone();
@@ -1266,8 +1301,18 @@ impl NeuroApp {
             ActiveInput::ListenAddSongSearch => &mut self.p2.listen_add_song_query,
             ActiveInput::QuizGuess => &mut self.p2.quiz.guess,
             ActiveInput::SleepCustom => &mut self.sleep_custom_input,
+            ActiveInput::BugDescription => &mut self.p2.bug.description,
+            ActiveInput::BugContact => &mut self.p2.bug.contact,
             ActiveInput::None => &mut self.search_query,
         }
     }
 }
 
+/// The character limit of the bug form's fields; None for every other input.
+fn bug_input_max(target: ActiveInput) -> Option<usize> {
+    match target {
+        ActiveInput::BugDescription => Some(bug_report::MAX_DESCRIPTION),
+        ActiveInput::BugContact => Some(bug_report::MAX_CONTACT),
+        _ => None,
+    }
+}
