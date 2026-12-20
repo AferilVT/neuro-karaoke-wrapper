@@ -172,8 +172,13 @@ pub fn run_uninstall() {}
 /// download), a plain start asks whether to close it and run this one instead.
 pub fn hand_over(file: &std::path::Path, message: &nk_core::instance::Message) -> bool {
     use nk_core::instance;
-    #[cfg(windows)]
     use nk_core::instance::Message;
+    // A package update leaves the old app running, often hidden. Starting the app again must
+    // then start the new one. (A link may belong to a sign-in the old one has begun.)
+    #[cfg(not(windows))]
+    if *message == Message::Show && instance::replace_other_build(file, std::time::Duration::from_secs(5)) {
+        return false;
+    }
     #[cfg(windows)]
     if *message == Message::Show && instance::alive(file) {
         if let (Some(other), Ok(current)) = (instance::running_exe(file), std::env::current_exe()) {

@@ -1,5 +1,5 @@
 //! One running app per user. The first instance listens on a random `127.0.0.1` port and writes
-//! `{port, key, exe}` to the instance file; a later launch (a second double-click, or the browser
+//! `{port, key, exe, build}` to the instance file; a later launch (a second double-click, or the browser
 //! opening a `neurokaraoke://` link) sends its message there and exits.
 //!
 //! Wire format, one line: `NK1 <key> show` or `NK1 <key> link <url>`; the listener answers `ok`.
@@ -70,6 +70,42 @@ pub fn running_exe(path: &Path) -> Option<PathBuf> {
     v.get("exe")?.as_str().filter(|s| !s.is_empty()).map(PathBuf::from)
 }
 
+/// Tells one build of the app from another, even at the same path and version: the size and date
+/// of the exe this process was started from. Empty when they can't be read.
+fn build_id() -> String {
+    let meta = std::env::current_exe().and_then(std::fs::metadata);
+    let id = meta.and_then(|m| {
+        let at = m.modified()?.duration_since(std::time::UNIX_EPOCH).map_err(std::io::Error::other)?;
+        Ok(format!("{}-{}", m.len(), at.as_secs()))
+    });
+    id.unwrap_or_default()
+}
+
+/// Whether the instance named in `path` is another build than this one, such as the old app still
+/// running after a package update. Versions before this check didn't name theirs: also another.
+fn is_other_build(path: &Path) -> bool {
+    let ours = build_id();
+    let theirs = std::fs::read(path).ok().and_then(|b| serde_json::from_slice::<Value>(&b).ok());
+    let theirs = theirs.as_ref().and_then(|v| v.get("build")?.as_str()).unwrap_or_default();
+    !ours.is_empty() && ours != theirs
+}
+
+/// If another build is running, asks it to close and waits up to `timeout` until it has. True
+/// once it is gone, so this one can start in its place.
+pub fn replace_other_build(path: &Path, timeout: Duration) -> bool {
+    if !is_other_build(path) || !forward(path, &Message::Quit) {
+        return false;
+    }
+    let until = std::time::Instant::now() + timeout;
+    while alive(path) {
+        if std::time::Instant::now() >= until {
+            return false;
+        }
+        std::thread::sleep(Duration::from_millis(50));
+    }
+    true
+}
+
 /// True while the instance named in `path` accepts connections (nothing is sent).
 pub fn alive(path: &Path) -> bool {
     read_file(path).is_some_and(|(port, _)| {
@@ -126,7 +162,7 @@ pub fn listen(path: &Path, on_message: impl Fn(Message) + Send + 'static) -> std
     let port = listener.local_addr()?.port();
     let key = random_key();
     let exe = std::env::current_exe().map(|p| p.display().to_string()).unwrap_or_default();
-    let body = json!({ "port": port, "key": key, "exe": exe }).to_string();
+    let body = json!({ "port": port, "key": key, "exe": exe, "build": build_id() }).to_string();
     // The key lets a program hand links to this copy, so it is nobody else's business.
     write_private(path, body.as_bytes()).map_err(|e| std::io::Error::other(e.to_string()))?;
     std::thread::Builder::new().name("nk-instance".into()).spawn(move || {

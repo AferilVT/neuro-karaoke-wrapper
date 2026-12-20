@@ -108,3 +108,48 @@ fn alive_only_while_someone_listens() {
     std::fs::write(&path, format!(r#"{{"port":{port},"key":"00"}}"#)).unwrap();
     assert!(!instance::alive(&path), "stale file");
 }
+
+/// A running app that answers `ok` to one message and then exits; returns what it was told.
+fn running_once(path: &std::path::Path, build: Option<&str>) -> std::thread::JoinHandle<String> {
+    use std::io::{BufRead, BufReader, Write};
+    let l = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    let mut body = serde_json::json!({ "port": l.local_addr().unwrap().port(), "key": "k" });
+    if let Some(b) = build {
+        body["build"] = b.into();
+    }
+    nk_core::cache::write_atomic(path, body.to_string().as_bytes()).unwrap();
+    std::thread::spawn(move || {
+        let (mut s, _) = l.accept().unwrap();
+        let mut line = String::new();
+        BufReader::new(s.try_clone().unwrap()).read_line(&mut line).unwrap();
+        s.write_all(b"ok\n").unwrap();
+        line
+    })
+}
+
+#[test]
+fn an_older_build_is_closed_so_the_new_one_can_start() {
+    for (name, build) in [("other-build", Some("1-1")), ("no-build", None)] {
+        let path = std::env::temp_dir().join(format!("nk-inst-{name}-{}.json", std::process::id()));
+        let old = running_once(&path, build);
+        assert!(instance::replace_other_build(&path, std::time::Duration::from_secs(5)));
+        assert_eq!(old.join().unwrap(), "NK1 k quit\n");
+        let _ = std::fs::remove_file(&path);
+    }
+}
+
+#[test]
+fn the_same_build_keeps_running() {
+    let path = std::env::temp_dir().join(format!("nk-inst-same-{}.json", std::process::id()));
+    let (tx, rx) = std::sync::mpsc::channel();
+    instance::listen(&path, move |m| tx.send(m).unwrap()).unwrap();
+    assert!(!instance::replace_other_build(&path, std::time::Duration::from_secs(1)));
+    assert!(rx.try_recv().is_err(), "it was told nothing");
+    let _ = std::fs::remove_file(&path);
+}
+
+#[test]
+fn with_nothing_running_there_is_nothing_to_replace() {
+    let path = std::env::temp_dir().join("nk-inst-none.json");
+    assert!(!instance::replace_other_build(&path, std::time::Duration::from_secs(1)));
+}

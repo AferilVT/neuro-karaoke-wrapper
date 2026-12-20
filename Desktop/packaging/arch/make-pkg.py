@@ -27,10 +27,11 @@ root = Path(__file__).resolve().parents[2]
 args = argparse.ArgumentParser()
 args.add_argument("--binary", default=str(root / "target/release/neurokaraoke"))
 args.add_argument("--glibc", required=True, help="oldest glibc the binary runs on, e.g. 2.31")
+args.add_argument("--pkgrel", default=os.environ.get("NK_PKGREL", "1"), help="raise it for another build of one version")
 args = args.parse_args()
 DEPENDS.insert(0, f"glibc>={args.glibc}")
 version = re.search(r'^version = "(.+)"', (root / "Cargo.toml").read_text(), re.M).group(1)
-pkgver = f"{version}-1"
+pkgver = f"{version}-{args.pkgrel}"
 binary = Path(args.binary)
 if not binary.is_absolute():
     binary = root / binary
