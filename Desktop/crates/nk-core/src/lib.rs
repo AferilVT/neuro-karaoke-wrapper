@@ -13,6 +13,7 @@ pub mod images;
 pub mod instance;
 pub mod listen;
 pub mod lyrics;
+mod mirror;
 pub mod models;
 pub mod paths;
 mod protect;

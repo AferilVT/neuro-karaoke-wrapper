@@ -416,5 +416,7 @@ pub fn parse_rooms(json: &str) -> Result<Vec<Room>, NkError> {
 }
 
 pub fn fetch_public_rooms(client: &Client) -> Result<Vec<Room>, NkError> {
-    parse_rooms_value(&client.get_json(ROOMS_URL)?)
+    let limit = std::time::Duration::from_secs(15);
+    let unreachable = |e: &NkError| matches!(e, NkError::Network(_));
+    parse_rooms_value(&crate::mirror::reach(ROOMS_URL, limit, unreachable, |url, t| client.get_json_within(url, t))?)
 }

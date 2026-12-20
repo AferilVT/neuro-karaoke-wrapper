@@ -167,15 +167,20 @@ impl<F: Fn(u64, ConnEvent)> Shared<F> {
     }
 }
 
+type Socket = (WebSocket<MaybeTlsStream<TcpStream>>, tungstenite::handshake::client::Response);
+
+/// Connects to `url`, or to the server's other address if that one can't be reached.
+pub(crate) fn connect(url: &str, timeout_ms: u64) -> Result<Socket, tungstenite::Error> {
+    // An HTTP status is an answer: the server is there.
+    let unreachable = |e: &tungstenite::Error| !matches!(e, tungstenite::Error::Http(_));
+    crate::mirror::reach(url, Duration::from_millis(timeout_ms.max(1)), unreachable, connect_to)
+}
+
 /// `tungstenite::connect`, but through the system proxy, and every step (TCP, TLS, handshake) gives up after
-/// `timeout_ms` instead of waiting on a server that never answers.
-pub(crate) fn connect(
-    url: &str,
-    timeout_ms: u64,
-) -> Result<(WebSocket<MaybeTlsStream<TcpStream>>, tungstenite::handshake::client::Response), tungstenite::Error> {
+/// `timeout` instead of waiting on a server that never answers.
+fn connect_to(url: &str, timeout: Duration) -> Result<Socket, tungstenite::Error> {
     use tungstenite::client::IntoClientRequest;
     use tungstenite::handshake::HandshakeError;
-    let timeout = Duration::from_millis(timeout_ms.max(1));
     let request = url.into_client_request()?;
     let uri = request.uri();
     let host = uri.host().ok_or(tungstenite::Error::Url(tungstenite::error::UrlError::NoHostName))?.to_owned();

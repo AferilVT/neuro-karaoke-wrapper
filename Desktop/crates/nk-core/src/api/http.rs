@@ -76,6 +76,13 @@ impl Client {
         parse(&bytes)
     }
 
+    /// `get_json` with its own time limit.
+    pub fn get_json_within(&self, url: &str, timeout: Duration) -> Result<serde_json::Value, NkError> {
+        let mut resp =
+            self.agents.for_url(url).get(url).config().timeout_global(Some(timeout)).build().call().map_err(map_err)?;
+        parse(&resp.body_mut().with_config().limit(MAX_BODY).read_to_vec().map_err(map_err)?)
+    }
+
     /// GET with `Authorization: Bearer {token}`. A 401 comes back as `NkError::Http(401)`.
     pub fn get_json_authed(&self, url: &str, token: &str) -> Result<serde_json::Value, NkError> {
         let mut resp = self.agents.for_url(url).get(url).header("Authorization", &bearer(token)).call().map_err(map_err)?;
