@@ -27,6 +27,7 @@ memory instead of several hundred.
 
 ### Desktop
 
+- Short animations when pages, menus and panels open, with a switch in Settings to turn them off.
 - Follows the computer's proxy setting, like a browser does, so VPN and proxy apps work with it.
 - Radio chat and Listen Along switch to the server for China when the main one can't be reached.
 - New look: floating panels, a grouped sidebar that can collapse to icons, and themes for Neuro,

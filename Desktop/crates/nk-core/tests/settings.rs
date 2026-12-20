@@ -116,3 +116,9 @@ fn tmp(name: &str) -> PathBuf {
     let s = Settings { auto_update_check: false, ..Default::default() };
     save(&p, &s).unwrap();
     assert_eq!(load(&p), s); }
+#[test] fn animations_default_on_and_roundtrip() {
+    let p = tmp("animations");
+    assert!(load(&p).animations);
+    let s = Settings { animations: false, ..Default::default() };
+    save(&p, &s).unwrap();
+    assert_eq!(load(&p), s); }

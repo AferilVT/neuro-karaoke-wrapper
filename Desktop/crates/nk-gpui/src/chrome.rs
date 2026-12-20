@@ -1,6 +1,7 @@
 use crate::app::{NeuroApp, Screen, SidebarTipAnchor};
 use crate::theme::{transparent, with_alpha, Colors};
 use crate::widgets::{artist_line, cover_box, format_ms, gradient_bar, icon, icon_button};
+use crate::motion;
 use gpui::prelude::FluentBuilder;
 use gpui::*;
 use nk_audio::queue::RepeatMode;
@@ -200,6 +201,7 @@ pub fn render_sidebar(app: &mut NeuroApp, c: Colors, cx: &mut Context<NeuroApp>)
             .justify_center()
             .when(!collapsed, |el| el.justify_start().gap(px(14.0)))
             .cursor_pointer()
+            .active(motion::pressed)
             .hover(move |s| if active { s } else { s.bg(c.surface_subtle) })
             .on_hover(cx.listener(move |this, hovered: &bool, window, cx| {
                 if !this.sidebar_collapsed {
@@ -328,10 +330,11 @@ pub fn render_sidebar(app: &mut NeuroApp, c: Colors, cx: &mut Context<NeuroApp>)
                         .items_center()
                         .justify_center()
                         .cursor_pointer()
+                        .active(motion::pressed)
                         .hover(move |s| s.bg(c.bg_hover))
                         .child(icon("sidebar-collapse", 18.0, c.text_muted))
                         .on_mouse_down(MouseButton::Left, cx.listener(|this, _, _, cx| {
-                            this.sidebar_collapsed = true;
+                            this.collapse_sidebar(true);
                             cx.notify();
                         })),
                 )
@@ -354,10 +357,11 @@ pub fn render_sidebar(app: &mut NeuroApp, c: Colors, cx: &mut Context<NeuroApp>)
                         .items_center()
                         .justify_center()
                         .cursor_pointer()
+                        .active(motion::pressed)
                         .hover(move |s| s.bg(c.surface_subtle))
                         .child(img(logo).w(px(30.0)).h(px(30.0)).object_fit(ObjectFit::Contain))
                         .on_mouse_down(MouseButton::Left, cx.listener(|this, _, _, cx| {
-                            this.sidebar_collapsed = false;
+                            this.collapse_sidebar(false);
                             this.sidebar_hover_tip = None;
                             cx.notify();
                         })),
@@ -375,6 +379,7 @@ pub fn render_sidebar(app: &mut NeuroApp, c: Colors, cx: &mut Context<NeuroApp>)
                         .items_center()
                         .justify_center()
                         .cursor_pointer()
+                        .active(motion::pressed)
                         .hover(move |s| s.bg(c.bg_hover))
                         .on_hover(cx.listener(|this, hovered: &bool, _, cx| {
                             if !this.sidebar_collapsed {
@@ -390,7 +395,7 @@ pub fn render_sidebar(app: &mut NeuroApp, c: Colors, cx: &mut Context<NeuroApp>)
                         }))
                         .child(icon("sidebar-expand", 18.0, c.text_secondary))
                         .on_mouse_down(MouseButton::Left, cx.listener(|this, _, _, cx| {
-                            this.sidebar_collapsed = false;
+                            this.collapse_sidebar(false);
                             this.sidebar_hover_tip = None;
                             cx.notify();
                         })),
@@ -437,6 +442,7 @@ pub fn render_sidebar(app: &mut NeuroApp, c: Colors, cx: &mut Context<NeuroApp>)
                 .justify_center()
                 .when(!collapsed, |el| el.justify_start().gap(px(10.0)))
                 .cursor_pointer()
+                .active(motion::pressed)
                 .hover(move |s| s.bg(c.surface_subtle))
                 .on_hover(cx.listener(move |this, hovered: &bool, _, cx| {
                     if !this.sidebar_collapsed {
@@ -756,6 +762,7 @@ pub fn render_player_bar(app: &mut NeuroApp, c: Colors, cx: &mut Context<NeuroAp
                                 .items_center()
                                 .justify_center()
                                 .cursor_pointer()
+                                .active(motion::pressed)
                                 .hover(move |s| s.bg(c.play_btn_hover_bg()))
                                 .child(icon(if app.playing { "pause" } else { "play" }, 25.0, c.bg_primary))
                                 .on_mouse_down(MouseButton::Left, cx.listener(|this, _, _, cx| {
@@ -956,6 +963,7 @@ pub fn render_player_bar(app: &mut NeuroApp, c: Colors, cx: &mut Context<NeuroAp
                         .items_center()
                         .justify_center()
                         .cursor_pointer()
+                        .active(motion::pressed)
                         .hover(move |s| s.bg(c.bg_hover))
                         .child(icon(
                             vol_icon,

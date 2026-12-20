@@ -4,6 +4,7 @@ use crate::phase2_state::{ActiveInput, LibraryTab, ListenTab};
 use crate::song_features::PlaylistRowCtx;
 use crate::theme::{transparent, with_alpha, Colors};
 use crate::widgets::{cover_box, icon, icon_button, song_row, toggle_switch};
+use crate::motion;
 use gpui::prelude::FluentBuilder;
 use gpui::*;
 use nk_core::chat::{self, ChatMessage, EmoteSet, Lang, Run};
@@ -42,6 +43,7 @@ pub fn render_library(app: &mut NeuroApp, c: Colors, cx: &mut Context<NeuroApp>)
             .font_weight(if active { FontWeight::SEMIBOLD } else { FontWeight::MEDIUM })
             .text_color(if active { c.primary } else { c.text_secondary })
             .cursor_pointer()
+            .active(motion::pressed)
             .hover(move |s| s.bg(c.bg_hover))
             .child(label)
             .on_mouse_down(MouseButton::Left, cx.listener(move |this, _, _, cx| {
@@ -122,6 +124,7 @@ pub fn render_library(app: &mut NeuroApp, c: Colors, cx: &mut Context<NeuroApp>)
                                 .text_size(px(13.0))
                                 .text_color(c.text_secondary)
                                 .cursor_pointer()
+                                .active(motion::pressed)
                                 .hover(move |s| s.bg(c.bg_hover).text_color(c.text_primary))
                                 .child("Refresh")
                                 .on_mouse_down(MouseButton::Left, cx.listener(|this, _, _, cx| {
@@ -303,7 +306,9 @@ pub fn render_library(app: &mut NeuroApp, c: Colors, cx: &mut Context<NeuroApp>)
                         .flex_col()
                         .gap(px(8.0))
                         .cursor_pointer()
-                        .hover(move |s| s.bg(c.bg_hover))
+                        .relative()
+                        .active(motion::pressed)
+                        .child(motion::glow("glow", c.bg_hover, 12.0))
                         .on_mouse_down(MouseButton::Left, cx.listener(move |this, _, _, cx| {
                             this.open_lib_playlist(id_str.clone());
                             cx.notify();
@@ -377,6 +382,7 @@ fn render_lib_playlist_detail(
                         .items_center()
                         .gap(px(6.0))
                         .cursor_pointer()
+                        .active(motion::pressed)
                         .hover(move |s| s.bg(c.bg_hover))
                         .child(icon("back", 16.0, c.text_secondary))
                         .child(div().text_size(px(13.0)).text_color(c.text_secondary).child("Library"))
@@ -406,6 +412,7 @@ fn render_lib_playlist_detail(
                                     .items_center()
                                     .gap(px(6.0))
                                     .cursor_pointer()
+                                    .active(motion::pressed)
                                     .hover(move |s| s.bg(c.bg_hover))
                                     .child(icon("edit", 15.0, c.text_secondary))
                                     .child(div().text_size(px(13.0)).text_color(c.text_primary).child("Edit"))
@@ -427,6 +434,7 @@ fn render_lib_playlist_detail(
                                 .items_center()
                                 .gap(px(6.0))
                                 .cursor_pointer()
+                                .active(motion::pressed)
                                 .hover(|s| s.bg(with_alpha(rgb(0xEF4444), 0.28)))
                                 .child(icon("delete", 16.0, rgb(0xEF4444).into()))
                                 .child(div().text_size(px(13.0)).text_color(rgb(0xEF4444)).child("Delete playlist"))
@@ -521,6 +529,7 @@ fn render_lib_playlist_detail(
                                                 .items_center()
                                                 .gap(px(6.0))
                                                 .cursor_pointer()
+                                                .active(motion::pressed)
                                                 .hover(move |s| s.bg(c.play_btn_hover_bg()))
                                                 .child(icon("play", 18.0, c.bg_primary))
                                                 .child(div().text_size(px(14.0)).font_weight(FontWeight::BOLD).text_color(c.bg_primary).child("Play"))
@@ -543,6 +552,7 @@ fn render_lib_playlist_detail(
                                                 .items_center()
                                                 .gap(px(6.0))
                                                 .cursor_pointer()
+                                                .active(motion::pressed)
                                                 .hover(move |s| s.bg(c.bg_hover))
                                                 .child(icon("swap-vert", 17.0, c.text_primary))
                                                 .child(div().text_size(px(13.0)).font_weight(FontWeight::MEDIUM).text_color(c.text_primary).child("Play from last"))
@@ -564,6 +574,7 @@ fn render_lib_playlist_detail(
                                                 .items_center()
                                                 .gap(px(6.0))
                                                 .cursor_pointer()
+                                                .active(motion::pressed)
                                                 .hover(move |s| s.bg(c.bg_hover))
                                                 .child(icon("shuffle", 17.0, c.text_primary))
                                                 .child(div().text_size(px(13.0)).font_weight(FontWeight::MEDIUM).text_color(c.text_primary).child("Shuffle"))
@@ -1023,6 +1034,7 @@ fn render_sign_in(app: &NeuroApp, c: Colors, cx: &mut Context<NeuroApp>) -> impl
                                         .font_weight(FontWeight::SEMIBOLD)
                                         .text_color(c.text_secondary)
                                         .cursor_pointer()
+                                        .active(motion::pressed)
                                         .hover(move |s| s.bg(c.bg_hover).text_color(c.text_primary))
                                         .child("Open the page again")
                                         .on_mouse_down(MouseButton::Left, cx.listener(|this, _, _, cx| {
@@ -1043,6 +1055,7 @@ fn render_sign_in(app: &NeuroApp, c: Colors, cx: &mut Context<NeuroApp>) -> impl
                                         .font_weight(FontWeight::SEMIBOLD)
                                         .text_color(c.text_secondary)
                                         .cursor_pointer()
+                                        .active(motion::pressed)
                                         .hover(move |s| s.bg(c.bg_hover).text_color(c.text_primary))
                                         .child("Cancel")
                                         .on_mouse_down(MouseButton::Left, cx.listener(|this, _, _, cx| {
@@ -1140,6 +1153,7 @@ fn render_sign_in(app: &NeuroApp, c: Colors, cx: &mut Context<NeuroApp>) -> impl
                                         .items_center()
                                         .justify_center()
                                         .cursor_pointer()
+                                        .active(motion::pressed)
                                         .hover(move |s| s.bg(c.bg_hover))
                                         .child(icon(
                                             if show_pass { "visibility-off" } else { "visibility" },
@@ -1167,6 +1181,7 @@ fn render_sign_in(app: &NeuroApp, c: Colors, cx: &mut Context<NeuroApp>) -> impl
                                 .font_weight(FontWeight::BOLD)
                                 .text_color(c.bg_primary)
                                 .cursor_pointer()
+                                .active(motion::pressed)
                                 .hover(move |s| s.bg(c.primary_light))
                                 .child(if app.p2.auth_busy() { "Signing in…" } else { "Sign in" })
                                 .on_mouse_down(MouseButton::Left, cx.listener(|this, _, _, cx| {
@@ -1189,6 +1204,7 @@ fn render_sign_in(app: &NeuroApp, c: Colors, cx: &mut Context<NeuroApp>) -> impl
                                         .font_weight(FontWeight::SEMIBOLD)
                                         .text_color(c.primary)
                                         .cursor_pointer()
+                                        .active(motion::pressed)
                                         .hover(move |s| s.text_color(c.primary_light))
                                         .child("Create one on neurokaraoke.com")
                                         .on_mouse_down(MouseButton::Left, |_, _, _| {
@@ -1218,6 +1234,7 @@ fn render_sign_in(app: &NeuroApp, c: Colors, cx: &mut Context<NeuroApp>) -> impl
                                 .justify_center()
                                 .gap(px(10.0))
                                 .cursor_pointer()
+                                .active(motion::pressed)
                                 .hover(|s| s.bg(rgb(0x4752C4)))
                                 .child(icon("discord", 20.0, rgb(0xFFFFFF).into()))
                                 .child(
@@ -1245,6 +1262,7 @@ fn render_sign_in(app: &NeuroApp, c: Colors, cx: &mut Context<NeuroApp>) -> impl
                                         .font_weight(FontWeight::SEMIBOLD)
                                         .text_color(c.primary)
                                         .cursor_pointer()
+                                        .active(motion::pressed)
                                         .hover(move |s| s.text_color(c.primary_light))
                                         .child("Have a pairing code?")
                                         .on_mouse_down(MouseButton::Left, cx.listener(|this, _, _, cx| {
@@ -1323,6 +1341,7 @@ fn render_sign_in(app: &NeuroApp, c: Colors, cx: &mut Context<NeuroApp>) -> impl
                                                 .font_weight(FontWeight::SEMIBOLD)
                                                 .text_color(c.text_secondary)
                                                 .cursor_pointer()
+                                                .active(motion::pressed)
                                                 .hover(move |s| s.bg(c.bg_hover).text_color(c.text_primary))
                                                 .child("Use code")
                                                 .on_mouse_down(MouseButton::Left, cx.listener(|this, _, _, cx| {
@@ -1511,6 +1530,7 @@ pub fn render_profile(app: &mut NeuroApp, c: Colors, cx: &mut Context<NeuroApp>)
                         .items_center()
                         .gap(px(6.0))
                         .cursor_pointer()
+                        .active(motion::pressed)
                         .hover(move |s| s.bg(c.bg_hover))
                         .child(icon("logout", 17.0, c.text_secondary))
                         .child(div().text_size(px(13.0)).text_color(c.text_primary).child("Sign out"))
@@ -1783,6 +1803,7 @@ pub fn render_profile(app: &mut NeuroApp, c: Colors, cx: &mut Context<NeuroApp>)
                                     .font_weight(if active { FontWeight::SEMIBOLD } else { FontWeight::MEDIUM })
                                     .text_color(if active { c.primary } else { c.text_secondary })
                                     .cursor_pointer()
+                                    .active(motion::pressed)
                                     .hover(move |s| s.bg(c.bg_hover))
                                     .child(lbl)
                                     .on_mouse_down(MouseButton::Left, cx.listener(move |this, _, _, cx| {
@@ -1933,6 +1954,7 @@ pub fn render_profile(app: &mut NeuroApp, c: Colors, cx: &mut Context<NeuroApp>)
                                 .flex_col()
                                 .gap(px(8.0))
                                 .cursor_pointer()
+                                .active(motion::pressed)
                                 .hover(move |s| s.bg(c.bg_hover))
                                 .on_mouse_down(MouseButton::Left, cx.listener(move |this, _, _, cx| {
                                     this.p2.selected_badge = Some(orig_idx);
@@ -2259,6 +2281,7 @@ pub fn render_chat_panel(app: &mut NeuroApp, c: Colors, cx: &mut Context<NeuroAp
                             .items_center()
                             .gap(px(4.0))
                             .cursor_pointer()
+                            .active(motion::pressed)
                             .hover(move |s| s.bg(c.primary_light))
                             .child(icon("arrow-down", 15.0, c.bg_primary))
                             .child(
@@ -2326,6 +2349,7 @@ pub fn render_chat_panel(app: &mut NeuroApp, c: Colors, cx: &mut Context<NeuroAp
                         .items_center()
                         .justify_center()
                         .cursor_pointer()
+                        .active(motion::pressed)
                         .hover(move |s| s.bg(c.bg_hover))
                         .child(icon(
                             "smile",
@@ -2408,6 +2432,7 @@ pub fn render_chat_panel(app: &mut NeuroApp, c: Colors, cx: &mut Context<NeuroAp
                             .items_center()
                             .justify_center()
                             .cursor_pointer()
+                            .active(motion::pressed)
                             .hover(move |s| s.bg(c.bg_hover))
                             .child(icon("backspace", 17.0, c.text_secondary))
                             .on_mouse_down(MouseButton::Left, cx.listener(|this, _, _, cx| {
@@ -2541,6 +2566,7 @@ fn render_emote_picker(
                         .items_center()
                         .justify_center()
                         .cursor_pointer()
+                        .active(motion::pressed)
                         .hover(move |s| s.bg(c.bg_hover))
                         .on_mouse_down(MouseButton::Left, cx.listener(move |this, _, _, cx| {
                             cx.stop_propagation();
@@ -2782,6 +2808,7 @@ fn render_chat_row(
     if let Some(cb) = on_reply {
         row = row
             .cursor_pointer()
+            .active(motion::pressed)
             .hover(move |s| s.bg(c.bg_hover))
             .on_mouse_down(MouseButton::Left, move |ev, w, cx| cb(ev, w, cx));
     }
@@ -2873,6 +2900,7 @@ pub fn render_listen_along(app: &mut NeuroApp, c: Colors, cx: &mut Context<Neuro
                                     .font_weight(FontWeight::BOLD)
                                     .text_color(c.bg_primary)
                                     .cursor_pointer()
+                                    .active(motion::pressed)
                                     .hover(move |s| s.bg(c.primary_light))
                                     .child("Show room")
                                     .on_mouse_down(MouseButton::Left, cx.listener(|this, _, _, cx| {
@@ -2891,6 +2919,7 @@ pub fn render_listen_along(app: &mut NeuroApp, c: Colors, cx: &mut Context<Neuro
                                     .font_weight(FontWeight::SEMIBOLD)
                                     .text_color(rgb(0xEF4444))
                                     .cursor_pointer()
+                                    .active(motion::pressed)
                                     .hover(|s| s.bg(with_alpha(rgb(0xEF4444), 0.28)))
                                     .child("Leave")
                                     .on_mouse_down(MouseButton::Left, cx.listener(|this, _, _, cx| {
@@ -2925,6 +2954,7 @@ pub fn render_listen_along(app: &mut NeuroApp, c: Colors, cx: &mut Context<Neuro
                         .text_size(px(13.0))
                         .text_color(c.text_primary)
                         .cursor_pointer()
+                        .active(motion::pressed)
                         .hover(move |s| s.bg(c.bg_hover))
                         .child(if app.p2.listen_loading { "Refreshing…" } else { "Refresh rooms" })
                         .on_mouse_down(MouseButton::Left, cx.listener(|this, _, _, cx| {
@@ -3057,7 +3087,10 @@ pub fn render_listen_along(app: &mut NeuroApp, c: Colors, cx: &mut Context<Neuro
                                 .flex_col()
                                 .gap(px(8.0))
                                 .cursor_pointer()
-                                .hover(move |s| s.bg(c.bg_hover).border_color(c.border_accent))
+                                .relative()
+                                .hover(move |s| s.border_color(c.border_accent))
+                                .active(motion::pressed)
+                                .child(motion::glow("glow", c.bg_hover, 13.0))
                                 .on_mouse_down(MouseButton::Left, cx.listener(move |this, _, _, cx| {
                                     this.join_listen_target(Target::Room(rid.clone()));
                                     cx.notify();
@@ -3200,6 +3233,7 @@ fn render_listen_room(
                                                 .text_size(px(12.0))
                                                 .text_color(c.text_secondary)
                                                 .cursor_pointer()
+                                                .active(motion::pressed)
                                                 .hover(move |s| s.bg(c.bg_hover).text_color(c.text_primary))
                                                 .child(icon("back", 14.0, c.text_secondary))
                                                 .child("Rooms")
@@ -3238,6 +3272,7 @@ fn render_listen_room(
                                                 .text_size(px(11.5))
                                                 .text_color(c.text_secondary)
                                                 .cursor_pointer()
+                                                .active(motion::pressed)
                                                 .hover(move |s| s.bg(c.bg_hover).text_color(c.text_primary))
                                                 .child(icon("copy", 13.0, c.text_secondary))
                                                 .child("Copy invite")
@@ -3295,6 +3330,7 @@ fn render_listen_room(
                                             .text_size(px(12.5))
                                             .text_color(c.text_primary)
                                             .cursor_pointer()
+                                            .active(motion::pressed)
                                             .hover(move |s| s.bg(c.bg_hover))
                                             .child(icon("settings", 15.0, c.text_secondary))
                                             .child("Settings")
@@ -3316,6 +3352,7 @@ fn render_listen_room(
                                             .font_weight(FontWeight::SEMIBOLD)
                                             .text_color(rgb(0xEF4444))
                                             .cursor_pointer()
+                                            .active(motion::pressed)
                                             .hover(|s| s.bg(with_alpha(rgb(0xEF4444), 0.30)))
                                             .child("Close room")
                                             .on_mouse_down(MouseButton::Left, cx.listener(|this, _, _, cx| {
@@ -3384,6 +3421,7 @@ fn render_listen_room(
                                         .items_center()
                                         .justify_center()
                                         .cursor_pointer()
+                                        .active(motion::pressed)
                                         .hover(move |s| s.bg(c.primary_light))
                                         .child(icon(if is_playing { "pause" } else { "play" }, 18.0, c.bg_primary))
                                         .on_mouse_down(MouseButton::Left, cx.listener(|this, _, _, cx| {
@@ -3522,6 +3560,7 @@ fn render_listen_room(
                                                     .font_weight(FontWeight::BOLD)
                                                     .text_color(c.bg_primary)
                                                     .cursor_pointer()
+                                                    .active(motion::pressed)
                                                     .hover(move |s| s.bg(c.primary_light))
                                                     .child(icon("add", 15.0, c.bg_primary))
                                                     .child("Add song")
@@ -3548,6 +3587,7 @@ fn render_listen_room(
                                                     .font_weight(FontWeight::MEDIUM)
                                                     .text_color(c.text_primary)
                                                     .cursor_pointer()
+                                                    .active(motion::pressed)
                                                     .hover(move |s| s.bg(c.bg_hover))
                                                     .child(icon("playlist-add", 15.0, c.text_secondary))
                                                     .child("Add playlist")
@@ -3630,6 +3670,7 @@ fn render_listen_room(
                                                             .items_center()
                                                             .justify_center()
                                                             .cursor_pointer()
+                                                            .active(motion::pressed)
                                                             .hover(move |st| st.bg(c.bg_elevated))
                                                             .child(icon("play", 15.0, c.primary))
                                                             .on_mouse_down(MouseButton::Left, cx.listener(move |this, _, _, cx| {
@@ -3649,6 +3690,7 @@ fn render_listen_room(
                                                             .items_center()
                                                             .justify_center()
                                                             .cursor_pointer()
+                                                            .active(motion::pressed)
                                                             .hover(move |st| st.bg(c.bg_elevated))
                                                             .child(icon("play-next", 15.0, c.text_secondary))
                                                             .on_mouse_down(MouseButton::Left, cx.listener(move |this, _, _, cx| {
@@ -3714,6 +3756,7 @@ fn render_listen_room(
                                                             .items_center()
                                                             .justify_center()
                                                             .cursor_pointer()
+                                                            .active(motion::pressed)
                                                             .hover(move |st| st.bg(c.bg_elevated))
                                                             .child(icon("close", 15.0, rgb(0xEF4444).into()))
                                                             .on_mouse_down(MouseButton::Left, cx.listener(move |this, _, _, cx| {
@@ -3828,6 +3871,7 @@ fn render_listen_room(
                                                             .text_size(px(11.5))
                                                             .text_color(if is_co { c.primary } else { c.text_secondary })
                                                             .cursor_pointer()
+                                                            .active(motion::pressed)
                                                             .hover(move |s| s.bg(c.bg_hover))
                                                             .child(icon("shield", 13.0, if is_co { c.primary } else { c.text_secondary }))
                                                             .child(if is_co { "Remove co-host" } else { "Co-host" })
@@ -3847,6 +3891,7 @@ fn render_listen_room(
                                                             .items_center()
                                                             .justify_center()
                                                             .cursor_pointer()
+                                                            .active(motion::pressed)
                                                             .hover(|s| s.bg(with_alpha(rgb(0xEF4444), 0.28)))
                                                             .child(icon("person-remove", 15.0, rgb(0xEF4444).into()))
                                                             .on_mouse_down(MouseButton::Left, cx.listener(move |this, _, _, cx| {
@@ -3905,6 +3950,7 @@ fn render_listen_room(
                                             .items_center()
                                             .gap(px(4.0))
                                             .cursor_pointer()
+                                            .active(motion::pressed)
                                             .hover(move |s| s.bg(c.primary_light))
                                             .child(icon("arrow-down", 14.0, c.bg_primary))
                                             .child(
@@ -3944,6 +3990,7 @@ fn render_listen_room(
                                         .items_center()
                                         .justify_center()
                                         .cursor_pointer()
+                                        .active(motion::pressed)
                                         .hover(move |s| s.bg(c.bg_hover))
                                         .child(icon(
                                             "smile",
@@ -4226,6 +4273,7 @@ fn render_listen_add_playlist_modal(app: &NeuroApp, c: Colors, cx: &mut Context<
             .items_center()
             .gap(px(10.0))
             .cursor_pointer()
+            .active(motion::pressed)
             .hover(move |s| s.bg(c.bg_hover))
             .child(icon(if on { "check-circle" } else { "add" }, 16.0, if on { c.primary } else { c.text_muted }))
             .child(
@@ -4339,6 +4387,7 @@ fn render_listen_add_playlist_modal(app: &NeuroApp, c: Colors, cx: &mut Context<
                                 .text_size(px(13.0))
                                 .text_color(c.text_secondary)
                                 .cursor_pointer()
+                                .active(motion::pressed)
                                 .hover(move |s| s.bg(c.bg_hover))
                                 .child("Cancel")
                                 .on_mouse_down(MouseButton::Left, cx.listener(|this, _, _, cx| {
@@ -4457,6 +4506,7 @@ fn render_listen_settings_modal(app: &NeuroApp, c: Colors, cx: &mut Context<Neur
                             .text_size(px(15.0))
                             .text_color(c.text_primary)
                             .cursor_pointer()
+                            .active(motion::pressed)
                             .hover(move |s| s.bg(c.bg_hover))
                             .child(label)
                             .on_mouse_down(MouseButton::Left, cx.listener(move |this, _, _, cx| {
@@ -4663,6 +4713,7 @@ fn render_host_card(app: &NeuroApp, create_focused: bool, c: Colors, cx: &mut Co
                 .text_size(px(12.5))
                 .text_color(c.text_secondary)
                 .cursor_pointer()
+                .active(motion::pressed)
                 .hover(move |s| s.bg(c.bg_hover))
                 .child(icon("playlist-add", 15.0, c.text_secondary))
                 .child(match start_picked {

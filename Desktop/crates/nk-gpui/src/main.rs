@@ -6,6 +6,7 @@ mod bug_report;
 mod chrome;
 mod covers;
 mod media_os;
+mod motion;
 mod panels;
 mod phase2_screens;
 mod chat;
@@ -49,7 +50,16 @@ impl Render for NeuroApp {
             None
         };
         let sidebar = if !chrome_hidden {
-            Some(render_sidebar(self, c, cx).into_any_element())
+            let bar = render_sidebar(self, c, cx).into_any_element();
+            let (from, to) = if self.sidebar_collapsed { (SIDEBAR_WIDTH, SIDEBAR_COLLAPSED) } else { (SIDEBAR_COLLAPSED, SIDEBAR_WIDTH) };
+            Some(match motion::sidebar_width(self.sidebar_moved, from, to) {
+                None => bar,
+                Some(w) => {
+                    window.request_animation_frame();
+                    let frame = div().w(px(w)).h_full().flex_shrink_0().overflow_hidden().rounded(px(14.0)).bg(c.bg_primary);
+                    frame.child(bar).into_any_element()
+                }
+            })
         } else {
             None
         };
@@ -110,6 +120,7 @@ impl Render for NeuroApp {
                     .items_center()
                     .justify_center()
                     .cursor_pointer()
+                    .active(motion::pressed)
                     .hover(move |s| {
                         s.bg(linear_gradient(
                             135.0,
@@ -215,6 +226,7 @@ impl Render for NeuroApp {
                                     .items_center()
                                     .gap(px(12.0))
                                     .cursor_pointer()
+                                    .active(motion::pressed)
                                     .hover(move |s| s.bg(c.bg_hover))
                                     .child(icon("person", 18.0, c.text_secondary))
                                     .child(div().text_size(px(13.5)).font_weight(FontWeight::MEDIUM).text_color(c.text_primary).child("Profile"))
@@ -234,6 +246,7 @@ impl Render for NeuroApp {
                                     .items_center()
                                     .gap(px(12.0))
                                     .cursor_pointer()
+                                    .active(motion::pressed)
                                     .hover(move |s| s.bg(c.bg_hover))
                                     .child(icon("logout", 18.0, c.text_secondary))
                                     .child(div().text_size(px(13.5)).font_weight(FontWeight::MEDIUM).text_color(c.text_primary).child("Sign Out"))
@@ -297,6 +310,7 @@ impl Render for NeuroApp {
                                         .text_size(px(13.0))
                                         .text_color(c.text_secondary)
                                         .cursor_pointer()
+                                        .active(motion::pressed)
                                         .hover(move |s| s.bg(c.bg_hover))
                                         .child("Cancel")
                                         .on_mouse_down(MouseButton::Left, cx.listener(|this, _, _, cx| {
@@ -384,6 +398,7 @@ impl Render for NeuroApp {
                                             .text_size(px(12.5))
                                             .text_color(c.text_secondary)
                                             .cursor_pointer()
+                                            .active(motion::pressed)
                                             .hover(move |s| s.bg(c.bg_hover))
                                             .child("Later")
                                             .on_mouse_down(MouseButton::Left, cx.listener(|this, _, _, cx| {
@@ -469,6 +484,7 @@ impl Render for NeuroApp {
                                         .text_size(px(12.5))
                                         .text_color(c.text_secondary)
                                         .cursor_pointer()
+                                        .active(motion::pressed)
                                         .hover(move |s| s.bg(c.bg_hover))
                                         .child("Not now")
                                         .on_mouse_down(MouseButton::Left, cx.listener(|this, _, _, cx| {
@@ -487,6 +503,7 @@ impl Render for NeuroApp {
                                         .font_weight(FontWeight::BOLD)
                                         .text_color(c.bg_primary)
                                         .cursor_pointer()
+                                        .active(motion::pressed)
                                         .hover(move |s| s.bg(c.primary_light))
                                         .child("Install")
                                         .on_mouse_down(MouseButton::Left, cx.listener(|this, _, _, cx| {
@@ -506,12 +523,22 @@ impl Render for NeuroApp {
 
         let song_menu = render_song_menu(self, c, window, cx);
         let toast = render_toast(self, c);
+        // Each message pops in, also when it replaces another.
+        let toast_id: SharedString = format!("in-toast-{}", self.toast.as_ref().map_or("", |(m, _)| m)).into();
 
         // Keep the custom TitleBar OUTSIDE any `.track_focus` / `.on_mouse_down` ancestor:
         // GPUI's `track_focus` calls `window.prevent_default()` on bubble mouse-down, which on
         // Windows eats `WM_NCLBUTTONDOWN` and blocks native drag + Min/Max/Close caption buttons.
         corners.round(div())
             .id("nk-gpui-root")
+            .capture_any_mouse_down(cx.listener(|_, _, _, cx| {
+                motion::set_held(true);
+                cx.notify();
+            }))
+            .capture_any_mouse_up(cx.listener(|_, _, _, cx| {
+                motion::set_held(false);
+                cx.notify();
+            }))
             .relative()
             .size_full()
             .font_family("Roboto")
@@ -576,9 +603,9 @@ impl Render for NeuroApp {
                                             .relative()
                                             .size_full()
                                             .flex()
-                                            .child(div().flex_1().h_full().min_w_0().child(page))
-                                            .when_some(queue_drawer, |el, q| el.child(q))
-                                            .when_some(chat_drawer, |el, ch| el.child(ch)),
+                                            .child(motion::page(self.page_id(), div().flex_1().h_full().min_w_0().child(page)))
+                                            .when_some(queue_drawer, |el, q| el.child(motion::drawer("in-queue", q)))
+                                            .when_some(chat_drawer, |el, ch| el.child(motion::drawer("in-chat", ch))),
                                     ),
                             ),
                     )
@@ -586,15 +613,15 @@ impl Render for NeuroApp {
                     .when_some(player_bar, |el, pb| el.child(pb))
                     // Floating overlays (keep TitleBar unobstructed)
                     .when_some(sidebar_tip, |el, tip| el.child(tip))
-                    .when_some(user_menu, |el, um| el.child(um))
-                    .when_some(offer_banner, |el, ob| el.child(ob))
+                    .when_some(user_menu, |el, um| el.child(motion::pop("in-user-menu", um)))
+                    .when_some(offer_banner, |el, ob| el.child(motion::pop("in-offer", ob)))
                     .when_some(chat_fab, |el, fab| el.child(fab))
-                    .when_some(toast, |el, t| el.child(t))
-                    .when_some(sleep_menu, |el, sm| el.child(sm))
-                    .when_some(sound_modal, |el, snd| el.child(snd))
-                    .when_some(leave_room_modal, |el, lm| el.child(lm))
-                    .when_some(song_menu, |el, sm| el.child(sm))
-                    .when_some(bug_modal, |el, bm| el.child(bm)),
+                    .when_some(toast, |el, t| el.child(motion::pop(toast_id, t)))
+                    .when_some(sleep_menu, |el, sm| el.child(motion::pop("in-sleep", sm)))
+                    .when_some(sound_modal, |el, snd| el.child(motion::dialog("in-sound", snd)))
+                    .when_some(leave_room_modal, |el, lm| el.child(motion::dialog("in-leave", lm)))
+                    .when_some(song_menu, |el, sm| el.child(motion::pop("in-song-menu", sm)))
+                    .when_some(bug_modal, |el, bm| el.child(motion::dialog("in-bug", bm))),
             )
             .children(window_frame::render_frame(window, corners, c))
     }

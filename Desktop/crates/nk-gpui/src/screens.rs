@@ -8,6 +8,7 @@ use crate::widgets::{
     artist_line, cover_box, cover_rect, format_count, format_ms, gradient_bar, icon, icon_button, section_title,
     song_row, status_message, theme_chip, toggle_switch,
 };
+use crate::motion;
 use gpui::prelude::FluentBuilder;
 use gpui::*;
 use nk_audio::queue::RepeatMode;
@@ -235,6 +236,7 @@ fn render_home(app: &mut NeuroApp, c: Colors, cx: &mut Context<NeuroApp>) -> imp
                         .items_center()
                         .gap(px(6.0))
                         .cursor_pointer()
+                        .active(motion::pressed)
                         .hover(move |s| s.bg(c.play_btn_hover_bg()))
                         .child(icon(if app.live_radio() && app.playing { "pause" } else { "play" }, 18.0, c.bg_primary))
                         .child(
@@ -393,6 +395,7 @@ fn render_home(app: &mut NeuroApp, c: Colors, cx: &mut Context<NeuroApp>) -> imp
                                             .text_size(px(13.0))
                                             .text_color(c.text_primary)
                                             .cursor_pointer()
+                                            .active(motion::pressed)
                                             .hover(move |s| s.bg(c.bg_hover))
                                             .child("Retry")
                                             .on_mouse_down(MouseButton::Left, cx.listener(|this, _, _, cx| {
@@ -684,7 +687,9 @@ fn render_setlists_grid(
                                     .flex_col()
                                     .gap(px(8.0))
                                     .cursor_pointer()
-                                    .hover(move |s| s.bg(c.bg_secondary))
+                                    .relative()
+                                    .active(motion::pressed)
+                                    .child(motion::glow("glow", c.bg_secondary, 12.0))
                                     .on_mouse_down(MouseButton::Left, cx.listener(move |this, _, _, cx| {
                                         this.open_setlist = Some(idx);
                                         this.setlist_songs_scroll.scroll_to_item(0, ScrollStrategy::Top);
@@ -810,6 +815,7 @@ fn render_setlist_detail(app: &mut NeuroApp, idx: usize, c: Colors, cx: &mut Con
                         .items_center()
                         .gap(px(6.0))
                         .cursor_pointer()
+                        .active(motion::pressed)
                         .hover(move |s| s.bg(c.bg_hover))
                         .child(icon("back", 16.0, c.text_secondary))
                         .child(div().text_size(px(13.0)).text_color(c.text_secondary).child("Setlists"))
@@ -869,6 +875,7 @@ fn render_setlist_detail(app: &mut NeuroApp, idx: usize, c: Colors, cx: &mut Con
                                                 .items_center()
                                                 .gap(px(6.0))
                                                 .cursor_pointer()
+                                                .active(motion::pressed)
                                                 .hover(move |s| s.bg(c.play_btn_hover_bg()))
                                                 .child(icon("play", 18.0, c.bg_primary))
                                                 .child(
@@ -899,6 +906,7 @@ fn render_setlist_detail(app: &mut NeuroApp, idx: usize, c: Colors, cx: &mut Con
                                                 .items_center()
                                                 .gap(px(6.0))
                                                 .cursor_pointer()
+                                                .active(motion::pressed)
                                                 .hover(move |s| s.bg(c.bg_hover))
                                                 .child(icon("shuffle", 17.0, c.text_primary))
                                                 .child(
@@ -1487,6 +1495,7 @@ fn render_explore_grid(
                                 .text_color(if active { c.bg_primary } else { c.text_secondary })
                                 .font_weight(if active { FontWeight::BOLD } else { FontWeight::MEDIUM })
                                 .cursor_pointer()
+                                .active(motion::pressed)
                                 .hover(move |st| if active { st } else { st.bg(c.bg_hover) })
                                 
                                 .child(label)
@@ -1545,7 +1554,9 @@ fn render_explore_grid(
                                     .flex_col()
                                     .gap(px(8.0))
                                     .cursor_pointer()
-                                    .hover(move |s| s.bg(c.bg_secondary))
+                                    .relative()
+                                    .active(motion::pressed)
+                                    .child(motion::glow("glow", c.bg_secondary, 12.0))
                                     .on_mouse_down(MouseButton::Left, cx.listener(move |this, _, _, cx| {
                                         this.open_explore_playlist(idx);
                                         cx.notify();
@@ -1645,6 +1656,7 @@ fn render_explore_grid(
                             .font_weight(FontWeight::BOLD)
                             .text_color(c.bg_primary)
                             .cursor_pointer()
+                            .active(motion::pressed)
                             .hover(move |s| s.opacity(0.9))
                             .child(if app.explore_loading { "Loading…" } else { "Load more" })
                             .on_mouse_down(MouseButton::Left, cx.listener(|this, _, _, cx| {
@@ -1705,6 +1717,7 @@ fn render_explore_detail(app: &mut NeuroApp, idx: usize, c: Colors, cx: &mut Con
                         .items_center()
                         .gap(px(6.0))
                         .cursor_pointer()
+                        .active(motion::pressed)
                         .hover(move |s| s.bg(c.bg_hover))
                         .child(icon("back", 16.0, c.text_secondary))
                         .child(div().text_size(px(13.0)).text_color(c.text_secondary).child("Explore"))
@@ -1753,6 +1766,7 @@ fn render_explore_detail(app: &mut NeuroApp, idx: usize, c: Colors, cx: &mut Con
                                                 .items_center()
                                                 .gap(px(6.0))
                                                 .cursor_pointer()
+                                                .active(motion::pressed)
                                                 .hover(move |s| s.bg(c.play_btn_hover_bg()))
                                                 .child(icon("play", 18.0, c.bg_primary))
                                                 .child(
@@ -1783,6 +1797,7 @@ fn render_explore_detail(app: &mut NeuroApp, idx: usize, c: Colors, cx: &mut Con
                                                 .items_center()
                                                 .gap(px(6.0))
                                                 .cursor_pointer()
+                                                .active(motion::pressed)
                                                 .hover(move |s| s.bg(c.bg_hover))
                                                 .child(icon("swap-vert", 17.0, c.text_primary))
                                                 .child(div().text_size(px(13.0)).font_weight(FontWeight::MEDIUM).text_color(c.text_primary).child("Play from last"))
@@ -1805,6 +1820,7 @@ fn render_explore_detail(app: &mut NeuroApp, idx: usize, c: Colors, cx: &mut Con
                                                 .items_center()
                                                 .gap(px(6.0))
                                                 .cursor_pointer()
+                                                .active(motion::pressed)
                                                 .hover(move |s| s.bg(c.bg_hover))
                                                 .child(icon("shuffle", 17.0, c.text_primary))
                                                 .child(div().text_size(px(13.0)).font_weight(FontWeight::MEDIUM).text_color(c.text_primary).child("Shuffle"))
@@ -2160,6 +2176,7 @@ fn render_radio(app: &mut NeuroApp, c: Colors, cx: &mut Context<NeuroApp>) -> im
                                         .font_weight(FontWeight::SEMIBOLD)
                                         .text_color(c.primary)
                                         .cursor_pointer()
+                                        .active(motion::pressed)
                                         .hover(move |s| s.bg(c.bg_hover))
                                         .child("Stop")
                                         .on_mouse_down(MouseButton::Left, cx.listener(|this, _, _, cx| {
@@ -2487,6 +2504,7 @@ fn render_now_playing(
                                         .items_center()
                                         .justify_center()
                                         .cursor_pointer()
+                                        .active(motion::pressed)
                                         .hover(move |s| s.bg(c.play_btn_hover_bg()))
                                         .child(icon(if app.playing { "pause" } else { "play" }, 28.0, c.bg_primary))
                                         .on_mouse_down(MouseButton::Left, cx.listener(|this, _, _, cx| {
@@ -2595,6 +2613,7 @@ fn render_now_playing(
                     .items_center()
                     .gap(px(6.0))
                     .cursor_pointer()
+                    .active(motion::pressed)
                     .hover(move |s| s.bg(c.bg_hover))
                     .child(icon("fullscreen-exit", 17.0, c.text_primary))
                     .child(div().text_size(px(12.0)).font_weight(FontWeight::MEDIUM).text_color(c.text_primary).child("Exit fullscreen"))
@@ -2716,6 +2735,7 @@ fn render_soundbites(app: &mut NeuroApp, c: Colors, cx: &mut Context<NeuroApp>) 
                                 .text_color(if active { c.bg_primary } else { c.text_secondary })
                                 .font_weight(if active { FontWeight::BOLD } else { FontWeight::MEDIUM })
                                 .cursor_pointer()
+                                .active(motion::pressed)
                                 .hover(move |st| if active { st } else { st.bg(c.bg_hover) })
                                 .child(lbl)
                                 .on_mouse_down(MouseButton::Left, cx.listener(move |this, _, _, cx| {
@@ -2811,6 +2831,7 @@ fn render_soundbites(app: &mut NeuroApp, c: Colors, cx: &mut Context<NeuroApp>) 
                             .font_weight(FontWeight::BOLD)
                             .text_color(c.bg_primary)
                             .cursor_pointer()
+                            .active(motion::pressed)
                             .hover(move |s| s.opacity(0.9))
                             .child(if app.soundbites.loading { "Loading…".to_owned() } else if let Some(e) = soundbites_view.more_failed.as_ref() { format!("Couldn't load more: {e} · Retry") } else { "Load more".to_owned() })
                             .on_mouse_down(MouseButton::Left, cx.listener(|this, _, _, cx| {
@@ -2926,6 +2947,7 @@ fn render_quotes(app: &mut NeuroApp, c: Colors, cx: &mut Context<NeuroApp>) -> i
                                 .text_color(if active { c.bg_primary } else { c.text_secondary })
                                 .font_weight(if active { FontWeight::BOLD } else { FontWeight::MEDIUM })
                                 .cursor_pointer()
+                                .active(motion::pressed)
                                 .hover(move |st| if active { st } else { st.bg(c.bg_hover) })
                                 .child(lbl)
                                 .on_mouse_down(MouseButton::Left, cx.listener(move |this, _, _, cx| {
@@ -2981,6 +3003,7 @@ fn render_quotes(app: &mut NeuroApp, c: Colors, cx: &mut Context<NeuroApp>) -> i
                             .items_center()
                             .gap(px(6.0))
                             .cursor_pointer()
+                            .active(motion::pressed)
                             .hover(move |s| s.bg(c.primary_soft).border_color(c.primary))
                             .child(icon(ic, 15.0, c.primary))
                             .child(div().text_size(px(12.0)).font_weight(FontWeight::SEMIBOLD).text_color(c.primary).child(label))
@@ -3051,6 +3074,7 @@ fn render_quotes(app: &mut NeuroApp, c: Colors, cx: &mut Context<NeuroApp>) -> i
                             .font_weight(FontWeight::BOLD)
                             .text_color(c.bg_primary)
                             .cursor_pointer()
+                            .active(motion::pressed)
                             .hover(move |s| s.opacity(0.9))
                                     .child(if app.quotes.loading { "Loading…".to_owned() } else if let Some(e) = quotes_view.more_failed.as_ref() { format!("Couldn't load more: {e} · Retry") } else { "Load more".to_owned() })
                                     .on_mouse_down(MouseButton::Left, cx.listener(|this, _, _, cx| {
@@ -3291,6 +3315,7 @@ fn render_videos(app: &mut NeuroApp, c: Colors, cx: &mut Context<NeuroApp>) -> i
                             .font_weight(FontWeight::BOLD)
                             .text_color(c.bg_primary)
                             .cursor_pointer()
+                            .active(motion::pressed)
                             .hover(move |s| s.opacity(0.9))
                             .child(if app.videos.loading { "Loading…".to_owned() } else if let Some(e) = videos_view.more_failed.as_ref() { format!("Couldn't load more: {e} · Retry") } else { "Load more".to_owned() })
                             .on_mouse_down(MouseButton::Left, cx.listener(|this, _, _, cx| {
@@ -3905,6 +3930,7 @@ fn render_settings(app: &NeuroApp, c: Colors, cx: &mut Context<NeuroApp>) -> imp
                         .font_weight(FontWeight::BOLD)
                         .text_color(c.bg_primary)
                         .cursor_pointer()
+                        .active(motion::pressed)
                         .hover(move |s| s.bg(c.primary_light))
                         .child("Sound…")
                         .on_mouse_down(MouseButton::Left, cx.listener(|this, _, _, cx| {
@@ -3947,6 +3973,7 @@ fn render_settings(app: &NeuroApp, c: Colors, cx: &mut Context<NeuroApp>) -> imp
                                         .font_weight(if active { FontWeight::BOLD } else { FontWeight::MEDIUM })
                                         .text_color(if active { c.bg_primary } else { c.text_secondary })
                                         .cursor_pointer()
+                                        .active(motion::pressed)
                                         .hover(move |s| {
                                             if active {
                                                 s
@@ -3979,6 +4006,7 @@ fn render_settings(app: &NeuroApp, c: Colors, cx: &mut Context<NeuroApp>) -> imp
                                         })
                                         .text_color(if sleep_custom_active { c.bg_primary } else { c.text_secondary })
                                         .cursor_pointer()
+                                        .active(motion::pressed)
                                         .hover(move |s| {
                                             if sleep_custom_active {
                                                 s
@@ -4024,6 +4052,20 @@ fn render_settings(app: &NeuroApp, c: Colors, cx: &mut Context<NeuroApp>) -> imp
                         c,
                         cx.listener(|this, _, _, cx| {
                             this.set_close_to_tray(!this.settings.close_to_tray);
+                            cx.notify();
+                        }),
+                    )
+                    .into_any_element(),
+                ))
+                .child(setting_row(
+                    "Animations".to_owned(),
+                    "Short fades and slides when pages, menus and panels open.".to_owned(),
+                    toggle_switch(
+                        "st-animations",
+                        app.settings.animations,
+                        c,
+                        cx.listener(|this, _, _, cx| {
+                            this.set_animations(!this.settings.animations);
                             cx.notify();
                         }),
                     )
@@ -4081,6 +4123,7 @@ fn render_settings(app: &NeuroApp, c: Colors, cx: &mut Context<NeuroApp>) -> imp
                     .font_weight(FontWeight::BOLD)
                     .text_color(c.bg_primary)
                     .cursor_pointer()
+                    .active(motion::pressed)
                     .hover(move |s| s.bg(c.primary_light))
                     .child("Clear")
                     .on_mouse_down(MouseButton::Left, cx.listener(move |this, _, _, cx| {
@@ -4161,6 +4204,7 @@ fn render_settings(app: &NeuroApp, c: Colors, cx: &mut Context<NeuroApp>) -> imp
                                 .font_weight(FontWeight::BOLD)
                                 .text_color(c.bg_primary)
                                 .cursor_pointer()
+                                .active(motion::pressed)
                                 .hover(move |s| s.bg(c.primary_light))
                                 .child(if app.p2.update.checking { "Checking…" } else { "Check for updates" })
                                 .on_mouse_down(MouseButton::Left, cx.listener(|this, _, _, cx| {
@@ -4242,6 +4286,7 @@ fn render_settings(app: &NeuroApp, c: Colors, cx: &mut Context<NeuroApp>) -> imp
                     .font_weight(FontWeight::BOLD)
                     .text_color(c.bg_primary)
                     .cursor_pointer()
+                    .active(motion::pressed)
                     .hover(move |s| s.bg(c.primary_light))
                     .child("Report a bug")
                     .on_mouse_down(MouseButton::Left, cx.listener(|this, _, _, cx| {
@@ -4268,6 +4313,7 @@ fn render_settings(app: &NeuroApp, c: Colors, cx: &mut Context<NeuroApp>) -> imp
                     .font_weight(FontWeight::MEDIUM)
                     .text_color(c.primary)
                     .cursor_pointer()
+                    .active(motion::pressed)
                     .hover(move |s| s.bg(c.primary_soft))
                     .child("neurokaraoke.com")
                     .on_mouse_down(MouseButton::Left, |_, _, _| {

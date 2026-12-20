@@ -2,6 +2,7 @@ use crate::app::{NeuroApp, Screen};
 use crate::phase2_state::{ActiveInput, LibraryTab, P2Msg};
 use crate::theme::{with_alpha, Colors};
 use crate::widgets::{artist_line, cover_box, format_count, format_ms, icon, song_row};
+use crate::motion;
 use gpui::prelude::FluentBuilder;
 use gpui::*;
 use nk_core::api::library;
@@ -247,6 +248,7 @@ pub fn render_song_menu(
             .items_center()
             .gap(px(12.0))
             .cursor_pointer()
+            .active(motion::pressed)
             .hover(move |s| s.bg(c.bg_hover))
             .child(icon(ic, 19.0, ic_col))
             .child(
@@ -700,6 +702,7 @@ pub fn render_song_info(app: &mut NeuroApp, c: Colors, cx: &mut Context<NeuroApp
                                             .items_center()
                                             .gap(px(6.0))
                                             .cursor_pointer()
+                                            .active(motion::pressed)
                                             .hover(move |s| s.bg(c.play_btn_hover_bg()))
                                             .child(icon("play", 18.0, c.bg_primary))
                                             .child(
@@ -727,6 +730,7 @@ pub fn render_song_info(app: &mut NeuroApp, c: Colors, cx: &mut Context<NeuroApp
                                             .items_center()
                                             .justify_center()
                                             .cursor_pointer()
+                                            .active(motion::pressed)
                                             .hover(move |s| s.bg(c.bg_hover))
                                             .child(icon("more", 20.0, c.text_secondary))
                                             .on_mouse_down(MouseButton::Left, cx.listener(move |this, ev: &MouseDownEvent, _, cx| {
@@ -872,6 +876,7 @@ pub fn render_song_info(app: &mut NeuroApp, c: Colors, cx: &mut Context<NeuroApp
                         .items_center()
                         .justify_center()
                         .cursor_pointer()
+                        .active(motion::pressed)
                         .hover(move |s| s.bg(c.bg_hover).border_color(c.border_accent))
                         .child(icon("back", 20.0, c.text_primary))
                         .on_mouse_down(MouseButton::Left, cx.listener(|this, _, _, cx| {

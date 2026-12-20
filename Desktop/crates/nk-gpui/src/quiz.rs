@@ -6,6 +6,7 @@ use crate::app::{NeuroApp, Screen};
 use crate::phase2_state::{ActiveInput, P2Msg};
 use crate::theme::{transparent, with_alpha, Colors};
 use crate::widgets::{icon, status_message};
+use crate::motion;
 use gpui::prelude::FluentBuilder;
 use gpui::*;
 use nk_audio::engine::{Engine, EngineHandle, PlayerEvent};
@@ -816,6 +817,7 @@ fn sub_header(title: &'static str, note: Option<String>, c: Colors, cx: &mut Con
                 .items_center()
                 .justify_center()
                 .cursor_pointer()
+                .active(motion::pressed)
                 .hover(move |s| s.bg(c.bg_hover))
                 .child(icon("back", 16.0, c.text_secondary))
                 .on_mouse_down(MouseButton::Left, cx.listener(|this, _, _, cx| {

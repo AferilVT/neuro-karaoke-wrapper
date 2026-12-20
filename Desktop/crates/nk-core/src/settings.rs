@@ -32,6 +32,8 @@ pub struct Settings {
     pub chat_lang: String,
     /// Look for a newer release shortly after start and once a day.
     pub auto_update_check: bool,
+    /// Fades and slides when pages, menus and panels open.
+    pub animations: bool,
 }
 
 pub const MAX_CROSSFADE_SECS: u8 = 12;
@@ -39,7 +41,7 @@ pub const MAX_EQ_DB: f32 = 12.0;
 
 impl Default for Settings {
     fn default() -> Self {
-        Self { theme: ThemeMode::Auto, volume: 0.8, crossfade_secs: 0, eq_enabled: false, eq_gains: [0.0; 10], close_to_tray: true, install_dismissed: false, always_on_top: false, discord_presence: true, fx_bass: 0.0, fx_speed: 1.0, fx_pitch: 0, fx_reverb: 0.0, bandle_guest_id: String::new(), chat_lang: "en".to_owned(), auto_update_check: true }
+        Self { theme: ThemeMode::Auto, volume: 0.8, crossfade_secs: 0, eq_enabled: false, eq_gains: [0.0; 10], close_to_tray: true, install_dismissed: false, always_on_top: false, discord_presence: true, fx_bass: 0.0, fx_speed: 1.0, fx_pitch: 0, fx_reverb: 0.0, bandle_guest_id: String::new(), chat_lang: "en".to_owned(), auto_update_check: true, animations: true }
     }
 }
 
@@ -68,6 +70,7 @@ pub fn load(path: &Path) -> Settings {
         bandle_guest_id: v.get("bandleGuestId").and_then(Value::as_str).unwrap_or_default().trim().to_owned(),
         chat_lang: v.get("chatLang").and_then(Value::as_str).map(str::trim).filter(|l| !l.is_empty()).map_or(defaults.chat_lang, str::to_owned),
         auto_update_check: v.get("autoUpdateCheck").and_then(Value::as_bool).unwrap_or(defaults.auto_update_check),
+        animations: v.get("animations").and_then(Value::as_bool).unwrap_or(defaults.animations),
     }
 }
 
@@ -106,6 +109,7 @@ pub fn save(path: &Path, s: &Settings) -> Result<(), NkError> {
         "bandleGuestId": s.bandle_guest_id,
         "chatLang": s.chat_lang,
         "autoUpdateCheck": s.auto_update_check,
+        "animations": s.animations,
     });
     cache::write_atomic(path, body.to_string().as_bytes())
 }

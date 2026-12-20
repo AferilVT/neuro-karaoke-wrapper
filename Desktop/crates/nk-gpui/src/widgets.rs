@@ -1,4 +1,5 @@
 use crate::theme::{transparent, with_alpha, Colors};
+use crate::motion;
 use gpui::prelude::FluentBuilder;
 use gpui::*;
 use nk_core::models::Song;
@@ -62,6 +63,7 @@ pub fn icon_button(
     if enabled {
         btn = btn
             .cursor_pointer()
+            .active(motion::pressed)
             .hover(move |s| s.bg(c.bg_hover))
             .on_mouse_down(MouseButton::Left, on_click);
     }
@@ -240,6 +242,7 @@ pub fn song_row(
                 .items_center()
                 .gap(px(14.0))
                 .cursor_pointer()
+                .active(motion::pressed)
                 .hover(move |s| {
                     if is_current {
                         s.bg(c.primary_soft)
@@ -437,6 +440,7 @@ pub fn section_title(
                 .rounded(px(16.0))
                 .bg(c.primary_softer)
                 .cursor_pointer()
+                .active(motion::pressed)
                 .hover(move |s| s.bg(c.primary_soft))
                 .child(
                     div()
@@ -505,6 +509,7 @@ pub fn theme_chip(
         .items_center()
         .gap(px(7.0))
         .cursor_pointer()
+        .active(motion::pressed)
         .hover(move |s| {
             if active {
                 s
@@ -580,6 +585,7 @@ pub fn status_message(
                     .text_size(px(13.0))
                     .text_color(c.text_primary)
                     .cursor_pointer()
+                    .active(motion::pressed)
                     .hover(move |s| s.bg(c.bg_hover))
                     .child("Retry")
                     .on_mouse_down(MouseButton::Left, move |ev, w, cx| cb(ev, w, cx)),

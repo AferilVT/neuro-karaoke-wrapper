@@ -4,6 +4,7 @@ use crate::app::NeuroApp;
 use crate::phase2_state::{ActiveInput, P2Msg};
 use crate::theme::{with_alpha, Colors};
 use crate::widgets::icon;
+use crate::motion;
 use gpui::prelude::FluentBuilder;
 use gpui::*;
 use nk_core::api::bug_report::{self, BugReport, AREAS, MAX_DESCRIPTION};
@@ -247,6 +248,7 @@ pub fn render_bug_report(app: &NeuroApp, c: Colors, cx: &mut Context<NeuroApp>) 
                                 .text_size(px(13.0))
                                 .text_color(c.text_secondary)
                                 .cursor_pointer()
+                                .active(motion::pressed)
                                 .hover(move |s| s.bg(c.bg_hover))
                                 .child("Cancel")
                                 .on_mouse_down(MouseButton::Left, cx.listener(|this, _, _, cx| {

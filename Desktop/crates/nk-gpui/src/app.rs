@@ -166,6 +166,8 @@ pub struct NeuroApp {
     // Navigation & overlays
     pub screen: Screen,
     pub sidebar_collapsed: bool,
+    /// When the sidebar was last opened or collapsed, for its animation.
+    pub sidebar_moved: Option<Instant>,
     pub sidebar_hover_tip: Option<(String, SidebarTipAnchor)>,
     pub open_setlist: Option<usize>,
     pub open_artist: Option<usize>,
@@ -258,6 +260,7 @@ impl NeuroApp {
         let os_media = OsMedia::attach(window, os_media_tx).ok();
         let discord = saved.discord_presence.then(discord::start);
         let hwnd = tray::hwnd_from_window(window);
+        crate::motion::set_on(saved.animations);
         if saved.always_on_top {
             if let Some(h) = hwnd {
                 tray::set_always_on_top(h, true);
@@ -378,6 +381,7 @@ impl NeuroApp {
             stats_error: None,
             screen: Screen::Home,
             sidebar_collapsed: false,
+            sidebar_moved: None,
             sidebar_hover_tip: None,
             open_setlist: None,
             open_artist: None,
@@ -1023,6 +1027,29 @@ impl NeuroApp {
         self.settings.close_to_tray = on;
         self.save_settings();
         self.refresh_tray();
+    }
+
+    pub fn set_animations(&mut self, on: bool) {
+        self.settings.animations = on;
+        crate::motion::set_on(on);
+        self.save_settings();
+    }
+
+    pub fn collapse_sidebar(&mut self, on: bool) {
+        self.sidebar_collapsed = on;
+        self.sidebar_moved = Some(Instant::now());
+    }
+
+    /// Changes whenever another page shows, also for a playlist opened inside a screen.
+    pub fn page_id(&self) -> SharedString {
+        let inner = match self.screen {
+            Screen::Setlists => self.open_setlist.map(|i| i.to_string()),
+            Screen::Explore => self.open_explore.map(|i| i.to_string()),
+            Screen::Library => self.p2.open_lib_playlist.clone(),
+            Screen::ListenAlong => (self.p2.listen_room.is_some() && self.p2.listen_viewing_room).then(|| "room".to_owned()),
+            _ => None,
+        };
+        format!("page-{:?}-{}", self.screen, inner.unwrap_or_default()).into()
     }
 
     pub fn set_auto_update_check(&mut self, on: bool) {

@@ -2,6 +2,7 @@ use crate::app::{NeuroApp, SoundTab};
 use crate::phase2_state::ActiveInput;
 use crate::theme::{transparent, with_alpha, Colors};
 use crate::widgets::{artist_line, cover_box, format_ms, icon, icon_button, toggle_switch};
+use crate::motion;
 use gpui::prelude::FluentBuilder;
 use gpui::*;
 use nk_audio::dsp::PRESETS;
@@ -139,6 +140,7 @@ pub fn render_queue_panel(app: &mut NeuroApp, c: Colors, cx: &mut Context<NeuroA
                             .text_size(px(13.0))
                             .text_color(c.text_secondary)
                             .cursor_pointer()
+                            .active(motion::pressed)
                             .hover(move |s| s.bg(c.bg_hover).text_color(c.text_primary))
                             .child("Clear")
                             .on_mouse_down(MouseButton::Left, cx.listener(|this, _, _, cx| {
@@ -347,6 +349,7 @@ pub fn render_sound_panel(app: &NeuroApp, c: Colors, cx: &mut Context<NeuroApp>)
             .font_weight(if active { FontWeight::SEMIBOLD } else { FontWeight::MEDIUM })
             .text_color(if active { c.primary } else { c.text_secondary })
             .cursor_pointer()
+            .active(motion::pressed)
             .hover(move |s| if active { s } else { s.bg(c.bg_hover) })
             .child(label)
             .on_mouse_down(MouseButton::Left, cx.listener(move |this, _, _, cx| {
@@ -500,6 +503,7 @@ pub fn render_sound_panel(app: &NeuroApp, c: Colors, cx: &mut Context<NeuroApp>)
                                         .text_size(px(12.0))
                                         .text_color(c.text_secondary)
                                         .cursor_pointer()
+                                        .active(motion::pressed)
                                         .hover(move |s| s.bg(c.bg_hover).text_color(c.text_primary))
                                         .child("Reset")
                                         .on_mouse_down(MouseButton::Left, cx.listener(|this, _, _, cx| {
@@ -524,6 +528,7 @@ pub fn render_sound_panel(app: &NeuroApp, c: Colors, cx: &mut Context<NeuroApp>)
                                     .font_weight(FontWeight::MEDIUM)
                                     .text_color(if matched { c.primary } else { c.text_secondary })
                                     .cursor_pointer()
+                                    .active(motion::pressed)
                                     .hover(move |s| s.bg(c.bg_hover).text_color(c.text_primary))
                                     .child(name)
                                     .on_mouse_down(MouseButton::Left, cx.listener(move |this, _, _, cx| {
@@ -742,6 +747,7 @@ pub fn render_sound_panel(app: &NeuroApp, c: Colors, cx: &mut Context<NeuroApp>)
                                         .text_size(px(13.0))
                                         .text_color(c.text_secondary)
                                         .cursor_pointer()
+                                        .active(motion::pressed)
                                         .hover(move |s| s.bg(c.bg_hover).text_color(c.text_primary))
                                         .child("Reset effects")
                                         .on_mouse_down(MouseButton::Left, cx.listener(|this, _, _, cx| {
@@ -839,6 +845,7 @@ pub fn render_sleep_menu(app: &NeuroApp, c: Colors, cx: &mut Context<NeuroApp>) 
                         .font_weight(if is_active { FontWeight::BOLD } else { FontWeight::NORMAL })
                         .text_color(if is_active { c.primary } else { c.text_primary })
                         .cursor_pointer()
+                        .active(motion::pressed)
                         .hover(move |s| s.bg(c.bg_hover))
                         .child(label)
                         .on_mouse_down(MouseButton::Left, cx.listener(move |this, _, _, cx| {
@@ -904,6 +911,7 @@ pub fn render_sleep_menu(app: &NeuroApp, c: Colors, cx: &mut Context<NeuroApp>) 
                                 .font_weight(FontWeight::BOLD)
                                 .text_color(c.bg_primary)
                                 .cursor_pointer()
+                                .active(motion::pressed)
                                 .hover(move |s| s.bg(c.primary_light))
                                 .child("Start")
                                 .on_mouse_down(MouseButton::Left, cx.listener(|this, _, _, cx| {
@@ -935,6 +943,7 @@ pub fn render_sleep_menu(app: &NeuroApp, c: Colors, cx: &mut Context<NeuroApp>) 
                         .text_size(px(13.0))
                         .text_color(c.text_primary)
                         .cursor_pointer()
+                        .active(motion::pressed)
                         .hover(move |s| s.bg(c.bg_hover))
                         .child("Turn off")
                         .on_mouse_down(MouseButton::Left, cx.listener(|this, _, _, cx| {
