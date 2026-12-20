@@ -97,6 +97,8 @@ Maintainer: Neuro Karaoke
 Installed-Size: $(du -sk "$deb/usr" | cut -f1)
 Depends: libc6 (>= $need), libgcc-s1, libasound2t64 | libasound2, libfontconfig1, libxkbcommon0, libxkbcommon-x11-0, libwayland-client0, libx11-6, libx11-xcb1, libxcb1, libxcursor1, libxi6, libvulkan1, mesa-vulkan-drivers | vulkan-icd, xdg-utils
 Recommends: fonts-noto-cjk, wl-clipboard | xclip
+Conflicts: neuro-karaoke-player
+Replaces: neuro-karaoke-player
 Section: sound
 Priority: optional
 Homepage: https://neurokaraoke.com
@@ -126,6 +128,8 @@ Requires:       libX11.so.6()(64bit), libX11-xcb.so.1()(64bit), libXcursor.so.1(
 Requires:       libxcb.so.1()(64bit), libvulkan.so.1()(64bit)
 Requires:       xdg-utils
 Recommends:     wl-clipboard
+# The old Electron app (1.8.x and earlier).
+Obsoletes:      neuro-karaoke-player < 1.9
 
 %global debug_package %{nil}
 %global __strip /bin/true

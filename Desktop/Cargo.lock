@@ -3610,7 +3610,7 @@ dependencies = [
 
 [[package]]
 name = "nk-audio"
-version = "1.9.0"
+version = "2.0.0"
 dependencies = [
  "cpal",
  "rtrb",
@@ -3621,7 +3621,7 @@ dependencies = [
 
 [[package]]
 name = "nk-core"
-version = "1.9.0"
+version = "2.0.0"
 dependencies = [
  "base64 0.22.1",
  "dirs 6.0.0",
@@ -3638,7 +3638,7 @@ dependencies = [
 
 [[package]]
 name = "nk-gpui"
-version = "1.9.0"
+version = "2.0.0"
 dependencies = [
  "embed-resource",
  "gpui",
@@ -3659,7 +3659,7 @@ dependencies = [
 
 [[package]]
 name = "nk-logic"
-version = "1.9.0"
+version = "2.0.0"
 dependencies = [
  "base64 0.22.1",
  "dirs 6.0.0",

@@ -15,6 +15,7 @@ on Windows, Linux and macOS.
 - **Sound:** a 10-band equalizer, crossfade, bass, reverb, pitch and speed, plus a sleep timer.
 - **Desktop:** media keys and the OS media controls, a tray icon, Discord status, and themes
   that follow whoever sings the current song (Neuro, Evil or the Twins).
+- **Feedback:** report a bug from inside the app.
 
 ## Install
 

@@ -6,8 +6,8 @@ license.workspace = true
 description = "UI-free app logic shared by the desktop front ends: state, queue, Listen Along, chat, installer, updater, OS integration."
 
 [dependencies]
-nk-audio = { version = "1.9.0", path = "../nk-audio" }
-nk-core = { version = "1.9.0", path = "../nk-core" }
+nk-audio = { version = "2.0.0", path = "../nk-audio" }
+nk-core = { version = "2.0.0", path = "../nk-core" }
 # OS media controls: SMTC on Windows, Now Playing on macOS, MPRIS on Linux (zbus: pure Rust,
 # no libdbus needed).
 souvlaki = { version = "0.9.3", default-features = false, features = ["use_zbus"] }

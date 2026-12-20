@@ -18,7 +18,7 @@ it, skip `rustup` and the `rustup default stable` line.
 ## 2. Unzip
 
 ```sh
-unzip NeuroKaraoke-1.9.0-linux-source.zip
+unzip NeuroKaraoke-2.0.0-linux-source.zip
 cd NeuroKaraoke-linux-source
 ```
 

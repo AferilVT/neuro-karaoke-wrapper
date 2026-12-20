@@ -2,7 +2,7 @@
 # make-pkg.py makes the same package from an already built binary (on any Linux).
 # Keep depends in step with make-pkg.py.
 pkgname=neurokaraoke
-pkgver=1.9.0
+pkgver=2.0.0
 pkgrel=1
 pkgdesc="Neuro-sama karaoke player"
 arch=('x86_64')

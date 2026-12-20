@@ -78,7 +78,8 @@ then "Run anyway"). On macOS, if the app is blocked on first start, allow it und
 Settings → Privacy & Security.
 
 **Coming from the old desktop app (1.8.x)?** It doesn't update itself to this one: download the new
-version once. On Windows, installing it replaces the old app.
+version once. The Windows installer, the `.deb` and the `.rpm` replace the old app; delete an old
+AppImage yourself.
 
 #### Nix
 

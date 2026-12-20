@@ -1,6 +1,6 @@
 # Changelog
 
-## 1.9.0
+## 2.0.0
 
 The desktop app, rebuilt from scratch in Rust. It replaces the Electron app with one small native
 program for Windows, Linux and macOS that starts in about a second and uses around 40–60 MB of
@@ -31,9 +31,14 @@ memory instead of several hundred.
   Evil and the Twins (Auto follows whoever sings the current song).
 - Media keys and the system media controls, a tray icon (closing keeps the music playing),
   Discord status and always-on-top.
+- Report a bug from inside the app; the report goes straight to the developers.
+- The saved sign-in is encrypted for your Windows account; on Linux and macOS only your user
+  can read the file.
 - Updates: the app tells you about a new release and, once you agree, installs it and restarts
   (Windows, AppImage and tarball installs; elsewhere it opens the download page).
 - Windows: the exe installs itself for your user and uninstalls from Apps & features.
 - Linux (x86_64 and arm64): .deb, .rpm, AppImage, Flatpak, a tarball, an Arch package (x86_64)
   and a Nix flake, for glibc 2.31 and newer.
+- Linux: the .deb and .rpm replace the old 1.8.x app. After a package update, starting the app
+  closes the old version if it is still running.
 - macOS: native window with traffic lights, and Discord sign-in links.
