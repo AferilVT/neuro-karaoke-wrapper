@@ -212,6 +212,8 @@ pub struct NeuroApp {
     pub lyrics_song_key: Option<String>,
     pub lyrics: LyricsState,
     pub dpi_scale: f32,
+    /// How round the window's corners are right now (Linux only, see window_frame.rs).
+    pub corners: crate::window_frame::Corners,
 
     // Theme & Focus
     pub theme_mode: ThemeMode,
@@ -411,6 +413,7 @@ impl NeuroApp {
             lyrics_song_key: None,
             lyrics: LyricsState::default(),
             dpi_scale: window.scale_factor().clamp(1.0, 2.5),
+            corners: Default::default(),
             root_focus: cx.focus_handle(),
             search_focus: cx.focus_handle(),
             setlists_scroll: UniformListScrollHandle::new(),

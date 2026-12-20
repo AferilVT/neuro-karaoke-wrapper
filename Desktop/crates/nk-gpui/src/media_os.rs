@@ -1,5 +1,4 @@
 use nk_core::models::Song;
-use raw_window_handle::{HasWindowHandle, RawWindowHandle};
 use std::sync::mpsc::Sender;
 use std::time::Duration;
 
@@ -19,7 +18,7 @@ pub struct OsMedia {
 
 impl OsMedia {
     pub fn attach(window: &gpui::Window, tx: Sender<OsMediaCmd>) -> Result<Self, String> {
-        let hwnd = extract_hwnd(window);
+        let hwnd = crate::tray::hwnd_from_window(window);
         if cfg!(windows) && hwnd.is_none() {
             return Err("no Win32 HWND".into());
         }
@@ -80,12 +79,5 @@ impl OsMedia {
             souvlaki::MediaPlayback::Paused { progress }
         };
         let _ = self.inner.set_playback(state);
-    }
-}
-
-fn extract_hwnd(window: &gpui::Window) -> Option<isize> {
-    match HasWindowHandle::window_handle(window).ok()?.as_raw() {
-        RawWindowHandle::Win32(h) => Some(h.hwnd.get()),
-        _ => None,
     }
 }

@@ -118,7 +118,7 @@ pub fn render_bug_report(app: &NeuroApp, c: Colors, cx: &mut Context<NeuroApp>) 
     let contact_f = app.p2.active_input == ActiveInput::BugContact;
     let ready = !form.sending && !form.description.trim().is_empty();
     let label = |text: &'static str| div().text_size(px(12.0)).text_color(c.text_secondary).child(text);
-    div()
+    app.corners.round_bottom(div())
         .id("bug-bg")
         .absolute()
         .inset_0()

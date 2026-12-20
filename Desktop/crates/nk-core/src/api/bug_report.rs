@@ -4,8 +4,8 @@ use crate::api::http::Client;
 use crate::NkError;
 use serde_json::{json, Value};
 
-/// The relay's address (see /bug-relay/README.md). Not a secret. Empty: no relay yet.
-const RELAY_URL: &str = "";
+/// The relay's address (see /bug-relay/README.md). Not a secret. Empty: the app offers GitHub issues.
+const RELAY_URL: &str = "https://nk-bug-relay.aferilgame.workers.dev/report";
 
 /// The website's form has the same limit, and so does the relay.
 pub const MAX_DESCRIPTION: usize = 2000;

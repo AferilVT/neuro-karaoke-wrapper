@@ -2308,17 +2308,19 @@ fn render_now_playing(
             .into_any_element()
     };
 
+    // Full screen inside the window, it reaches the window's own corners.
+    let corners = if app.np_fullscreen { app.corners } else { Default::default() };
     div()
         .relative()
         .size_full()
         .overflow_hidden()
         // 1. Blurred cover backdrop
         .when_some(backdrop, |el, bg| {
-            el.child(img(bg).absolute().inset_0().size_full().object_fit(ObjectFit::Cover))
+            el.child(corners.round(img(bg).absolute().inset_0().size_full().object_fit(ObjectFit::Cover)))
         })
         // 2. Vertical darkening scrim (55% -> 86%)
         .child(
-            div().absolute().inset_0().bg(linear_gradient(
+            corners.round(div()).absolute().inset_0().bg(linear_gradient(
                 180.0,
                 linear_color_stop(with_alpha(c.bg_primary, 0.55), 0.0),
                 linear_color_stop(with_alpha(c.bg_primary, 0.88), 1.0),

@@ -1,6 +1,7 @@
 //! Native Windows notification-area (system tray) icon + Win32 window helpers
 //! (`Always on top`, `Close to tray`, Show/Hide, taskbar title).
 
+#[cfg(windows)]
 use raw_window_handle::{HasWindowHandle, RawWindowHandle};
 
 #[derive(Debug, Clone, Copy)]
@@ -171,11 +172,18 @@ mod tests {
     }
 }
 
+#[cfg(windows)]
 pub fn hwnd_from_window(window: &gpui::Window) -> Option<isize> {
     match HasWindowHandle::window_handle(window).ok()?.as_raw() {
         RawWindowHandle::Win32(h) => Some(h.hwnd.get()),
         _ => None,
     }
+}
+
+/// There is no HWND elsewhere, and asking is not harmless: GPUI panics for X11 windows.
+#[cfg(not(windows))]
+pub fn hwnd_from_window(_window: &gpui::Window) -> Option<isize> {
+    None
 }
 
 #[cfg(windows)]

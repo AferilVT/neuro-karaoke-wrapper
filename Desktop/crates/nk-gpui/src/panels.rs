@@ -355,7 +355,7 @@ pub fn render_sound_panel(app: &NeuroApp, c: Colors, cx: &mut Context<NeuroApp>)
             }))
     };
 
-    div()
+    app.corners.round_bottom(div())
         .id("sound-backdrop")
         .absolute()
         .inset_0()

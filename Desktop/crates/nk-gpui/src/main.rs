@@ -18,6 +18,7 @@ mod song_features;
 mod theme;
 mod tray;
 mod widgets;
+mod window_frame;
 
 use app::{NeuroApp, Screen, SidebarTipAnchor};
 use assets::{NkAssets, ROBOTO_FONT};
@@ -37,6 +38,8 @@ use std::time::Instant;
 impl Render for NeuroApp {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         self.dpi_scale = window.scale_factor().clamp(1.0, 2.5);
+        self.corners = window_frame::Corners::of(window);
+        let corners = self.corners;
         let c = self.colors();
         let chrome_hidden = self.screen == Screen::NowPlaying && self.np_fullscreen;
 
@@ -252,7 +255,7 @@ impl Render for NeuroApp {
 
         let leave_room_modal = self.p2.listen_confirm.as_ref().map(|confirm| {
             let (title, text, label) = confirm.texts();
-            div()
+            corners.round_bottom(div())
                 .id("la-confirm-bg")
                 .absolute()
                 .inset_0()
@@ -507,7 +510,7 @@ impl Render for NeuroApp {
         // Keep the custom TitleBar OUTSIDE any `.track_focus` / `.on_mouse_down` ancestor:
         // GPUI's `track_focus` calls `window.prevent_default()` on bubble mouse-down, which on
         // Windows eats `WM_NCLBUTTONDOWN` and blocks native drag + Min/Max/Close caption buttons.
-        div()
+        corners.round(div())
             .id("nk-gpui-root")
             .relative()
             .size_full()
@@ -593,6 +596,7 @@ impl Render for NeuroApp {
                     .when_some(song_menu, |el, sm| el.child(sm))
                     .when_some(bug_modal, |el, bm| el.child(bm)),
             )
+            .children(window_frame::render_frame(window, corners, c))
     }
 }
 
@@ -626,6 +630,7 @@ fn main() {
                 appears_transparent: true,
                 traffic_light_position: Some(point(px(12.0), px(12.0))),
             }),
+            window_decorations: window_frame::wanted(),
             focus: true,
             show: true,
             ..Default::default()
