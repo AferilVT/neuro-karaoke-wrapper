@@ -3613,6 +3613,7 @@ name = "nk-audio"
 version = "2.0.0"
 dependencies = [
  "cpal",
+ "nk-net",
  "rtrb",
  "symphonia",
  "tiny_http",
@@ -3628,6 +3629,7 @@ dependencies = [
  "getrandom 0.3.4",
  "image",
  "lru",
+ "nk-net",
  "regex-lite",
  "serde_json",
  "sha2 0.10.9",
@@ -3671,6 +3673,15 @@ dependencies = [
  "souvlaki",
  "windows-sys 0.61.2",
  "zbus",
+]
+
+[[package]]
+name = "nk-net"
+version = "2.0.0"
+dependencies = [
+ "base64 0.22.1",
+ "ureq",
+ "windows-sys 0.61.2",
 ]
 
 [[package]]

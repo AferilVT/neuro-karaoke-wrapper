@@ -1,0 +1,13 @@
+[package]
+name = "nk-net"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+base64 = "0.22"
+# TLS comes from the crates that make the requests.
+ureq = { version = "3.5.2", default-features = false, features = ["socks-proxy"] }
+
+[target.'cfg(windows)'.dependencies]
+windows-sys = { version = "0.61", features = ["Win32_Foundation", "Win32_Networking_WinHttp"] }

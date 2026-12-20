@@ -167,13 +167,12 @@ impl<F: Fn(u64, ConnEvent)> Shared<F> {
     }
 }
 
-/// `tungstenite::connect`, but every step (resolve, TCP, TLS, handshake) gives up after
+/// `tungstenite::connect`, but through the system proxy, and every step (TCP, TLS, handshake) gives up after
 /// `timeout_ms` instead of waiting on a server that never answers.
 pub(crate) fn connect(
     url: &str,
     timeout_ms: u64,
 ) -> Result<(WebSocket<MaybeTlsStream<TcpStream>>, tungstenite::handshake::client::Response), tungstenite::Error> {
-    use std::net::ToSocketAddrs;
     use tungstenite::client::IntoClientRequest;
     use tungstenite::handshake::HandshakeError;
     let timeout = Duration::from_millis(timeout_ms.max(1));
@@ -182,24 +181,7 @@ pub(crate) fn connect(
     let host = uri.host().ok_or(tungstenite::Error::Url(tungstenite::error::UrlError::NoHostName))?.to_owned();
     let port = uri.port_u16().unwrap_or(if uri.scheme_str() == Some("wss") { 443 } else { 80 });
     let timed_out = || tungstenite::Error::Io(std::io::Error::from(std::io::ErrorKind::TimedOut));
-    let mut last = None;
-    let mut stream = None;
-    for addr in (host.as_str(), port).to_socket_addrs().map_err(tungstenite::Error::Io)? {
-        match TcpStream::connect_timeout(&addr, timeout) {
-            Ok(s) => {
-                stream = Some(s);
-                break;
-            }
-            Err(e) => last = Some(e),
-        }
-    }
-    let stream = match (stream, last) {
-        (Some(s), _) => s,
-        (None, Some(e)) => return Err(tungstenite::Error::Io(e)),
-        (None, None) => return Err(tungstenite::Error::Url(tungstenite::error::UrlError::UnableToConnect(host))),
-    };
-    stream.set_read_timeout(Some(timeout)).map_err(tungstenite::Error::Io)?;
-    stream.set_write_timeout(Some(timeout)).map_err(tungstenite::Error::Io)?;
+    let stream = nk_net::connect(&host, port, timeout).map_err(tungstenite::Error::Io)?;
     match tungstenite::client_tls_with_config(request, stream, None, None) {
         Ok(ok) => Ok(ok),
         Err(HandshakeError::Failure(e)) => Err(e),

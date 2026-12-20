@@ -10,29 +10,32 @@ const READ_TIMEOUT: Duration = Duration::from_secs(20);
 /// Re-requests from the current position after a dropped/stalled connection, per read call.
 const RESUME_ATTEMPTS: u32 = 2;
 
-fn agent() -> &'static ureq::Agent {
-    static AGENT: OnceLock<ureq::Agent> = OnceLock::new();
-    AGENT.get_or_init(|| {
-        #[cfg(windows)]
-        let provider = ureq::tls::TlsProvider::NativeTls;
-        #[cfg(not(windows))]
-        let provider = ureq::tls::TlsProvider::Rustls;
-        // No global timeout: a song streams for minutes. Bound connect, first byte, and each read
-        // (a stalled socket must not freeze the engine thread; reads only happen while playing).
-        ureq::Agent::config_builder()
-            .timeout_connect(Some(Duration::from_secs(10)))
-            .timeout_recv_response(Some(Duration::from_secs(15)))
-            .timeout_per_read(Some(READ_TIMEOUT))
-            .user_agent(concat!("NeuroKaraoke-Desktop/", env!("CARGO_PKG_VERSION")))
-            .tls_config(
-                ureq::tls::TlsConfig::builder()
-                    .provider(provider)
-                    .root_certs(ureq::tls::RootCerts::PlatformVerifier)
-                    .build(),
-            )
-            .build()
-            .into()
-    })
+fn agent(url: &str) -> ureq::Agent {
+    static AGENTS: OnceLock<nk_net::Agents> = OnceLock::new();
+    AGENTS.get_or_init(|| nk_net::Agents::new(build_agent)).for_url(url)
+}
+
+fn build_agent(proxy: Option<nk_net::Proxy>) -> ureq::Agent {
+    #[cfg(windows)]
+    let provider = ureq::tls::TlsProvider::NativeTls;
+    #[cfg(not(windows))]
+    let provider = ureq::tls::TlsProvider::Rustls;
+    // No global timeout: a song streams for minutes. Bound connect, first byte, and each read
+    // (a stalled socket must not freeze the engine thread; reads only happen while playing).
+    ureq::Agent::config_builder()
+        .timeout_connect(Some(Duration::from_secs(10)))
+        .timeout_recv_response(Some(Duration::from_secs(15)))
+        .timeout_per_read(Some(READ_TIMEOUT))
+        .user_agent(concat!("NeuroKaraoke-Desktop/", env!("CARGO_PKG_VERSION")))
+        .tls_config(
+            ureq::tls::TlsConfig::builder()
+                .provider(provider)
+                .root_certs(ureq::tls::RootCerts::PlatformVerifier)
+                .build(),
+        )
+        .proxy(proxy)
+        .build()
+        .into()
 }
 
 pub struct HttpSource {
@@ -55,7 +58,7 @@ struct Opened {
 }
 
 fn request(url: &str, from: u64) -> Result<Opened, String> {
-    let resp = agent()
+    let resp = agent(url)
         .get(url)
         .header("Range", &format!("bytes={from}-"))
         .call()

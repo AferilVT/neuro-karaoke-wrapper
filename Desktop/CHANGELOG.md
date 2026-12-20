@@ -27,6 +27,7 @@ memory instead of several hundred.
 
 ### Desktop
 
+- Follows the computer's proxy setting, like a browser does, so VPN and proxy apps work with it.
 - New look: floating panels, a grouped sidebar that can collapse to icons, and themes for Neuro,
   Evil and the Twins (Auto follows whoever sings the current song).
 - Media keys and the system media controls, a tray icon (closing keeps the music playing),

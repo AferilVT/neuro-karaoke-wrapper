@@ -7,10 +7,10 @@ const MAX_BODY: u64 = 64 * 1024 * 1024;
 const DOWNLOAD_TIMEOUT: Duration = Duration::from_secs(10 * 60);
 const MAX_DOWNLOAD: u64 = 200 * 1024 * 1024;
 
-/// One shared blocking HTTP agent (connection pooling, rustls). Cheap to clone.
+/// Shared blocking HTTP agents (connection pooling, the system proxy). Cheap to clone.
 #[derive(Clone)]
 pub struct Client {
-    agent: ureq::Agent,
+    agents: nk_net::Agents,
 }
 
 impl Default for Client {
@@ -21,17 +21,21 @@ impl Default for Client {
 
 impl Client {
     pub fn new() -> Self {
-        let agent = ureq::Agent::config_builder()
-            .timeout_global(Some(Duration::from_secs(15)))
-            .user_agent(concat!("NeuroKaraoke-Desktop/", env!("CARGO_PKG_VERSION")))
-            .tls_config(tls_config())
-            .build()
-            .into();
-        Self { agent }
+        Self {
+            agents: nk_net::Agents::new(|proxy| {
+                ureq::Agent::config_builder()
+                    .timeout_global(Some(Duration::from_secs(15)))
+                    .user_agent(concat!("NeuroKaraoke-Desktop/", env!("CARGO_PKG_VERSION")))
+                    .tls_config(tls_config())
+                    .proxy(proxy)
+                    .build()
+                    .into()
+            }),
+        }
     }
 
     pub fn get_bytes(&self, url: &str) -> Result<Vec<u8>, NkError> {
-        let mut resp = self.agent.get(url).call().map_err(map_err)?;
+        let mut resp = self.agents.for_url(url).get(url).call().map_err(map_err)?;
         resp.body_mut()
             .with_config()
             .limit(MAX_BODY)
@@ -47,7 +51,7 @@ impl Client {
         out: &mut dyn Write,
         progress: &mut dyn FnMut(u64, Option<u64>),
     ) -> Result<(), NkError> {
-        let mut resp = self.agent.get(url).config().timeout_global(Some(DOWNLOAD_TIMEOUT)).build().call().map_err(map_err)?;
+        let mut resp = self.agents.for_url(url).get(url).config().timeout_global(Some(DOWNLOAD_TIMEOUT)).build().call().map_err(map_err)?;
         let total = resp.body().content_length();
         let mut body = resp.body_mut().with_config().limit(MAX_DOWNLOAD).reader();
         let mut buf = vec![0u8; 64 * 1024];
@@ -74,13 +78,14 @@ impl Client {
 
     /// GET with `Authorization: Bearer {token}`. A 401 comes back as `NkError::Http(401)`.
     pub fn get_json_authed(&self, url: &str, token: &str) -> Result<serde_json::Value, NkError> {
-        let mut resp = self.agent.get(url).header("Authorization", &bearer(token)).call().map_err(map_err)?;
+        let mut resp = self.agents.for_url(url).get(url).header("Authorization", &bearer(token)).call().map_err(map_err)?;
         parse(&resp.body_mut().with_config().limit(MAX_BODY).read_to_vec().map_err(map_err)?)
     }
 
     pub fn post_json(&self, url: &str, body: &serde_json::Value) -> Result<serde_json::Value, NkError> {
         let mut resp = self
-            .agent
+            .agents
+            .for_url(url)
             .post(url)
             .header("Content-Type", "application/json")
             .send(body.to_string())
@@ -90,13 +95,13 @@ impl Client {
 
     /// `application/x-www-form-urlencoded` POST with a JSON reply. Error bodies are not kept.
     pub fn post_form(&self, url: &str, fields: &[(&str, &str)]) -> Result<serde_json::Value, NkError> {
-        let mut resp = self.agent.post(url).send_form(fields.iter().copied()).map_err(map_err)?;
+        let mut resp = self.agents.for_url(url).post(url).send_form(fields.iter().copied()).map_err(map_err)?;
         parse(&resp.body_mut().with_config().limit(MAX_BODY).read_to_vec().map_err(map_err)?)
     }
 
     /// GET with extra headers (e.g. `X-Guest-Id`).
     pub fn get_json_with(&self, url: &str, headers: &[(&str, String)]) -> Result<serde_json::Value, NkError> {
-        let mut req = self.agent.get(url);
+        let mut req = self.agents.for_url(url).get(url);
         for (k, v) in headers {
             req = req.header(*k, v);
         }
@@ -106,7 +111,7 @@ impl Client {
 
     /// A bodiless PUT with extra headers; only the status matters.
     pub fn put_empty_with(&self, url: &str, headers: &[(&str, String)]) -> Result<(), NkError> {
-        let mut req = self.agent.put(url);
+        let mut req = self.agents.for_url(url).put(url);
         for (k, v) in headers {
             req = req.header(*k, v);
         }
@@ -120,7 +125,7 @@ impl Client {
         headers: &[(&str, String)],
         body: &serde_json::Value,
     ) -> Result<serde_json::Value, NkError> {
-        let mut req = self.agent.post(url).header("Content-Type", "application/json");
+        let mut req = self.agents.for_url(url).post(url).header("Content-Type", "application/json");
         for (k, v) in headers {
             req = req.header(*k, v);
         }
@@ -135,7 +140,8 @@ impl Client {
     /// JSON POST whose reply is read as text (some endpoints answer with a bare token).
     pub fn post_json_text(&self, url: &str, body: &serde_json::Value) -> Result<String, NkError> {
         let mut resp = self
-            .agent
+            .agents
+            .for_url(url)
             .post(url)
             .header("Content-Type", "application/json")
             .send(body.to_string())
@@ -148,8 +154,8 @@ impl Client {
     pub fn send_json_authed(&self, method: Method, url: &str, token: &str, body: &serde_json::Value) -> Result<String, NkError> {
         let auth = bearer(token);
         let req = match method {
-            Method::Put => self.agent.put(url),
-            Method::Post => self.agent.post(url),
+            Method::Put => self.agents.for_url(url).put(url),
+            Method::Post => self.agents.for_url(url).post(url),
             Method::Delete => return Err(NkError::Network("DELETE takes no body".into())),
         };
         let mut resp = req
@@ -165,9 +171,9 @@ impl Client {
     pub fn send_authed(&self, method: Method, url: &str, token: &str) -> Result<(), NkError> {
         let auth = bearer(token);
         match method {
-            Method::Put => self.agent.put(url).header("Authorization", &auth).send_empty(),
-            Method::Delete => self.agent.delete(url).header("Authorization", &auth).call(),
-            Method::Post => self.agent.post(url).header("Authorization", &auth).send_empty(),
+            Method::Put => self.agents.for_url(url).put(url).header("Authorization", &auth).send_empty(),
+            Method::Delete => self.agents.for_url(url).delete(url).header("Authorization", &auth).call(),
+            Method::Post => self.agents.for_url(url).post(url).header("Authorization", &auth).send_empty(),
         }
         .map(drop)
         .map_err(map_err)
