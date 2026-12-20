@@ -3,7 +3,7 @@
 //! opening a `neurokaraoke://` link) sends its message there and exits.
 //!
 //! Wire format, one line: `NK1 <key> show` or `NK1 <key> link <url>`; the listener answers `ok`.
-use crate::cache::write_atomic;
+use crate::cache::write_private;
 use serde_json::{json, Value};
 use std::io::{BufRead, BufReader, Read, Write};
 use std::net::{Ipv4Addr, SocketAddr, TcpListener, TcpStream};
@@ -127,7 +127,8 @@ pub fn listen(path: &Path, on_message: impl Fn(Message) + Send + 'static) -> std
     let key = random_key();
     let exe = std::env::current_exe().map(|p| p.display().to_string()).unwrap_or_default();
     let body = json!({ "port": port, "key": key, "exe": exe }).to_string();
-    write_atomic(path, body.as_bytes()).map_err(|e| std::io::Error::other(e.to_string()))?;
+    // The key lets a program hand links to this copy, so it is nobody else's business.
+    write_private(path, body.as_bytes()).map_err(|e| std::io::Error::other(e.to_string()))?;
     std::thread::Builder::new().name("nk-instance".into()).spawn(move || {
         for stream in listener.incoming().flatten() {
             serve(stream, &key, &on_message);

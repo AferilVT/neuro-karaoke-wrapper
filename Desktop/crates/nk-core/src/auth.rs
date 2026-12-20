@@ -1,7 +1,8 @@
 //! Sign-in state that outlives the process: the JWT, its claims, and pairing-code checks.
 //!
-//! The token file is plain JSON (like the Avalonia client); encrypting it is out of scope for now.
-use crate::{cache, NkError};
+//! On Windows the saved token is encrypted for the Windows account (DPAPI). On Linux and macOS it
+//! is a file only the user can read. Files from older versions (plain JSON) are still read.
+use crate::{cache, protect, NkError};
 use base64::engine::{general_purpose::GeneralPurposeConfig, DecodePaddingMode, GeneralPurpose};
 use base64::Engine;
 use serde_json::{json, Value};
@@ -84,12 +85,26 @@ pub fn normalize_code(input: &str) -> Result<String, CodeError> {
 }
 
 pub fn load_token(path: &Path) -> Option<String> {
+    read_token(path).map(|(token, _)| token)
+}
+
+/// The saved token, and whether it was protected the way this version does it.
+fn read_token(path: &Path) -> Option<(String, bool)> {
     let v: Value = serde_json::from_slice(&cache::read(path)?).ok()?;
-    v.get("token").and_then(Value::as_str).map(str::trim).filter(|t| !t.is_empty()).map(str::to_owned)
+    if let Some(text) = v.get("protected").and_then(Value::as_str) {
+        let sealed = base64::engine::general_purpose::STANDARD.decode(text).ok()?;
+        let token = String::from_utf8(protect::open(&sealed)?).ok()?;
+        return Some((token, true)).filter(|(t, _)| !t.is_empty());
+    }
+    v.get("token").and_then(Value::as_str).map(str::trim).filter(|t| !t.is_empty()).map(|t| (t.to_owned(), false))
 }
 
 pub fn save_token(path: &Path, token: &str) -> Result<(), NkError> {
-    cache::write_atomic(path, json!({ "token": token }).to_string().as_bytes())
+    let body = match protect::seal(token.as_bytes()) {
+        Some(sealed) => json!({ "protected": base64::engine::general_purpose::STANDARD.encode(sealed) }),
+        None => json!({ "token": token }),
+    };
+    cache::write_private(path, body.to_string().as_bytes())
 }
 
 /// Best effort: a stale token file is not worth failing sign-out over.
@@ -99,11 +114,15 @@ pub fn clear_token(path: &Path) {
 
 /// The stored token and its claims, if it decodes and has not expired. An expired file is removed.
 pub fn restore(path: &Path, now_secs: u64) -> Option<(String, Claims)> {
-    let token = load_token(path)?;
+    let (token, protected) = read_token(path)?;
     let claims = decode(&token)?;
     if claims.is_expired(now_secs) {
         clear_token(path);
         return None;
+    }
+    if !protected {
+        // Saved by an older version, or on a system without encryption: rewrite it protected.
+        let _ = save_token(path, &token);
     }
     Some((token, claims))
 }

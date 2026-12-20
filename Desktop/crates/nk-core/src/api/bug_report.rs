@@ -25,7 +25,23 @@ pub struct BugReport {
 
 /// The webhook built into this app, if any (see build.rs).
 pub fn webhook() -> Option<&'static str> {
-    Some(env!("NK_BUG_WEBHOOK_BUILT")).filter(|u| u.starts_with("https://"))
+    static URL: std::sync::OnceLock<Option<String>> = std::sync::OnceLock::new();
+    URL.get_or_init(|| unscramble(env!("NK_BUG_WEBHOOK_BUILT")).filter(|u| u.starts_with("https://"))).as_deref()
+}
+
+/// Undoes build.rs; `mask` is the same function there.
+fn unscramble(hex: &str) -> Option<String> {
+    let bytes = hex
+        .as_bytes()
+        .chunks(2)
+        .enumerate()
+        .map(|(i, pair)| u8::from_str_radix(std::str::from_utf8(pair).ok()?, 16).ok().map(|b| b ^ mask(i)))
+        .collect::<Option<Vec<u8>>>()?;
+    String::from_utf8(bytes).ok()
+}
+
+fn mask(i: usize) -> u8 {
+    (i as u8).wrapping_mul(167).wrapping_add(91) ^ (i as u8).rotate_left(3)
 }
 
 /// App version and system are all that is sent besides what the user typed.
@@ -167,6 +183,18 @@ mod tests {
     fn failures_never_show_the_address() {
         let e = NkError::Network("https://discord.com/api/webhooks/1/secret refused".into());
         assert!(!failure_text(&e).contains("discord"));
+    }
+
+    #[test]
+    fn the_scrambled_address_comes_back_whole() {
+        let url = format!("https://example.com/{}", "a-Z_9".repeat(60));
+        let hex: String = url.bytes().enumerate().map(|(i, b)| format!("{:02x}", b ^ mask(i))).collect();
+        assert!(!hex.contains("example"));
+        assert_eq!(unscramble(&hex), Some(url));
+        // The address this build was given, if any, must survive build.rs.
+        let built = env!("NK_BUG_WEBHOOK_BUILT");
+        assert_eq!(webhook().is_some(), !built.is_empty());
+        assert_eq!(unscramble("zz"), None);
     }
 
     #[test]

@@ -3633,6 +3633,7 @@ dependencies = [
  "sha2 0.10.9",
  "tungstenite",
  "ureq",
+ "windows-sys 0.61.2",
 ]
 
 [[package]]

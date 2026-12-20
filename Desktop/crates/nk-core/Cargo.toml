@@ -16,6 +16,8 @@ sha2 = "0.10"
 
 # Windows: OS TLS (schannel) - no C toolchain needed, smaller binary.
 [target.'cfg(windows)'.dependencies]
+# DPAPI, for the saved sign-in.
+windows-sys = { version = "0.61", features = ["Win32_Foundation", "Win32_Security_Cryptography"] }
 ureq = { version = "3.5.2", default-features = false, features = ["native-tls", "gzip"] }
 # The radio chat socket (sync; TLS like ureq).
 tungstenite = { version = "0.30", default-features = false, features = ["handshake", "native-tls"] }

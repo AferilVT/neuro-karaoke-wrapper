@@ -113,3 +113,43 @@ fn login_token_field_and_fallback() {
     assert_eq!(api::auth::token_from_body(&json!({"token":""})), None);
     assert!(api::auth::login_url().ends_with("/api/auth/login"));
 }
+
+#[cfg(windows)]
+#[test]
+fn the_saved_token_is_not_readable_in_the_file() {
+    let p = tmp("encrypted");
+    auth::save_token(&p, "very-secret-token").unwrap();
+    assert!(!String::from_utf8_lossy(&std::fs::read(&p).unwrap()).contains("very-secret-token"));
+    assert_eq!(auth::load_token(&p).as_deref(), Some("very-secret-token"));
+}
+
+#[cfg(unix)]
+#[test]
+fn only_the_owner_can_read_the_saved_token() {
+    use std::os::unix::fs::PermissionsExt;
+    let p = tmp("private");
+    std::fs::create_dir_all(p.parent().unwrap()).unwrap();
+    // A leftover from an older version, readable by everyone.
+    std::fs::write(&p, "{}").unwrap();
+    std::fs::set_permissions(&p, std::fs::Permissions::from_mode(0o644)).unwrap();
+    auth::save_token(&p, "tok").unwrap();
+    assert_eq!(std::fs::metadata(&p).unwrap().permissions().mode() & 0o777, 0o600);
+}
+
+#[test]
+fn a_token_saved_by_an_older_version_still_works_and_is_protected() {
+    let p = tmp("older");
+    let t = jwt(&claims_json(100));
+    nk_core::cache::write_atomic(&p, json!({ "token": t }).to_string().as_bytes()).unwrap();
+    assert_eq!(auth::restore(&p, 50).unwrap().0, t);
+    let after = std::fs::read_to_string(&p).unwrap();
+    assert_eq!(after.contains(&t), !cfg!(windows));
+    assert_eq!(auth::restore(&p, 50).unwrap().0, t);
+}
+
+#[test]
+fn a_damaged_protected_token_means_signed_out() {
+    let p = tmp("damaged");
+    nk_core::cache::write_atomic(&p, br#"{"protected":"AAAA"}"#).unwrap();
+    assert_eq!(auth::load_token(&p), None);
+}

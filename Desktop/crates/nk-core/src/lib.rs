@@ -15,6 +15,7 @@ pub mod listen;
 pub mod lyrics;
 pub mod models;
 pub mod paths;
+mod protect;
 pub mod search;
 pub mod settings;
 pub mod singer;
