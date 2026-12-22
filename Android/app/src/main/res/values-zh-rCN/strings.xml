@@ -99,6 +99,7 @@
     <string name="queue_action_add_to_queue">添加到队列</string>
     <string name="queue_action_remove">移除</string>
     <string name="queue_action_reroll">重新随机队列之后</string>
+    <string name="queue_action_reorder">长按并拖动以重新排序</string>
 
     <!-- Audio effects / Equalizer -->
     <string name="equalizer_sheet_title">音效</string>

@@ -9,7 +9,7 @@ import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.gestures.detectDragGesturesAfterLongPress
+import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
@@ -38,6 +38,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Brush
 import androidx.compose.material.icons.filled.Download
 import androidx.compose.material.icons.filled.DownloadDone
+import androidx.compose.material.icons.filled.DragHandle
 import androidx.compose.material.icons.filled.Bedtime
 import androidx.compose.material.icons.filled.Equalizer
 import androidx.compose.material.icons.automirrored.filled.PlaylistAdd
@@ -82,6 +83,7 @@ import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -1192,6 +1194,14 @@ private fun QueueContent(
 ) {
     val afterSongs = afterQueue?.entries.orEmpty().take(AFTER_QUEUE_LIMIT)
     val showAfterQueue = upNext.size < AFTER_QUEUE_LIMIT && afterSongs.isNotEmpty()
+    val afterOnly = upNext.isEmpty() && showAfterQueue
+    val afterStartIndex = when {
+        showAfterQueue && afterOnly -> 0
+        showAfterQueue -> upNext.size + 1
+        else -> Int.MAX_VALUE
+    }
+    val listState = rememberLazyListState()
+    val inAfterQueue = showAfterQueue && listState.firstVisibleItemIndex >= afterStartIndex
     val rowHeightPx = with(LocalDensity.current) { 76.dp.toPx() }
 
     Column(
@@ -1239,41 +1249,65 @@ private fun QueueContent(
 
         Spacer(modifier = Modifier.height(16.dp))
 
-        // Up Next
-        Text(
-            text = stringResource(R.string.queue_label_up_next, upNext.size),
-            style = MaterialTheme.typography.titleMedium,
-            fontWeight = FontWeight.Medium,
-            color = MaterialTheme.colorScheme.onSurfaceVariant
-        )
-
-        Spacer(modifier = Modifier.height(8.dp))
-
-        if (upNext.isEmpty()) {
+        if (showAfterQueue && (afterOnly || inAfterQueue)) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text(
+                    text = stringResource(R.string.queue_label_after_queue),
+                    style = MaterialTheme.typography.titleMedium,
+                    fontWeight = FontWeight.Medium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+                IconButton(onClick = onRerollAfterQueue) {
+                    Icon(
+                        imageVector = Icons.Default.Refresh,
+                        contentDescription = stringResource(R.string.queue_action_reroll),
+                        tint = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+            }
+            Spacer(modifier = Modifier.height(8.dp))
+        } else {
+            // Up Next
             Text(
-                text = stringResource(R.string.queue_label_empty),
-                style = MaterialTheme.typography.bodyMedium,
+                text = stringResource(R.string.queue_label_up_next, upNext.size),
+                style = MaterialTheme.typography.titleMedium,
+                fontWeight = FontWeight.Medium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
-            if (showAfterQueue) {
-                Spacer(modifier = Modifier.height(8.dp))
+
+            Spacer(modifier = Modifier.height(8.dp))
+
+            if (upNext.isEmpty()) {
+                Text(
+                    text = stringResource(R.string.queue_label_empty),
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
             }
         }
 
         if (upNext.isNotEmpty() || showAfterQueue) {
             LazyColumn(
+                state = listState,
                 modifier = Modifier.height(300.dp)
             ) {
                 itemsIndexed(upNext, key = { _, entry -> "up-${entry.instanceId}" }) { index, entry ->
                     var dragAccum by remember(entry.instanceId) { mutableStateOf(0f) }
+                    val latestIndex = rememberUpdatedState(index)
+                    val latestLastIndex = rememberUpdatedState(upNext.lastIndex)
                     QueueItem(
                         song = entry.song,
                         isPlaying = false,
                         onClick = { onSongClick(entry, false) },
                         showMenu = true,
                         onAction = { action -> onQueueAction(entry, action, false) },
-                        modifier = Modifier.pointerInput(entry.instanceId, index, upNext.size) {
-                            detectDragGesturesAfterLongPress(
+                        showDragHandle = true,
+                        dragModifier = Modifier.pointerInput(entry.instanceId) {
+                            detectDragGestures(
                                 onDragStart = { dragAccum = 0f },
                                 onDragEnd = { dragAccum = 0f },
                                 onDragCancel = { dragAccum = 0f },
@@ -1282,8 +1316,9 @@ private fun QueueContent(
                                     dragAccum += amount.y
                                     val steps = (dragAccum / rowHeightPx).toInt()
                                     if (steps != 0) {
-                                        val target = (index + steps).coerceIn(0, upNext.lastIndex)
-                                        if (target != index) {
+                                        val currentIndex = latestIndex.value
+                                        val target = (currentIndex + steps).coerceIn(0, latestLastIndex.value)
+                                        if (target != currentIndex) {
                                             onQueueMove(entry.instanceId, target, false)
                                             dragAccum = 0f
                                         }
@@ -1293,40 +1328,25 @@ private fun QueueContent(
                         }
                     )
                 }
-                if (showAfterQueue) {
-                    item(key = "after-queue-header") {
+                if (showAfterQueue && !afterOnly) {
+                    item(key = "after-queue-spacer") {
                         Spacer(modifier = Modifier.height(16.dp))
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            Text(
-                                text = stringResource(R.string.queue_label_after_queue),
-                                style = MaterialTheme.typography.titleMedium,
-                                fontWeight = FontWeight.Medium,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
-                            )
-                            IconButton(onClick = onRerollAfterQueue) {
-                                Icon(
-                                    imageVector = Icons.Default.Refresh,
-                                    contentDescription = stringResource(R.string.queue_action_reroll),
-                                    tint = MaterialTheme.colorScheme.onSurfaceVariant
-                                )
-                            }
-                        }
-                        Spacer(modifier = Modifier.height(8.dp))
                     }
+                }
+                if (showAfterQueue) {
                     itemsIndexed(afterSongs, key = { _, entry -> "after-${entry.instanceId}" }) { index, entry ->
                         var dragAccum by remember(entry.instanceId) { mutableStateOf(0f) }
+                        val latestIndex = rememberUpdatedState(index)
+                        val latestLastIndex = rememberUpdatedState(afterSongs.lastIndex)
                         QueueItem(
                             song = entry.song,
                             isPlaying = false,
                             onClick = { onSongClick(entry, true) },
                             showMenu = true,
                             onAction = { action -> onQueueAction(entry, action, true) },
-                            modifier = Modifier.pointerInput(entry.instanceId, index, afterSongs.size) {
-                                detectDragGesturesAfterLongPress(
+                            showDragHandle = true,
+                            dragModifier = Modifier.pointerInput(entry.instanceId) {
+                                detectDragGestures(
                                     onDragStart = { dragAccum = 0f },
                                     onDragEnd = { dragAccum = 0f },
                                     onDragCancel = { dragAccum = 0f },
@@ -1335,8 +1355,9 @@ private fun QueueContent(
                                         dragAccum += amount.y
                                         val steps = (dragAccum / rowHeightPx).toInt()
                                         if (steps != 0) {
-                                            val target = (index + steps).coerceIn(0, afterSongs.lastIndex)
-                                            if (target != index) {
+                                            val currentIndex = latestIndex.value
+                                            val target = (currentIndex + steps).coerceIn(0, latestLastIndex.value)
+                                            if (target != currentIndex) {
                                                 onQueueMove(entry.instanceId, target, true)
                                                 dragAccum = 0f
                                             }
@@ -1493,6 +1514,8 @@ private fun QueueItem(
     onClick: (() -> Unit)? = null,
     showMenu: Boolean = false,
     onAction: ((QueueAction) -> Unit)? = null,
+    showDragHandle: Boolean = false,
+    dragModifier: Modifier = Modifier,
     modifier: Modifier = Modifier
 ) {
     Row(
@@ -1545,6 +1568,22 @@ private fun QueueItem(
                 tint = MaterialTheme.colorScheme.primary,
                 modifier = Modifier.size(24.dp)
             )
+        }
+
+        if (showDragHandle) {
+            Box(
+                modifier = Modifier
+                    .size(40.dp)
+                    .then(dragModifier),
+                contentAlignment = Alignment.Center
+            ) {
+                Icon(
+                    imageVector = Icons.Default.DragHandle,
+                    contentDescription = stringResource(R.string.queue_action_reorder),
+                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.size(24.dp)
+                )
+            }
         }
 
         if (showMenu && onAction != null) {

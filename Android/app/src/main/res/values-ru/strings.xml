@@ -99,6 +99,7 @@
     <string name="queue_action_add_to_queue">Добавить в очередь</string>
     <string name="queue_action_remove">Удалить</string>
     <string name="queue_action_reroll">Перемешать после очереди</string>
+    <string name="queue_action_reorder">Удерживайте и перетащите, чтобы изменить порядок</string>
 
     <!-- Audio effects / Equalizer -->
     <string name="equalizer_sheet_title">Звуковые эффекты</string>

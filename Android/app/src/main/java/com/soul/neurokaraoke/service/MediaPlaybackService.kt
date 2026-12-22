@@ -307,7 +307,7 @@ class MediaPlaybackService : MediaLibraryService() {
                 suppressNextShuffleResetIndex = first
                 player?.seekTo(first, 0L)
             }
-            resetPlayedShuffleCycle(first)
+            resetPlayedShuffleCycleForOrder(pending, first)
         } else {
             refreshShuffleOrder()
         }
@@ -316,6 +316,17 @@ class MediaPlaybackService : MediaLibraryService() {
     private fun resetPlayedShuffleCycle(currentIndex: Int) {
         playedShuffleIndices.clear()
         if (currentIndex != C.INDEX_UNSET) playedShuffleIndices.add(currentIndex)
+    }
+
+    /** Marks every item before and including the current position in [order] as played. */
+    private fun resetPlayedShuffleCycleForOrder(order: IntArray, currentIndex: Int) {
+        playedShuffleIndices.clear()
+        val pos = order.indexOf(currentIndex)
+        if (pos >= 0) {
+            for (i in 0..pos) playedShuffleIndices.add(order[i])
+        } else if (currentIndex != C.INDEX_UNSET) {
+            playedShuffleIndices.add(currentIndex)
+        }
     }
 
     private fun applyShuffleOrder(order: IntArray) {
@@ -468,7 +479,7 @@ class MediaPlaybackService : MediaLibraryService() {
                 if (PlaybackShuffle.isPermutation(order, p.mediaItemCount)) {
                     pendingShuffleOrder = null
                     applyShuffleOrder(order!!)
-                    resetPlayedShuffleCycle(current)
+                    resetPlayedShuffleCycleForOrder(order, current)
                 }
                 return Futures.immediateFuture(SessionResult(SessionResult.RESULT_SUCCESS))
             } else if (action == "ACTION_REPEAT") {

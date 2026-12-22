@@ -99,6 +99,7 @@
     <string name="queue_action_add_to_queue">Add to queue</string>
     <string name="queue_action_remove">Remove</string>
     <string name="queue_action_reroll">Shuffle after queue</string>
+    <string name="queue_action_reorder">Hold and drag to reorder</string>
 
     <!-- Audio effects / Equalizer -->
     <string name="equalizer_sheet_title">Audio Effects</string>
