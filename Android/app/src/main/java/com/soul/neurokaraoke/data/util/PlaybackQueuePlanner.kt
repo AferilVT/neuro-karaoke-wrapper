@@ -34,6 +34,27 @@ object PlaybackQueuePlanner {
 
     const val AFTER_QUEUE_LIMIT = 10
 
+    data class SimilarCandidates(
+        val songs: List<Song>,
+        val weights: Map<String, Int>
+    )
+
+    /**
+     * Combines similar-song lists into unique candidates with a weight equal to
+     * the number of source lists each song appears in.
+     */
+    fun mergeSimilarCandidates(similarLists: List<List<Song>>): SimilarCandidates {
+        val songsById = LinkedHashMap<String, Song>()
+        val weights = LinkedHashMap<String, Int>()
+        for (list in similarLists) {
+            for (song in list.distinctBy { it.id }) {
+                if (song.id !in songsById) songsById[song.id] = song
+                weights[song.id] = (weights[song.id] ?: 0) + 1
+            }
+        }
+        return SimilarCandidates(songsById.values.toList(), weights)
+    }
+
     fun newEntry(
         song: Song,
         idProvider: () -> String = { UUID.randomUUID().toString() }
@@ -67,7 +88,9 @@ object PlaybackQueuePlanner {
     /**
      * Appends picks while `upNextCount + buffer.size < maxTotal`.
      * [candidates] are preferred (e.g. similar songs), then [fallbackCandidates].
-     * Existing picks are kept; explicit queue picks are not re-added.
+     * When [candidateWeights] is set, preferred picks are sampled proportionally
+     * to each song's overlap count. Existing picks are kept; explicit queue picks
+     * are not re-added.
      */
     fun fillAutoplayBuffer(
         existing: AfterQueueBuffer?,
@@ -75,6 +98,7 @@ object PlaybackQueuePlanner {
         candidates: List<Song>,
         queuedSongIds: Set<String> = emptySet(),
         fallbackCandidates: List<Song> = emptyList(),
+        candidateWeights: Map<String, Int> = emptyMap(),
         maxTotal: Int = AFTER_QUEUE_LIMIT,
         random: Random = Random.Default,
         idProvider: () -> String = { UUID.randomUUID().toString() }
@@ -84,14 +108,20 @@ object PlaybackQueuePlanner {
         val entries = buffer.entries.toMutableList()
         val used = (queuedSongIds + entries.map { it.song.id }).toMutableSet()
 
-        fun appendFrom(pool: List<Song>) {
-            for (song in pool.filter { it.id !in used }.shuffled(random)) {
-                if (upNextCount + entries.size >= maxTotal) break
+        fun appendFrom(pool: List<Song>, weighted: Boolean = false) {
+            val available = pool.filter { it.id !in used }.distinctBy { it.id }.toMutableList()
+            while (upNextCount + entries.size < maxTotal && available.isNotEmpty()) {
+                val song = if (weighted) {
+                    pickWeighted(available, candidateWeights, random)
+                } else {
+                    available[random.nextInt(available.size)]
+                }
+                available.remove(song)
                 entries.add(QueueEntry(idProvider(), song))
                 used.add(song.id)
             }
         }
-        appendFrom(candidates)
+        appendFrom(candidates, weighted = candidateWeights.isNotEmpty())
         appendFrom(fallbackCandidates)
 
         // Small catalog: allow repeats rather than showing a shorter buffer.
@@ -107,6 +137,7 @@ object PlaybackQueuePlanner {
         candidates: List<Song>,
         queuedSongIds: Set<String> = emptySet(),
         fallbackCandidates: List<Song> = emptyList(),
+        candidateWeights: Map<String, Int> = emptyMap(),
         maxTotal: Int = AFTER_QUEUE_LIMIT,
         random: Random = Random.Default,
         idProvider: () -> String = { UUID.randomUUID().toString() }
@@ -116,10 +147,26 @@ object PlaybackQueuePlanner {
         candidates = candidates,
         queuedSongIds = queuedSongIds,
         fallbackCandidates = fallbackCandidates,
+        candidateWeights = candidateWeights,
         maxTotal = maxTotal,
         random = random,
         idProvider = idProvider
     )
+
+    private fun pickWeighted(
+        available: List<Song>,
+        weights: Map<String, Int>,
+        random: Random
+    ): Song {
+        val total = available.sumOf { (weights[it.id] ?: 1).coerceAtLeast(1) }
+        var roll = random.nextInt(total)
+        for (song in available) {
+            val weight = (weights[song.id] ?: 1).coerceAtLeast(1)
+            if (roll < weight) return song
+            roll -= weight
+        }
+        return available.last()
+    }
 
     fun moveEntry(entries: List<QueueEntry>, instanceId: String, toIndex: Int): List<QueueEntry> {
         if (entries.isEmpty()) return entries

@@ -180,6 +180,46 @@ class PlaybackQueuePlannerTest {
     }
 
     @Test
+    fun mergeSimilarCandidatesWeightsOverlapAcrossSourceLists() {
+        val shared = song("shared")
+        val a = song("a")
+        val b = song("b")
+        val merged = PlaybackQueuePlanner.mergeSimilarCandidates(
+            listOf(
+                listOf(shared, a, shared),
+                listOf(shared, b),
+                listOf(shared, a)
+            )
+        )
+        assertEquals(3, merged.songs.size)
+        assertEquals(3, merged.weights["shared"])
+        assertEquals(2, merged.weights["a"])
+        assertEquals(1, merged.weights["b"])
+    }
+
+    @Test
+    fun weightedAutoplayPicksHigherOverlapSongsMoreOften() {
+        val shared = song("shared")
+        val rare = song("rare")
+        var sharedPicks = 0
+        var rarePicks = 0
+        for (seed in 0 until 100) {
+            val buffer = PlaybackQueuePlanner.fillAutoplayBuffer(
+                existing = null,
+                upNextCount = 9,
+                candidates = listOf(shared, rare),
+                candidateWeights = mapOf("shared" to 9, "rare" to 1),
+                maxTotal = 10,
+                random = Random(seed),
+                idProvider = counter()
+            )
+            assertEquals(1, buffer.entries.size)
+            if (buffer.entries[0].song.id == "shared") sharedPicks++ else rarePicks++
+        }
+        assertTrue(sharedPicks > rarePicks)
+    }
+
+    @Test
     fun queueEndActionCoversModes() {
         assertEquals(QueueEndAction.REPEAT_CURRENT, PlaybackQueuePlanner.queueEndAction(true, false, true))
         assertEquals(QueueEndAction.WRAP_CYCLE, PlaybackQueuePlanner.queueEndAction(false, true, true))

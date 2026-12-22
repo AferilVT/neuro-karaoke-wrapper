@@ -146,6 +146,7 @@ class PlayerViewModel(
     private var pendingShuffleOrderSent = false
     private var pendingAppliedShuffleOrder: List<Int>? = null
     private var queueDirty = false
+    private var pendingAutoplayReroll = false
     private val similarSongsCache = object : LinkedHashMap<String, List<Song>>(16, 0.75f, true) {
         override fun removeEldestEntry(
             eldest: MutableMap.MutableEntry<String, List<Song>>
@@ -660,9 +661,14 @@ class PlayerViewModel(
         val upNextCount = state.upNext.size
 
         if (state.repeatMode == RepeatMode.OFF && SettingsRepository.autoPlay.value) {
-            refreshAutoplayAfterQueue(state, upNextCount)
+            if (pendingAutoplayReroll) {
+                if (rerollAutoplayBufferNow(state)) pendingAutoplayReroll = false
+            } else {
+                refreshAutoplayAfterQueue(state, upNextCount)
+            }
             return
         }
+        pendingAutoplayReroll = false
 
         if (state.repeatMode != RepeatMode.ALL) {
             clearAfterQueue()
@@ -701,32 +707,81 @@ class PlayerViewModel(
     }
 
     /**
-     * Autoplay keeps existing picks and, when there is room, prefers similar songs
-     * for the current track before falling back to the full catalog.
+     * Autoplay keeps existing picks and, when there is room, fills from candidates
+     * weighted by how many current/upcoming queue songs list them as similar.
      */
     private fun refreshAutoplayAfterQueue(state: PlayerUiState, upNextCount: Int) {
-        val currentSongId = state.currentSong?.id
-        val similarSongs = currentSongId?.let { similarSongsCache[it] }
-        if (currentSongId != null && similarSongs == null) loadSimilarSongs(currentSongId)
+        val existing = state.afterQueue?.takeIf { it.mode == AfterQueueMode.AUTOPLAY }
+        val freeSlots = AFTER_QUEUE_LIMIT - upNextCount - (existing?.entries?.size ?: 0)
+        if (freeSlots <= 0) return
+
+        val sourceIds = autoplaySourceSongIds(state)
+        val similarReady = ensureAutoplaySimilarLoaded(sourceIds)
         if (state.allSongs.isEmpty() && !state.allSongsLoaded && !state.isLoadingAllSongs) {
             loadAllSongs()
         }
-        if (currentSongId != null && similarSongs == null) return
-        if (similarSongs.isNullOrEmpty() && state.allSongs.isEmpty()) return
+        if (!similarReady) return
 
-        val existing = state.afterQueue?.takeIf { it.mode == AfterQueueMode.AUTOPLAY }
+        val merged = mergedAutoplaySimilarCandidates(sourceIds)
+        if (merged.songs.isEmpty() && state.allSongs.isEmpty()) return
+
         val updated = PlaybackQueuePlanner.fillAutoplayBuffer(
             existing = existing,
             upNextCount = upNextCount,
-            candidates = similarSongs.orEmpty(),
+            candidates = merged.songs,
             queuedSongIds = state.queue.map { it.song.id }.toSet(),
-            fallbackCandidates = state.allSongs
+            fallbackCandidates = state.allSongs,
+            candidateWeights = merged.weights
         )
         if (updated.entries.isEmpty()) {
             clearAfterQueue()
         } else if (updated != state.afterQueue) {
             _uiState.value = _uiState.value.copy(afterQueue = updated)
         }
+    }
+
+    private fun autoplaySourceSongIds(state: PlayerUiState): List<String> = buildList {
+        state.currentSong?.id?.let { add(it) }
+        state.upNext.forEach { add(it.song.id) }
+    }.distinct()
+
+    private fun ensureAutoplaySimilarLoaded(sourceIds: List<String>): Boolean {
+        var ready = true
+        for (songId in sourceIds) {
+            if (similarSongsCache.containsKey(songId)) continue
+            loadSimilarSongs(songId)
+            if (!similarSongsCache.containsKey(songId)) ready = false
+        }
+        return ready
+    }
+
+    private fun mergedAutoplaySimilarCandidates(
+        sourceIds: List<String>
+    ): PlaybackQueuePlanner.SimilarCandidates =
+        PlaybackQueuePlanner.mergeSimilarCandidates(
+            sourceIds.map { similarSongsCache[it].orEmpty() }
+        )
+
+    private fun rerollAutoplayBufferNow(state: PlayerUiState): Boolean {
+        val sourceIds = autoplaySourceSongIds(state)
+        val similarReady = ensureAutoplaySimilarLoaded(sourceIds)
+        if (state.allSongs.isEmpty() && !state.allSongsLoaded && !state.isLoadingAllSongs) {
+            loadAllSongs()
+        }
+        if (!similarReady) return false
+
+        val merged = mergedAutoplaySimilarCandidates(sourceIds)
+        if (merged.songs.isEmpty() && state.allSongs.isEmpty()) return false
+
+        _uiState.value = state.copy(
+            afterQueue = PlaybackQueuePlanner.rerollAutoplayBuffer(
+                candidates = merged.songs,
+                queuedSongIds = state.queue.map { it.song.id }.toSet(),
+                fallbackCandidates = state.allSongs,
+                candidateWeights = merged.weights
+            )
+        )
+        return true
     }
 
     private fun loadSimilarSongs(songId: String) {
@@ -743,7 +798,8 @@ class PlayerViewModel(
             val state = _uiState.value
             if (state.repeatMode == RepeatMode.OFF &&
                 SettingsRepository.autoPlay.value &&
-                state.currentSong?.id == songId
+                state.currentSong != null &&
+                autoplaySourceSongIds(state).all { similarSongsCache.containsKey(it) }
             ) {
                 refreshAfterQueue(force = true)
             }
@@ -1751,28 +1807,7 @@ class PlayerViewModel(
         val buffer = state.afterQueue ?: return
         when (buffer.mode) {
             AfterQueueMode.AUTOPLAY -> {
-                val currentSongId = state.currentSong?.id
-                val similarSongs = currentSongId?.let { similarSongsCache[it] }
-                if (currentSongId != null && similarSongs == null) {
-                    clearAfterQueue()
-                    loadSimilarSongs(currentSongId)
-                    if (state.allSongs.isEmpty() && !state.allSongsLoaded && !state.isLoadingAllSongs) {
-                        loadAllSongs()
-                    }
-                    return
-                }
-                if (similarSongs.isNullOrEmpty() && state.allSongs.isEmpty()) {
-                    clearAfterQueue()
-                    if (!state.allSongsLoaded && !state.isLoadingAllSongs) loadAllSongs()
-                    return
-                }
-                _uiState.value = state.copy(
-                    afterQueue = PlaybackQueuePlanner.rerollAutoplayBuffer(
-                        candidates = similarSongs.orEmpty(),
-                        queuedSongIds = state.queue.map { it.song.id }.toSet(),
-                        fallbackCandidates = state.allSongs
-                    )
-                )
+                pendingAutoplayReroll = !rerollAutoplayBufferNow(state)
             }
             AfterQueueMode.REPEAT_CYCLE_SHUFFLED,
             AfterQueueMode.REPEAT_CYCLE -> refreshAfterQueue(force = true)
