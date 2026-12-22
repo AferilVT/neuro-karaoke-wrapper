@@ -9,6 +9,7 @@ import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.detectDragGesturesAfterLongPress
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
@@ -58,6 +59,8 @@ import androidx.compose.material.icons.filled.SkipPrevious
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.FilterChipDefaults
@@ -84,8 +87,10 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextDecoration
@@ -99,13 +104,15 @@ import com.soul.neurokaraoke.data.LyricsCache
 import com.soul.neurokaraoke.data.api.LyricsApi
 import com.soul.neurokaraoke.data.api.NeuroKaraokeApi
 import com.soul.neurokaraoke.data.model.Song
+import com.soul.neurokaraoke.data.util.AfterQueueBuffer
+import com.soul.neurokaraoke.data.util.QueueEntry
 import com.soul.neurokaraoke.ui.theme.NeonTheme
 import com.soul.neurokaraoke.ui.theme.CyberLabelStyle
 import com.soul.neurokaraoke.ui.theme.gradientBorder
 import com.soul.neurokaraoke.ui.theme.pulsingGlow
 import com.soul.neurokaraoke.viewmodel.AFTER_QUEUE_LIMIT
-import com.soul.neurokaraoke.viewmodel.AfterQueuePreview
 import com.soul.neurokaraoke.viewmodel.PlaybackProgress
+import com.soul.neurokaraoke.viewmodel.QueueAction
 import com.soul.neurokaraoke.viewmodel.RepeatMode
 import androidx.compose.ui.res.stringResource
 import com.soul.neurokaraoke.R
@@ -122,8 +129,8 @@ fun PlayerScreen(
     playbackProgressFlow: StateFlow<PlaybackProgress>? = null,
     isShuffleEnabled: Boolean = false,
     repeatMode: RepeatMode = RepeatMode.OFF,
-    queue: List<Song> = emptyList(),
-    afterQueue: AfterQueuePreview? = null,
+    upNext: List<QueueEntry> = emptyList(),
+    afterQueue: AfterQueueBuffer? = null,
     onPlayPauseClick: () -> Unit,
     onPreviousClick: () -> Unit,
     onNextClick: () -> Unit,
@@ -131,7 +138,10 @@ fun PlayerScreen(
     onShuffleClick: () -> Unit = {},
     onRepeatClick: () -> Unit = {},
     onCollapseClick: () -> Unit,
-    onQueueSongClick: (String) -> Unit = {},
+    onQueueSongClick: (QueueEntry, Boolean) -> Unit = { _, _ -> },
+    onQueueAction: (QueueEntry, QueueAction, Boolean) -> Unit = { _, _, _ -> },
+    onQueueMove: (String, Int, Boolean) -> Unit = { _, _, _ -> },
+    onRerollAfterQueue: () -> Unit = {},
     isDownloaded: Boolean = false,
     downloadProgress: Float? = null,
     onDownloadClick: () -> Unit = {},
@@ -629,12 +639,15 @@ fun PlayerScreen(
         ) {
             QueueContent(
                 currentSong = song,
-                queue = queue,
+                upNext = upNext,
                 afterQueue = afterQueue,
-                onSongClick = { songId ->
-                    onQueueSongClick(songId)
+                onSongClick = { entry, fromAfter ->
+                    onQueueSongClick(entry, fromAfter)
                     showQueue = false
                 },
+                onQueueAction = onQueueAction,
+                onQueueMove = onQueueMove,
+                onRerollAfterQueue = onRerollAfterQueue,
                 onClose = { showQueue = false }
             )
         }
@@ -1169,19 +1182,17 @@ private fun LyricsContent(
 @Composable
 private fun QueueContent(
     currentSong: Song,
-    queue: List<Song>,
-    afterQueue: AfterQueuePreview?,
-    onSongClick: (String) -> Unit,
+    upNext: List<QueueEntry>,
+    afterQueue: AfterQueueBuffer?,
+    onSongClick: (QueueEntry, Boolean) -> Unit,
+    onQueueAction: (QueueEntry, QueueAction, Boolean) -> Unit,
+    onQueueMove: (String, Int, Boolean) -> Unit,
+    onRerollAfterQueue: () -> Unit,
     onClose: () -> Unit
 ) {
-    val currentIndex = queue.indexOfFirst { it.id == currentSong.id }
-    val upNext = if (currentIndex >= 0 && currentIndex < queue.size - 1) {
-        queue.subList(currentIndex + 1, queue.size)
-    } else {
-        emptyList()
-    }
-    val afterSongs = afterQueue?.songs.orEmpty().take(AFTER_QUEUE_LIMIT)
+    val afterSongs = afterQueue?.entries.orEmpty().take(AFTER_QUEUE_LIMIT)
     val showAfterQueue = upNext.size < AFTER_QUEUE_LIMIT && afterSongs.isNotEmpty()
+    val rowHeightPx = with(LocalDensity.current) { 76.dp.toPx() }
 
     Column(
         modifier = Modifier
@@ -1223,7 +1234,7 @@ private fun QueueContent(
         QueueItem(
             song = currentSong,
             isPlaying = true,
-            onClick = { }
+            onClick = null
         )
 
         Spacer(modifier = Modifier.height(16.dp))
@@ -1253,29 +1264,86 @@ private fun QueueContent(
             LazyColumn(
                 modifier = Modifier.height(300.dp)
             ) {
-                items(upNext, key = { "up-${it.id}" }) { song ->
+                itemsIndexed(upNext, key = { _, entry -> "up-${entry.instanceId}" }) { index, entry ->
+                    var dragAccum by remember(entry.instanceId) { mutableStateOf(0f) }
                     QueueItem(
-                        song = song,
+                        song = entry.song,
                         isPlaying = false,
-                        onClick = { onSongClick(song.id) }
+                        onClick = { onSongClick(entry, false) },
+                        showMenu = true,
+                        onAction = { action -> onQueueAction(entry, action, false) },
+                        modifier = Modifier.pointerInput(entry.instanceId, index, upNext.size) {
+                            detectDragGesturesAfterLongPress(
+                                onDragStart = { dragAccum = 0f },
+                                onDragEnd = { dragAccum = 0f },
+                                onDragCancel = { dragAccum = 0f },
+                                onDrag = { change, amount ->
+                                    change.consume()
+                                    dragAccum += amount.y
+                                    val steps = (dragAccum / rowHeightPx).toInt()
+                                    if (steps != 0) {
+                                        val target = (index + steps).coerceIn(0, upNext.lastIndex)
+                                        if (target != index) {
+                                            onQueueMove(entry.instanceId, target, false)
+                                            dragAccum = 0f
+                                        }
+                                    }
+                                }
+                            )
+                        }
                     )
                 }
                 if (showAfterQueue) {
                     item(key = "after-queue-header") {
                         Spacer(modifier = Modifier.height(16.dp))
-                        Text(
-                            text = stringResource(R.string.queue_label_after_queue),
-                            style = MaterialTheme.typography.titleMedium,
-                            fontWeight = FontWeight.Medium,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Text(
+                                text = stringResource(R.string.queue_label_after_queue),
+                                style = MaterialTheme.typography.titleMedium,
+                                fontWeight = FontWeight.Medium,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                            IconButton(onClick = onRerollAfterQueue) {
+                                Icon(
+                                    imageVector = Icons.Default.Refresh,
+                                    contentDescription = stringResource(R.string.queue_action_reroll),
+                                    tint = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            }
+                        }
                         Spacer(modifier = Modifier.height(8.dp))
                     }
-                    items(afterSongs, key = { "after-${it.id}" }) { song ->
+                    itemsIndexed(afterSongs, key = { _, entry -> "after-${entry.instanceId}" }) { index, entry ->
+                        var dragAccum by remember(entry.instanceId) { mutableStateOf(0f) }
                         QueueItem(
-                            song = song,
+                            song = entry.song,
                             isPlaying = false,
-                            onClick = null
+                            onClick = { onSongClick(entry, true) },
+                            showMenu = true,
+                            onAction = { action -> onQueueAction(entry, action, true) },
+                            modifier = Modifier.pointerInput(entry.instanceId, index, afterSongs.size) {
+                                detectDragGesturesAfterLongPress(
+                                    onDragStart = { dragAccum = 0f },
+                                    onDragEnd = { dragAccum = 0f },
+                                    onDragCancel = { dragAccum = 0f },
+                                    onDrag = { change, amount ->
+                                        change.consume()
+                                        dragAccum += amount.y
+                                        val steps = (dragAccum / rowHeightPx).toInt()
+                                        if (steps != 0) {
+                                            val target = (index + steps).coerceIn(0, afterSongs.lastIndex)
+                                            if (target != index) {
+                                                onQueueMove(entry.instanceId, target, true)
+                                                dragAccum = 0f
+                                            }
+                                        }
+                                    }
+                                )
+                            }
                         )
                     }
                 }
@@ -1422,10 +1490,13 @@ private fun PlayerImmersiveLyricsSheet(
 private fun QueueItem(
     song: Song,
     isPlaying: Boolean,
-    onClick: (() -> Unit)? = null
+    onClick: (() -> Unit)? = null,
+    showMenu: Boolean = false,
+    onAction: ((QueueAction) -> Unit)? = null,
+    modifier: Modifier = Modifier
 ) {
     Row(
-        modifier = Modifier
+        modifier = modifier
             .fillMaxWidth()
             .clip(RoundedCornerShape(8.dp))
             .then(if (onClick != null) Modifier.clickable(onClick = onClick) else Modifier)
@@ -1474,6 +1545,41 @@ private fun QueueItem(
                 tint = MaterialTheme.colorScheme.primary,
                 modifier = Modifier.size(24.dp)
             )
+        }
+
+        if (showMenu && onAction != null) {
+            var menuExpanded by remember { mutableStateOf(false) }
+            Box {
+                IconButton(
+                    onClick = { menuExpanded = true },
+                    modifier = Modifier.size(36.dp)
+                ) {
+                    Icon(
+                        imageVector = Icons.Default.MoreVert,
+                        contentDescription = stringResource(R.string.queue_action_menu),
+                        tint = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+                DropdownMenu(
+                    expanded = menuExpanded,
+                    onDismissRequest = { menuExpanded = false }
+                ) {
+                    listOf(
+                        QueueAction.PLAY_NOW to R.string.queue_action_play_now,
+                        QueueAction.PLAY_NEXT to R.string.queue_action_play_next,
+                        QueueAction.ADD_TO_QUEUE to R.string.queue_action_add_to_queue,
+                        QueueAction.REMOVE to R.string.queue_action_remove
+                    ).forEach { (action, label) ->
+                        DropdownMenuItem(
+                            text = { Text(stringResource(label)) },
+                            onClick = {
+                                menuExpanded = false
+                                onAction(action)
+                            }
+                        )
+                    }
+                }
+            }
         }
     }
 

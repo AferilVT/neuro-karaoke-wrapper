@@ -90,9 +90,16 @@ object PlaybackQueueStore {
     }
 }
 
+const val EXTRA_SONG_ID = "com.soul.neurokaraoke.SONG_ID"
+
+/** The real catalog song ID of a queue media item, even when its mediaId is a unique occurrence ID. */
+fun mediaItemSongId(mediaItem: MediaItem?): String? =
+    mediaItem?.mediaMetadata?.extras?.getString(EXTRA_SONG_ID) ?: mediaItem?.mediaId
+
 /** Playable queue item for the phone player (URI + notification / Auto metadata). */
-fun Song.toQueueMediaItem(): MediaItem {
+fun Song.toQueueMediaItem(instanceId: String = id): MediaItem {
     val extras = android.os.Bundle()
+    extras.putString(EXTRA_SONG_ID, id)
     extras.putBoolean("androidx.media3.session.MediaSession.EXTRA_KEY_QUEUE_SUPPORTED", true)
     extras.putInt("androidx.media3.session.MediaSession.EXTRA_KEY_QUEUE_SUPPORTED", 1)
     extras.putBoolean("androidx.media.utils.Extras.SLOT_RESERVATION_QUEUE", true)
@@ -102,7 +109,7 @@ fun Song.toQueueMediaItem(): MediaItem {
 
     return MediaItem.Builder()
         .setUri(audioUrl)
-        .setMediaId(id)
+        .setMediaId(instanceId)
         .setMediaMetadata(
             MediaMetadata.Builder()
                 .setTitle(title)

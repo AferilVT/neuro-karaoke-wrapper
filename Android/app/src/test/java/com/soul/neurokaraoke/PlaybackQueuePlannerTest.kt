@@ -1,0 +1,115 @@
+package com.soul.neurokaraoke
+
+import com.soul.neurokaraoke.data.model.Song
+import com.soul.neurokaraoke.data.util.AfterQueueMode
+import com.soul.neurokaraoke.data.util.PlaybackQueuePlanner
+import com.soul.neurokaraoke.data.util.QueueEndAction
+import kotlin.random.Random
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+class PlaybackQueuePlannerTest {
+
+    private fun song(id: String) = Song(id = id, title = id, artist = "A", coverUrl = "")
+
+    private fun counter(): () -> String {
+        var next = 0
+        return { "e${next++}" }
+    }
+
+    @Test
+    fun entriesForDuplicatesGetDistinctInstanceIds() {
+        val entries = PlaybackQueuePlanner.entriesFor(
+            listOf(song("a"), song("a"), song("b")),
+            counter()
+        )
+        assertEquals(listOf("e0", "e1", "e2"), entries.map { it.instanceId })
+        assertEquals(listOf("a", "a", "b"), entries.map { it.song.id })
+    }
+
+    @Test
+    fun repeatCycleBufferUsesValidShuffleOrder() {
+        val queue = PlaybackQueuePlanner.entriesFor(listOf(song("a"), song("b"), song("c")), counter())
+        val buffer = PlaybackQueuePlanner.repeatCycleBuffer(queue, listOf(2, 0, 1))
+        assertEquals(AfterQueueMode.REPEAT_CYCLE_SHUFFLED, buffer.mode)
+        assertEquals(listOf("c", "a", "b"), buffer.entries.map { it.song.id })
+        assertEquals(listOf(2, 0, 1), buffer.shuffleOrder)
+
+        val plain = PlaybackQueuePlanner.repeatCycleBuffer(queue, listOf(0, 0, 1))
+        assertEquals(AfterQueueMode.REPEAT_CYCLE, plain.mode)
+        assertNull(plain.shuffleOrder)
+    }
+
+    @Test
+    fun autoplayFillRespectsInvariantAndKeepsExistingPicks() {
+        val existing = PlaybackQueuePlanner.fillAutoplayBuffer(
+            existing = null,
+            upNextCount = 3,
+            candidates = (1..20).map { song("s$it") },
+            random = Random(1),
+            idProvider = counter()
+        )
+        assertEquals(7, existing.entries.size)
+        assertEquals(AfterQueueMode.AUTOPLAY, existing.mode)
+
+        // Queue grows: existing picks must stay untouched.
+        val grown = PlaybackQueuePlanner.fillAutoplayBuffer(
+            existing = existing,
+            upNextCount = 5,
+            candidates = (1..20).map { song("s$it") },
+            random = Random(1),
+            idProvider = counter()
+        )
+        assertEquals(existing.entries, grown.entries)
+        assertEquals(12, 5 + grown.entries.size)
+    }
+
+    @Test
+    fun autoplayFillFillsToTotalAndExcludesQueuedSongs() {
+        val queued = setOf("s1", "s2")
+        val buffer = PlaybackQueuePlanner.fillAutoplayBuffer(
+            existing = null,
+            upNextCount = 4,
+            candidates = (1..6).map { song("s$it") },
+            queuedSongIds = queued,
+            random = Random(2),
+            idProvider = counter()
+        )
+        assertEquals(10, 4 + buffer.entries.size)
+        assertTrue(buffer.entries.none { it.song.id in queued })
+        assertEquals(6, buffer.entries.map { it.instanceId }.toSet().size)
+
+        val full = PlaybackQueuePlanner.fillAutoplayBuffer(
+            existing = null,
+            upNextCount = 0,
+            candidates = (1..20).map { song("s$it") },
+            random = Random(3),
+            idProvider = counter()
+        )
+        assertEquals(10, full.entries.size)
+    }
+
+    @Test
+    fun moveAndRemoveTargetInstanceIds() {
+        val entries = PlaybackQueuePlanner.entriesFor(
+            listOf(song("a"), song("a"), song("b")),
+            counter()
+        )
+        val moved = PlaybackQueuePlanner.moveEntry(entries, "e0", 2)
+        assertEquals(listOf("e1", "e2", "e0"), moved.map { it.instanceId })
+        val removed = PlaybackQueuePlanner.removeEntry(moved, "e1")
+        assertEquals(listOf("e2", "e0"), removed.map { it.instanceId })
+        assertNotNull(removed)
+    }
+
+    @Test
+    fun queueEndActionCoversModes() {
+        assertEquals(QueueEndAction.REPEAT_CURRENT, PlaybackQueuePlanner.queueEndAction(true, false, true, true))
+        assertEquals(QueueEndAction.WRAP_CYCLE, PlaybackQueuePlanner.queueEndAction(false, true, true, true))
+        assertEquals(QueueEndAction.ACTIVATE_AUTOPLAY, PlaybackQueuePlanner.queueEndAction(false, false, true, true))
+        assertEquals(QueueEndAction.STOP, PlaybackQueuePlanner.queueEndAction(false, false, false, false))
+    }
+}

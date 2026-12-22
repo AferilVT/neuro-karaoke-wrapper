@@ -93,6 +93,12 @@
     <string name="queue_label_empty">В очереди больше нет песен</string>
     <string name="queue_label_after_queue">После очереди</string>
     <string name="queue_content_description_playing">Воспроизводится</string>
+    <string name="queue_action_menu">Действия с очередью</string>
+    <string name="queue_action_play_now">Воспроизвести сейчас</string>
+    <string name="queue_action_play_next">Воспроизвести следующим</string>
+    <string name="queue_action_add_to_queue">Добавить в очередь</string>
+    <string name="queue_action_remove">Удалить</string>
+    <string name="queue_action_reroll">Перемешать после очереди</string>
 
     <!-- Audio effects / Equalizer -->
     <string name="equalizer_sheet_title">Звуковые эффекты</string>

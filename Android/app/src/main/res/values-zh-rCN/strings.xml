@@ -93,6 +93,12 @@
     <string name="queue_label_empty">队列中没有更多歌曲</string>
     <string name="queue_label_after_queue">队列之后</string>
     <string name="queue_content_description_playing">播放中</string>
+    <string name="queue_action_menu">队列选项</string>
+    <string name="queue_action_play_now">立即播放</string>
+    <string name="queue_action_play_next">下一首播放</string>
+    <string name="queue_action_add_to_queue">添加到队列</string>
+    <string name="queue_action_remove">移除</string>
+    <string name="queue_action_reroll">重新随机队列之后</string>
 
     <!-- Audio effects / Equalizer -->
     <string name="equalizer_sheet_title">音效</string>
