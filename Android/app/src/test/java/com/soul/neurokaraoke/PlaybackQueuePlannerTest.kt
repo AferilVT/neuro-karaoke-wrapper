@@ -108,36 +108,37 @@ class PlaybackQueuePlannerTest {
             upNextCount = 0,
             candidates = similar,
             fallbackCandidates = fallback,
-            seedSongId = "seed-song",
             random = Random(1),
             idProvider = counter()
         )
         assertEquals(10, buffer.entries.size)
         assertTrue(buffer.entries.take(3).all { it.song.id.startsWith("similar") })
         assertTrue(buffer.entries.drop(3).all { it.song.id.startsWith("fallback") })
-        assertEquals("seed-song", buffer.seedSongId)
     }
 
     @Test
-    fun autoplayFillKeepsSeedWhenTopUpUsesExistingBuffer() {
+    fun autoplayFillKeepsExistingPicksAndTopsUpWithNewCandidates() {
         val initial = PlaybackQueuePlanner.fillAutoplayBuffer(
             existing = null,
-            upNextCount = 8,
+            upNextCount = 3,
             candidates = listOf(song("a"), song("b")),
-            seedSongId = "seed-song",
+            maxTotal = 5,
             random = Random(1),
             idProvider = counter()
         )
+        assertEquals(2, initial.entries.size)
+
         val toppedUp = PlaybackQueuePlanner.fillAutoplayBuffer(
             existing = initial,
-            upNextCount = 9,
-            candidates = emptyList(),
-            seedSongId = null,
+            upNextCount = 2,
+            candidates = listOf(song("new1"), song("new2")),
+            maxTotal = 5,
             random = Random(1),
             idProvider = counter()
         )
-        assertEquals(initial.entries, toppedUp.entries)
-        assertEquals("seed-song", toppedUp.seedSongId)
+        assertEquals(3, toppedUp.entries.size)
+        assertEquals(initial.entries, toppedUp.entries.take(2))
+        assertTrue(toppedUp.entries[2].song.id in setOf("new1", "new2"))
     }
 
     @Test

@@ -19,8 +19,7 @@ enum class AfterQueueMode {
 data class AfterQueueBuffer(
     val mode: AfterQueueMode,
     val entries: List<QueueEntry>,
-    val shuffleOrder: List<Int>? = null,
-    val seedSongId: String? = null
+    val shuffleOrder: List<Int>? = null
 )
 
 enum class QueueEndAction {
@@ -76,7 +75,6 @@ object PlaybackQueuePlanner {
         candidates: List<Song>,
         queuedSongIds: Set<String> = emptySet(),
         fallbackCandidates: List<Song> = emptyList(),
-        seedSongId: String? = null,
         maxTotal: Int = AFTER_QUEUE_LIMIT,
         random: Random = Random.Default,
         idProvider: () -> String = { UUID.randomUUID().toString() }
@@ -102,18 +100,13 @@ object PlaybackQueuePlanner {
         while (upNextCount + entries.size < maxTotal && repeatPool.isNotEmpty()) {
             entries.add(QueueEntry(idProvider(), repeatPool[random.nextInt(repeatPool.size)]))
         }
-        return AfterQueueBuffer(
-            mode = AfterQueueMode.AUTOPLAY,
-            entries = entries,
-            seedSongId = seedSongId ?: buffer.seedSongId
-        )
+        return AfterQueueBuffer(AfterQueueMode.AUTOPLAY, entries)
     }
 
     fun rerollAutoplayBuffer(
         candidates: List<Song>,
         queuedSongIds: Set<String> = emptySet(),
         fallbackCandidates: List<Song> = emptyList(),
-        seedSongId: String? = null,
         maxTotal: Int = AFTER_QUEUE_LIMIT,
         random: Random = Random.Default,
         idProvider: () -> String = { UUID.randomUUID().toString() }
@@ -123,7 +116,6 @@ object PlaybackQueuePlanner {
         candidates = candidates,
         queuedSongIds = queuedSongIds,
         fallbackCandidates = fallbackCandidates,
-        seedSongId = seedSongId,
         maxTotal = maxTotal,
         random = random,
         idProvider = idProvider
