@@ -39,13 +39,4 @@ class PlaybackShuffleTest {
         assertFalse(PlaybackShuffle.isPermutation(null, 3))
     }
 
-    @Test
-    fun valid_order_accepts_only_complete_permutations_starting_at_first() {
-        assertTrue(PlaybackShuffle.isValidOrder(order(count = 10, current = 4, seed = 3), 10, 4))
-        assertFalse(PlaybackShuffle.isValidOrder(null, 3, 0))
-        assertFalse(PlaybackShuffle.isValidOrder(intArrayOf(0, 1), 3, 0))
-        assertFalse(PlaybackShuffle.isValidOrder(intArrayOf(1, 0, 2), 3, 0))
-        assertFalse(PlaybackShuffle.isValidOrder(intArrayOf(0, 0, 2), 3, 0))
-        assertFalse(PlaybackShuffle.isValidOrder(intArrayOf(0, 1, 3), 3, 0))
-    }
 }

@@ -130,12 +130,10 @@ object PlaybackQueuePlanner {
     fun queueEndAction(
         repeatOne: Boolean,
         repeatAll: Boolean,
-        autoPlay: Boolean,
-        hasAutoplayBuffer: Boolean
+        autoPlay: Boolean
     ): QueueEndAction = when {
         repeatOne -> QueueEndAction.REPEAT_CURRENT
         repeatAll -> QueueEndAction.WRAP_CYCLE
-        autoPlay && hasAutoplayBuffer -> QueueEndAction.ACTIVATE_AUTOPLAY
         autoPlay -> QueueEndAction.ACTIVATE_AUTOPLAY
         else -> QueueEndAction.STOP
     }

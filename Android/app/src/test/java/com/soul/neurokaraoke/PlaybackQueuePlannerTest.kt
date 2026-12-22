@@ -44,6 +44,18 @@ class PlaybackQueuePlannerTest {
     }
 
     @Test
+    fun repeatCycleBufferCoversEveryQueueEntry() {
+        val queue = PlaybackQueuePlanner.entriesFor(
+            listOf(song("a"), song("a"), song("b")),
+            counter()
+        )
+        val buffer = PlaybackQueuePlanner.repeatCycleBuffer(queue, listOf(1, 2, 0))
+        assertEquals(3, buffer.entries.size)
+        assertEquals(queue.toSet(), buffer.entries.toSet())
+        assertEquals(listOf("e1", "e2", "e0"), buffer.entries.map { it.instanceId })
+    }
+
+    @Test
     fun autoplayFillRespectsInvariantAndKeepsExistingPicks() {
         val existing = PlaybackQueuePlanner.fillAutoplayBuffer(
             existing = null,
@@ -65,6 +77,26 @@ class PlaybackQueuePlannerTest {
         )
         assertEquals(existing.entries, grown.entries)
         assertEquals(12, 5 + grown.entries.size)
+    }
+
+    @Test
+    fun autoplayFillKeepsExistingPicksWhenQueueExceedsLimit() {
+        val existing = PlaybackQueuePlanner.fillAutoplayBuffer(
+            existing = null,
+            upNextCount = 4,
+            candidates = (1..20).map { song("s$it") },
+            random = Random(1),
+            idProvider = counter()
+        )
+        val beyondLimit = PlaybackQueuePlanner.fillAutoplayBuffer(
+            existing = existing,
+            upNextCount = 12,
+            candidates = (1..20).map { song("s$it") },
+            random = Random(1),
+            idProvider = counter()
+        )
+        assertEquals(existing.entries, beyondLimit.entries)
+        assertEquals(AfterQueueMode.AUTOPLAY, beyondLimit.mode)
     }
 
     @Test
@@ -107,9 +139,9 @@ class PlaybackQueuePlannerTest {
 
     @Test
     fun queueEndActionCoversModes() {
-        assertEquals(QueueEndAction.REPEAT_CURRENT, PlaybackQueuePlanner.queueEndAction(true, false, true, true))
-        assertEquals(QueueEndAction.WRAP_CYCLE, PlaybackQueuePlanner.queueEndAction(false, true, true, true))
-        assertEquals(QueueEndAction.ACTIVATE_AUTOPLAY, PlaybackQueuePlanner.queueEndAction(false, false, true, true))
-        assertEquals(QueueEndAction.STOP, PlaybackQueuePlanner.queueEndAction(false, false, false, false))
+        assertEquals(QueueEndAction.REPEAT_CURRENT, PlaybackQueuePlanner.queueEndAction(true, false, true))
+        assertEquals(QueueEndAction.WRAP_CYCLE, PlaybackQueuePlanner.queueEndAction(false, true, true))
+        assertEquals(QueueEndAction.ACTIVATE_AUTOPLAY, PlaybackQueuePlanner.queueEndAction(false, false, true))
+        assertEquals(QueueEndAction.STOP, PlaybackQueuePlanner.queueEndAction(false, false, false))
     }
 }

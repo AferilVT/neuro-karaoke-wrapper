@@ -17,6 +17,7 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.gestures.scrollBy
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyItemScope
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
@@ -1213,6 +1214,12 @@ private fun LyricsContent(
     }
 }
 
+private const val QUEUE_UP_PREFIX = "up-"
+private const val QUEUE_AFTER_PREFIX = "after-"
+private const val QUEUE_AFTER_HEADER_KEY = "queue-after-header"
+private const val QUEUE_DROP_PLACEHOLDER_KEY = "queue-drop-placeholder"
+private val QueueRowHeight = 76.dp
+
 private data class QueueDragState(
     val entryId: String,
     val song: Song,
@@ -1244,7 +1251,7 @@ private fun QueueContent(
     val listState = rememberLazyListState()
     val scope = rememberCoroutineScope()
     val density = LocalDensity.current
-    val fallbackRowHeightPx = with(density) { 76.dp.toPx() }
+    val fallbackRowHeightPx = with(density) { QueueRowHeight.toPx() }
     val edgeZonePx = with(density) { 56.dp.toPx() }
     val maxScrollStep = with(density) { 14.dp.toPx() }
 
@@ -1274,21 +1281,24 @@ private fun QueueContent(
         }
     }
 
+    // After rows dragged above the separator target an Up Next insertion slot;
+    // rows in their own section reorder in row-height steps.
     fun processState(state: QueueDragState): QueueDragState {
         if (!state.active) return state
         val layout = listState.layoutInfo
         if (state.isAfter && state.targetUp) {
             val list = latestUpNext.value
             val centerY = state.centerY
-            val placeholder = layout.visibleItemsInfo.firstOrNull { it.key == "queue-drop-placeholder" }
+            val placeholder = layout.visibleItemsInfo
+                .firstOrNull { it.key == QUEUE_DROP_PLACEHOLDER_KEY }
             val overPlaceholder = placeholder != null &&
                 centerY >= placeholder.offset.toFloat() &&
                 centerY <= (placeholder.offset + placeholder.size).toFloat()
             if (!overPlaceholder) {
                 val candidates = layout.visibleItemsInfo.mapNotNull { info ->
                     val key = info.key as? String ?: return@mapNotNull null
-                    if (!key.startsWith("up-")) return@mapNotNull null
-                    val index = list.indexOfFirst { "up-${it.instanceId}" == key }
+                    if (!key.startsWith(QUEUE_UP_PREFIX)) return@mapNotNull null
+                    val index = list.indexOfFirst { "$QUEUE_UP_PREFIX${it.instanceId}" == key }
                     if (index < 0) null else index to (info.offset + info.size / 2f)
                 }
                 val nearest = candidates.minByOrNull { abs(it.second - centerY) }
@@ -1332,7 +1342,8 @@ private fun QueueContent(
         val centerY = (state.centerY + deltaY).coerceIn(viewportStart + margin, viewportEnd - margin)
         var next = state.copy(centerY = centerY, accumY = state.accumY + deltaY)
         if (state.isAfter) {
-            val afterHeader = layout.visibleItemsInfo.firstOrNull { it.key == "queue-after-header" }
+            val afterHeader = layout.visibleItemsInfo
+                .firstOrNull { it.key == QUEUE_AFTER_HEADER_KEY }
             val boundary = afterHeader?.let { (it.offset + it.size).toFloat() }
                 ?: (layout.viewportStartOffset + edgeZonePx * 0.5f)
             val targetUp = centerY < boundary
@@ -1368,7 +1379,7 @@ private fun QueueContent(
             latestOnAfterToUpNext.value(current.entryId, current.targetIndex)
             return
         }
-        val key = "${if (current.isAfter) "after-" else "up-"}${current.entryId}"
+        val key = "${if (current.isAfter) QUEUE_AFTER_PREFIX else QUEUE_UP_PREFIX}${current.entryId}"
         val slotCenter = listState.layoutInfo.visibleItemsInfo
             .firstOrNull { it.key == key }
             ?.let { it.offset + it.size / 2f }
@@ -1476,7 +1487,7 @@ private fun QueueContent(
 
         QueueSectionHeader(
             title = if (inAfterSection) stringResource(R.string.queue_label_after_queue)
-            else stringResource(R.string.queue_label_up_next, upNext.size),
+                else stringResource(R.string.queue_label_up_next, upNext.size),
             afterQueue = inAfterSection,
             onReroll = if (inAfterSection) onRerollAfterQueue else null,
             showDivider = false,
@@ -1501,8 +1512,8 @@ private fun QueueContent(
                                 handle.isAttached &&
                                     coords.localBoundingBoxOf(handle).contains(down.position)
                             }?.key ?: continue
-                            val isAfter = hitKey.startsWith("after-")
-                            val prefix = if (isAfter) "after-" else "up-"
+                            val isAfter = hitKey.startsWith(QUEUE_AFTER_PREFIX)
+                            val prefix = if (isAfter) QUEUE_AFTER_PREFIX else QUEUE_UP_PREFIX
                             val entryId = hitKey.removePrefix(prefix)
                             val source = if (isAfter) latestAfter.value else latestUpNext.value
                             val entryIndex = source.indexOfFirst { it.instanceId == entryId }
@@ -1565,27 +1576,16 @@ private fun QueueContent(
                     count = upDisplayCount,
                     key = { displayIndex ->
                         when {
-                            placeholderIndex == null -> "up-${upNext[displayIndex].instanceId}"
-                            displayIndex == placeholderIndex -> "queue-drop-placeholder"
-                            displayIndex > placeholderIndex -> "up-${upNext[displayIndex - 1].instanceId}"
-                            else -> "up-${upNext[displayIndex].instanceId}"
+                            placeholderIndex == null -> "$QUEUE_UP_PREFIX${upNext[displayIndex].instanceId}"
+                            displayIndex == placeholderIndex -> QUEUE_DROP_PLACEHOLDER_KEY
+                            displayIndex > placeholderIndex ->
+                                "$QUEUE_UP_PREFIX${upNext[displayIndex - 1].instanceId}"
+                            else -> "$QUEUE_UP_PREFIX${upNext[displayIndex].instanceId}"
                         }
                     }
                 ) { displayIndex ->
                     if (placeholderIndex != null && displayIndex == placeholderIndex) {
-                        Box(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .height(76.dp)
-                                .padding(bottom = 4.dp)
-                                .clip(RoundedCornerShape(12.dp))
-                                .background(MaterialTheme.colorScheme.primary.copy(alpha = 0.08f))
-                                .subtleBorder(
-                                    color = MaterialTheme.colorScheme.primary,
-                                    alpha = 0.28f,
-                                    cornerRadius = 12.dp
-                                )
-                        )
+                        QueueDropPlaceholder()
                         return@items
                     }
                     val entry = if (placeholderIndex != null && displayIndex > placeholderIndex) {
@@ -1593,30 +1593,18 @@ private fun QueueContent(
                     } else {
                         upNext[displayIndex]
                     }
-                    val dragKey = "up-${entry.instanceId}"
+                    val dragKey = "$QUEUE_UP_PREFIX${entry.instanceId}"
                     val isDragging = dragState?.entryId == entry.instanceId && dragState?.isAfter == false
                     DisposableEffect(dragKey) {
                         onDispose { handleCoords.remove(dragKey) }
                     }
-                    QueueItem(
-                        song = entry.song,
-                        isPlaying = false,
-                        onClick = { onSongClick(entry, false) },
-                        showMenu = true,
-                        onAction = { action -> onQueueAction(entry, action, false) },
-                        showDragHandle = true,
-                        dragModifier = Modifier.onGloballyPositioned { handleCoords[dragKey] = it },
-                        modifier = Modifier
-                            .zIndex(if (isDragging) 10f else 0f)
-                            .then(
-                                if (!isDragging) Modifier.animateItemPlacement(
-                                    animationSpec = spring(
-                                        dampingRatio = 0.75f,
-                                        stiffness = Spring.StiffnessMediumLow
-                                    )
-                                ) else Modifier
-                            )
-                            .graphicsLayer { alpha = if (isDragging) 0f else 1f }
+                    QueueListRow(
+                        entry = entry,
+                        fromAfterQueue = false,
+                        isDragging = isDragging,
+                        onSongClick = onSongClick,
+                        onQueueAction = onQueueAction,
+                        onDragHandlePositioned = { handleCoords[dragKey] = it }
                     )
                 }
                 if (upNext.isEmpty() && !showAfterQueue) {
@@ -1631,7 +1619,7 @@ private fun QueueContent(
                 }
                 if (showAfterQueue) {
                     if (!afterOnly) {
-                        item(key = "queue-after-header") {
+                        item(key = QUEUE_AFTER_HEADER_KEY) {
                             QueueSectionHeader(
                                 title = stringResource(R.string.queue_label_after_queue),
                                 afterQueue = true,
@@ -1640,32 +1628,22 @@ private fun QueueContent(
                             )
                         }
                     }
-                    itemsIndexed(afterSongs, key = { _, entry -> "after-${entry.instanceId}" }) { _, entry ->
-                        val dragKey = "after-${entry.instanceId}"
+                    itemsIndexed(
+                        afterSongs,
+                        key = { _, entry -> "$QUEUE_AFTER_PREFIX${entry.instanceId}" }
+                    ) { _, entry ->
+                        val dragKey = "$QUEUE_AFTER_PREFIX${entry.instanceId}"
                         val isDragging = dragState?.entryId == entry.instanceId && dragState?.isAfter == true
                         DisposableEffect(dragKey) {
                             onDispose { handleCoords.remove(dragKey) }
                         }
-                        QueueItem(
-                            song = entry.song,
-                            isPlaying = false,
-                            onClick = { onSongClick(entry, true) },
-                            showMenu = true,
-                            onAction = { action -> onQueueAction(entry, action, true) },
-                            isAfterQueue = true,
-                            showDragHandle = true,
-                            dragModifier = Modifier.onGloballyPositioned { handleCoords[dragKey] = it },
-                            modifier = Modifier
-                                .zIndex(if (isDragging) 10f else 0f)
-                                .then(
-                                    if (!isDragging) Modifier.animateItemPlacement(
-                                        animationSpec = spring(
-                                            dampingRatio = 0.75f,
-                                            stiffness = Spring.StiffnessMediumLow
-                                        )
-                                    ) else Modifier
-                                )
-                                .graphicsLayer { alpha = if (isDragging) 0f else 1f }
+                        QueueListRow(
+                            entry = entry,
+                            fromAfterQueue = true,
+                            isDragging = isDragging,
+                            onSongClick = onSongClick,
+                            onQueueAction = onQueueAction,
+                            onDragHandlePositioned = { handleCoords[dragKey] = it }
                         )
                     }
                 }
@@ -1912,6 +1890,56 @@ private fun QueueSectionHeader(
             AccentDivider()
         }
     }
+}
+
+@Composable
+private fun QueueDropPlaceholder() {
+    Box(
+        modifier = Modifier
+            .fillMaxWidth()
+            .height(QueueRowHeight)
+            .padding(bottom = 4.dp)
+            .clip(RoundedCornerShape(12.dp))
+            .background(MaterialTheme.colorScheme.primary.copy(alpha = 0.08f))
+            .subtleBorder(
+                color = MaterialTheme.colorScheme.primary,
+                alpha = 0.28f,
+                cornerRadius = 12.dp
+            )
+    )
+}
+
+@OptIn(ExperimentalFoundationApi::class)
+@Composable
+private fun LazyItemScope.QueueListRow(
+    entry: QueueEntry,
+    fromAfterQueue: Boolean,
+    isDragging: Boolean,
+    onSongClick: (QueueEntry, Boolean) -> Unit,
+    onQueueAction: (QueueEntry, QueueAction, Boolean) -> Unit,
+    onDragHandlePositioned: (LayoutCoordinates) -> Unit
+) {
+    QueueItem(
+        song = entry.song,
+        isPlaying = false,
+        onClick = { onSongClick(entry, fromAfterQueue) },
+        showMenu = true,
+        onAction = { action -> onQueueAction(entry, action, fromAfterQueue) },
+        isAfterQueue = fromAfterQueue,
+        showDragHandle = true,
+        dragModifier = Modifier.onGloballyPositioned(onDragHandlePositioned),
+        modifier = Modifier
+            .zIndex(if (isDragging) 10f else 0f)
+            .then(
+                if (!isDragging) Modifier.animateItemPlacement(
+                    animationSpec = spring(
+                        dampingRatio = 0.75f,
+                        stiffness = Spring.StiffnessMediumLow
+                    )
+                ) else Modifier
+            )
+            .graphicsLayer { alpha = if (isDragging) 0f else 1f }
+    )
 }
 
 @Composable
