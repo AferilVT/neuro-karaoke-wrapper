@@ -19,7 +19,8 @@ enum class AfterQueueMode {
 data class AfterQueueBuffer(
     val mode: AfterQueueMode,
     val entries: List<QueueEntry>,
-    val shuffleOrder: List<Int>? = null
+    val shuffleOrder: List<Int>? = null,
+    val seedSongId: String? = null
 )
 
 enum class QueueEndAction {
@@ -65,7 +66,8 @@ object PlaybackQueuePlanner {
     }
 
     /**
-     * Appends random picks while `upNextCount + buffer.size < maxTotal`.
+     * Appends picks while `upNextCount + buffer.size < maxTotal`.
+     * [candidates] are preferred (e.g. similar songs), then [fallbackCandidates].
      * Existing picks are kept; explicit queue picks are not re-added.
      */
     fun fillAutoplayBuffer(
@@ -73,6 +75,8 @@ object PlaybackQueuePlanner {
         upNextCount: Int,
         candidates: List<Song>,
         queuedSongIds: Set<String> = emptySet(),
+        fallbackCandidates: List<Song> = emptyList(),
+        seedSongId: String? = null,
         maxTotal: Int = AFTER_QUEUE_LIMIT,
         random: Random = Random.Default,
         idProvider: () -> String = { UUID.randomUUID().toString() }
@@ -81,24 +85,35 @@ object PlaybackQueuePlanner {
             ?: AfterQueueBuffer(AfterQueueMode.AUTOPLAY, emptyList())
         val entries = buffer.entries.toMutableList()
         val used = (queuedSongIds + entries.map { it.song.id }).toMutableSet()
-        val pool = candidates.filter { it.id !in used }.shuffled(random).toMutableList()
 
-        while (upNextCount + entries.size < maxTotal && pool.isNotEmpty()) {
-            entries.add(QueueEntry(idProvider(), pool.removeAt(0)))
-        }
-        // Small catalog: allow repeats rather than showing a shorter buffer.
-        val fallbackPool = candidates.filter { it.id !in queuedSongIds }.ifEmpty { candidates }
-        if (upNextCount + entries.size < maxTotal && fallbackPool.isNotEmpty()) {
-            while (upNextCount + entries.size < maxTotal) {
-                entries.add(QueueEntry(idProvider(), fallbackPool[random.nextInt(fallbackPool.size)]))
+        fun appendFrom(pool: List<Song>) {
+            for (song in pool.filter { it.id !in used }.shuffled(random)) {
+                if (upNextCount + entries.size >= maxTotal) break
+                entries.add(QueueEntry(idProvider(), song))
+                used.add(song.id)
             }
         }
-        return AfterQueueBuffer(AfterQueueMode.AUTOPLAY, entries)
+        appendFrom(candidates)
+        appendFrom(fallbackCandidates)
+
+        // Small catalog: allow repeats rather than showing a shorter buffer.
+        val allCandidates = (candidates + fallbackCandidates).distinctBy { it.id }
+        val repeatPool = allCandidates.filter { it.id !in queuedSongIds }.ifEmpty { allCandidates }
+        while (upNextCount + entries.size < maxTotal && repeatPool.isNotEmpty()) {
+            entries.add(QueueEntry(idProvider(), repeatPool[random.nextInt(repeatPool.size)]))
+        }
+        return AfterQueueBuffer(
+            mode = AfterQueueMode.AUTOPLAY,
+            entries = entries,
+            seedSongId = seedSongId ?: buffer.seedSongId
+        )
     }
 
     fun rerollAutoplayBuffer(
         candidates: List<Song>,
         queuedSongIds: Set<String> = emptySet(),
+        fallbackCandidates: List<Song> = emptyList(),
+        seedSongId: String? = null,
         maxTotal: Int = AFTER_QUEUE_LIMIT,
         random: Random = Random.Default,
         idProvider: () -> String = { UUID.randomUUID().toString() }
@@ -107,6 +122,8 @@ object PlaybackQueuePlanner {
         upNextCount = 0,
         candidates = candidates,
         queuedSongIds = queuedSongIds,
+        fallbackCandidates = fallbackCandidates,
+        seedSongId = seedSongId,
         maxTotal = maxTotal,
         random = random,
         idProvider = idProvider

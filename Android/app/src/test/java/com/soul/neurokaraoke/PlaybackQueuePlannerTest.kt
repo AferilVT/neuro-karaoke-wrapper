@@ -100,6 +100,47 @@ class PlaybackQueuePlannerTest {
     }
 
     @Test
+    fun autoplayFillPrefersSimilarSongsBeforeFallback() {
+        val similar = (1..3).map { song("similar$it") }
+        val fallback = (1..20).map { song("fallback$it") }
+        val buffer = PlaybackQueuePlanner.fillAutoplayBuffer(
+            existing = null,
+            upNextCount = 0,
+            candidates = similar,
+            fallbackCandidates = fallback,
+            seedSongId = "seed-song",
+            random = Random(1),
+            idProvider = counter()
+        )
+        assertEquals(10, buffer.entries.size)
+        assertTrue(buffer.entries.take(3).all { it.song.id.startsWith("similar") })
+        assertTrue(buffer.entries.drop(3).all { it.song.id.startsWith("fallback") })
+        assertEquals("seed-song", buffer.seedSongId)
+    }
+
+    @Test
+    fun autoplayFillKeepsSeedWhenTopUpUsesExistingBuffer() {
+        val initial = PlaybackQueuePlanner.fillAutoplayBuffer(
+            existing = null,
+            upNextCount = 8,
+            candidates = listOf(song("a"), song("b")),
+            seedSongId = "seed-song",
+            random = Random(1),
+            idProvider = counter()
+        )
+        val toppedUp = PlaybackQueuePlanner.fillAutoplayBuffer(
+            existing = initial,
+            upNextCount = 9,
+            candidates = emptyList(),
+            seedSongId = null,
+            random = Random(1),
+            idProvider = counter()
+        )
+        assertEquals(initial.entries, toppedUp.entries)
+        assertEquals("seed-song", toppedUp.seedSongId)
+    }
+
+    @Test
     fun autoplayFillFillsToTotalAndExcludesQueuedSongs() {
         val queued = setOf("s1", "s2")
         val buffer = PlaybackQueuePlanner.fillAutoplayBuffer(

@@ -162,19 +162,19 @@ class NeuroKaraokeApi {
             val rootObject = JSONObject(json)
             val playlistName = rootObject.optString("name").takeIf { it.isNotEmpty() }
             val playlistArtCredit = rootObject.optString("artCredit", "").cleanApiText()
-            
+
             // Try "songListDTOs" first (full response), then fallback to "songs" (public summary)
-            val jsonArray = rootObject.optJSONArray("songListDTOs") 
-                ?: rootObject.optJSONArray("songs") 
+            val jsonArray = rootObject.optJSONArray("songListDTOs")
+                ?: rootObject.optJSONArray("songs")
                 ?: JSONArray()
 
             for (i in 0 until jsonArray.length()) {
                 val obj = jsonArray.getJSONObject(i)
 
                 // Handle relative audio URL. Check "audioUrl" (public API) or "absolutePath" (full API)
-                val rawAudioUrl = obj.optString("audioUrl").takeIf { it.isNotBlank() } 
+                val rawAudioUrl = obj.optString("audioUrl").takeIf { it.isNotBlank() }
                     ?: obj.optString("absolutePath").takeIf { it.isNotBlank() }
-                
+
                 val audioUrl = resolveAudioUrl(rawAudioUrl)
 
                 // Handle artist names which might be Strings or JSONArrays
@@ -573,6 +573,41 @@ class NeuroKaraokeApi {
         val durationSeconds: Int
     )
 
+    private fun joinJsonStrings(array: JSONArray?): String =
+        if (array == null) ""
+        else buildList {
+            for (i in 0 until array.length()) add(array.optString(i, ""))
+        }.filter { it.isNotBlank() }.joinToString(", ")
+
+    /** Parse a catalog-shape song (used by /api/songs and similarSongs). */
+    private fun parseCatalogEntry(obj: JSONObject): AllSongEntry? {
+        val id = obj.optString("id", "")
+        if (id.isBlank()) return null
+
+        return AllSongEntry(
+            id = id,
+            apiSong = ApiSong(
+                playlistName = null,
+                title = obj.optString("title").ifBlank { obj.optString("name", "Unknown") },
+                originalArtists = joinJsonStrings(obj.optJSONArray("originalArtists"))
+                    .ifEmpty { "Unknown Artist" },
+                coverArtists = joinJsonStrings(obj.optJSONArray("coverArtists"))
+                    .ifEmpty { null },
+                coverArt = parseCoverArtUrl(obj),
+                audioUrl = resolveAudioUrl(obj.optString("absolutePath", "")).orEmpty(),
+                artCredit = parseArtCredit(obj)
+            ),
+            durationSeconds = obj.optInt("duration", 0)
+        )
+    }
+
+    internal fun parseSimilarSongsResponse(json: String): List<AllSongEntry> {
+        val similar = JSONObject(json).optJSONArray("similarSongs") ?: JSONArray()
+        return (0 until similar.length()).mapNotNull { i ->
+            parseCatalogEntry(similar.getJSONObject(i))
+        }
+    }
+
     suspend fun fetchAllSongs(): Result<List<AllSongEntry>> = withContext(Dispatchers.IO) {
         var connection: HttpURLConnection? = null
         try {
@@ -595,54 +630,40 @@ class NeuroKaraokeApi {
             val response = connection.inputStream.bufferedReader().use { it.readText() }
             val root = JSONObject(response)
             val items = root.optJSONArray("items") ?: return@withContext Result.success(emptyList())
-            val out = mutableListOf<AllSongEntry>()
-
-            for (i in 0 until items.length()) {
-                val obj = items.getJSONObject(i)
-                val id = obj.optString("id", "")
-                if (id.isBlank()) continue
-
-                val originalArtists = buildList {
-                    obj.optJSONArray("originalArtists")?.let { arr ->
-                        for (j in 0 until arr.length()) add(arr.optString(j, ""))
-                    }
-                }.filter { it.isNotBlank() }.joinToString(", ")
-
-                val coverArtists = buildList {
-                    obj.optJSONArray("coverArtists")?.let { arr ->
-                        for (j in 0 until arr.length()) add(arr.optString(j, ""))
-                    }
-                }.filter { it.isNotBlank() }.joinToString(", ")
-
-                val coverArtUrl = parseCoverArtUrl(obj)
-                val artCredit = parseArtCredit(obj)
-
-                val audioPath = obj.optString("absolutePath", "")
-                val audioUrl = when {
-                    audioPath.isBlank() -> ""
-                    audioPath.startsWith("http") -> audioPath
-                    audioPath.startsWith("uploads/") || audioPath.startsWith("/uploads/") ->
-                        "https://idk.neurokaraoke.com/" + audioPath.removePrefix("/")
-                    else -> "https://storage.neurokaraoke.com/" + audioPath.removePrefix("/")
-                }
-
-                out.add(
-                    AllSongEntry(
-                        id = id,
-                        apiSong = ApiSong(
-                            playlistName = null,
-                            title = obj.optString("title").ifBlank { obj.optString("name", "Unknown") },
-                            originalArtists = originalArtists.ifEmpty { "Unknown Artist" },
-                            coverArtists = coverArtists.ifEmpty { null },
-                            coverArt = coverArtUrl,
-                            audioUrl = audioUrl,
-                            artCredit = artCredit
-                        ),
-                        durationSeconds = obj.optInt("duration", 0)
-                    )
-                )
+            val out = (0 until items.length()).mapNotNull { i ->
+                parseCatalogEntry(items.getJSONObject(i))
             }
             Result.success(out)
+        } catch (e: Exception) {
+            Result.failure(e)
+        } finally {
+            connection?.disconnect()
+        }
+    }
+
+    /**
+     * Fetch similar songs for [songId] via GET /api/songs/{id} (`similarSongs`).
+     * Unknown songs return 204 No Content, which maps to an empty list.
+     */
+    suspend fun fetchSimilarSongs(songId: String): Result<List<AllSongEntry>> = withContext(Dispatchers.IO) {
+        var connection: HttpURLConnection? = null
+        try {
+            val url = URL("$API_URL/api/songs/$songId")
+            connection = url.openConnection() as HttpURLConnection
+            connection.requestMethod = "GET"
+            connection.connectTimeout = 10000
+            connection.readTimeout = 10000
+
+            val responseCode = connection.responseCode
+            if (responseCode == HttpURLConnection.HTTP_NO_CONTENT) {
+                return@withContext Result.success(emptyList())
+            }
+            if (responseCode != HttpURLConnection.HTTP_OK) {
+                return@withContext Result.failure(Exception("HTTP error: $responseCode"))
+            }
+
+            val response = connection.inputStream.bufferedReader().use { it.readText() }
+            Result.success(parseSimilarSongsResponse(response))
         } catch (e: Exception) {
             Result.failure(e)
         } finally {
@@ -667,54 +688,9 @@ class NeuroKaraokeApi {
             if (responseCode == HttpURLConnection.HTTP_OK) {
                 val response = connection.inputStream.bufferedReader().use { it.readText() }
                 val jsonArray = JSONArray(response)
-                val songs = mutableListOf<ApiSong>()
-
-                for (i in 0 until jsonArray.length()) {
-                    val obj = jsonArray.getJSONObject(i)
-
-                    // originalArtists and coverArtists are arrays
-                    val originalArtists = buildList {
-                        val arr = obj.optJSONArray("originalArtists")
-                        if (arr != null) {
-                            for (j in 0 until arr.length()) add(arr.optString(j, ""))
-                        }
-                    }.filter { it.isNotBlank() }.joinToString(", ")
-
-                    val coverArtists = buildList {
-                        val arr = obj.optJSONArray("coverArtists")
-                        if (arr != null) {
-                            for (j in 0 until arr.length()) add(arr.optString(j, ""))
-                        }
-                    }.filter { it.isNotBlank() }.joinToString(", ")
-
-                    // Cover art image from nested coverArt object
-                    val coverArtUrl = parseCoverArtUrl(obj)
-
-                    val artCredit = parseArtCredit(obj)
-
-                    // Audio URL from absolutePath
-                    val audioPath = obj.optString("absolutePath", "")
-                    val audioUrl = when {
-                        audioPath.isBlank() -> ""
-                        audioPath.startsWith("http") -> audioPath
-                        audioPath.startsWith("uploads/") || audioPath.startsWith("/uploads/") ->
-                            "https://idk.neurokaraoke.com/" + audioPath.removePrefix("/")
-                        else -> "https://storage.neurokaraoke.com/" + audioPath.removePrefix("/")
-                    }
-
-                    songs.add(
-                        ApiSong(
-                            playlistName = null,
-                            title = obj.optString("title").ifBlank { obj.optString("name", "Unknown") },
-                            originalArtists = originalArtists.ifEmpty { "Unknown Artist" },
-                            coverArtists = coverArtists.ifEmpty { null },
-                            coverArt = coverArtUrl,
-                            audioUrl = audioUrl,
-                            artCredit = artCredit
-                        )
-                    )
+                val songs = (0 until jsonArray.length()).mapNotNull { i ->
+                    parseCatalogEntry(jsonArray.getJSONObject(i))?.apiSong
                 }
-
                 Result.success(songs)
             } else {
                 Result.failure(Exception("HTTP error: $responseCode"))
