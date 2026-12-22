@@ -91,6 +91,7 @@
     <string name="queue_label_now_playing">正在播放</string>
     <string name="queue_label_up_next">接下来 (%1$d 首)</string>
     <string name="queue_label_empty">队列中没有更多歌曲</string>
+    <string name="queue_label_after_queue">队列之后</string>
     <string name="queue_content_description_playing">播放中</string>
 
     <!-- Audio effects / Equalizer -->

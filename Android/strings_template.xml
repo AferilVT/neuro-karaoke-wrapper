@@ -96,6 +96,7 @@
     <string name="queue_label_now_playing">Now Playing</string>
     <string name="queue_label_up_next">Up Next (%1$d songs)</string>
     <string name="queue_label_empty">No more songs in queue</string>
+    <string name="queue_label_after_queue">After queue</string>
     <string name="queue_content_description_playing">Playing</string>
 
     <!-- Audio effects / Equalizer -->

@@ -364,7 +364,8 @@ fun PlaylistDetailScreen(
                         // Shuffle button
                         IconButton(
                             onClick = {
-                                songs.randomOrNull()?.let { onPlaySong(it, songs) }
+                                val shuffled = songs.shuffled()
+                                shuffled.firstOrNull()?.let { onPlaySong(it, shuffled) }
                             },
                             enabled = songs.isNotEmpty(),
                             modifier = Modifier

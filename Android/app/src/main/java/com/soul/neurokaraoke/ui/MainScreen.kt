@@ -181,9 +181,9 @@ fun MainScreen(
                     }
                 },
                 onShuffleClick = {
-                    if (!playerState.isShuffleEnabled) { playerViewModel.toggleShuffle() }
-                    playerState.songs.randomOrNull()?.let { song ->
-                        playerViewModel.playSongById(song.id)
+                    val shuffled = playerState.songs.shuffled()
+                    shuffled.firstOrNull()?.let {
+                        playerViewModel.playSongWithQueue(it, shuffled, keepPlaylistId = true, customQueue = false)
                     }
                 },
                 downloadedSongs = downloadedSongs,
@@ -205,11 +205,8 @@ fun MainScreen(
                     }
                 },
                 onShuffleDownloads = {
-                    val dlSongs = downloadedSongs.map { it.toSong() }
-                    if (!playerState.isShuffleEnabled) { playerViewModel.toggleShuffle() }
-                    dlSongs.randomOrNull()?.let { song ->
-                        playerViewModel.playSongWithQueue(song, dlSongs)
-                    }
+                    val shuffled = downloadedSongs.map { it.toSong() }.shuffled()
+                    shuffled.firstOrNull()?.let { playerViewModel.playSongWithQueue(it, shuffled) }
                 },
                 userPlaylistRepository = userPlaylistRepository,
                 onAddToPlaylist = { song -> songToAddToPlaylist = song },
@@ -267,6 +264,7 @@ fun MainScreen(
                 isShuffleEnabled = playerState.isShuffleEnabled,
                 repeatMode = playerState.repeatMode,
                 queue = playerState.queue,
+                afterQueue = playerState.afterQueue,
                 onPlayPauseClick = { playerViewModel.togglePlayPause() },
                 onPreviousClick = { playerViewModel.playPrevious() },
                 onNextClick = { playerViewModel.playNext() },
@@ -274,7 +272,7 @@ fun MainScreen(
                 onShuffleClick = { playerViewModel.toggleShuffle() },
                 onRepeatClick = { playerViewModel.cycleRepeatMode() },
                 onCollapseClick = { showFullPlayer = false },
-                onQueueSongClick = { songId -> playerViewModel.playSongById(songId) },
+                onQueueSongClick = { songId -> playerViewModel.playQueueSong(songId) },
                 isDownloaded = downloadViewModel.isDownloaded(actionSong.id),
                 downloadProgress = downloadProgress[actionSong.id],
                 onDownloadClick = { downloadViewModel.downloadSong(actionSong) },

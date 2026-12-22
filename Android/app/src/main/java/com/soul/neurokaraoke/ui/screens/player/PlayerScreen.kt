@@ -103,6 +103,8 @@ import com.soul.neurokaraoke.ui.theme.NeonTheme
 import com.soul.neurokaraoke.ui.theme.CyberLabelStyle
 import com.soul.neurokaraoke.ui.theme.gradientBorder
 import com.soul.neurokaraoke.ui.theme.pulsingGlow
+import com.soul.neurokaraoke.viewmodel.AFTER_QUEUE_LIMIT
+import com.soul.neurokaraoke.viewmodel.AfterQueuePreview
 import com.soul.neurokaraoke.viewmodel.PlaybackProgress
 import com.soul.neurokaraoke.viewmodel.RepeatMode
 import androidx.compose.ui.res.stringResource
@@ -121,6 +123,7 @@ fun PlayerScreen(
     isShuffleEnabled: Boolean = false,
     repeatMode: RepeatMode = RepeatMode.OFF,
     queue: List<Song> = emptyList(),
+    afterQueue: AfterQueuePreview? = null,
     onPlayPauseClick: () -> Unit,
     onPreviousClick: () -> Unit,
     onNextClick: () -> Unit,
@@ -627,6 +630,7 @@ fun PlayerScreen(
             QueueContent(
                 currentSong = song,
                 queue = queue,
+                afterQueue = afterQueue,
                 onSongClick = { songId ->
                     onQueueSongClick(songId)
                     showQueue = false
@@ -1166,6 +1170,7 @@ private fun LyricsContent(
 private fun QueueContent(
     currentSong: Song,
     queue: List<Song>,
+    afterQueue: AfterQueuePreview?,
     onSongClick: (String) -> Unit,
     onClose: () -> Unit
 ) {
@@ -1175,6 +1180,8 @@ private fun QueueContent(
     } else {
         emptyList()
     }
+    val afterSongs = afterQueue?.songs.orEmpty().take(AFTER_QUEUE_LIMIT)
+    val showAfterQueue = upNext.size < AFTER_QUEUE_LIMIT && afterSongs.isNotEmpty()
 
     Column(
         modifier = Modifier
@@ -1237,16 +1244,40 @@ private fun QueueContent(
                 style = MaterialTheme.typography.bodyMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
-        } else {
+            if (showAfterQueue) {
+                Spacer(modifier = Modifier.height(8.dp))
+            }
+        }
+
+        if (upNext.isNotEmpty() || showAfterQueue) {
             LazyColumn(
                 modifier = Modifier.height(300.dp)
             ) {
-                items(upNext, key = { it.id }) { song ->
+                items(upNext, key = { "up-${it.id}" }) { song ->
                     QueueItem(
                         song = song,
                         isPlaying = false,
                         onClick = { onSongClick(song.id) }
                     )
+                }
+                if (showAfterQueue) {
+                    item(key = "after-queue-header") {
+                        Spacer(modifier = Modifier.height(16.dp))
+                        Text(
+                            text = stringResource(R.string.queue_label_after_queue),
+                            style = MaterialTheme.typography.titleMedium,
+                            fontWeight = FontWeight.Medium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                        Spacer(modifier = Modifier.height(8.dp))
+                    }
+                    items(afterSongs, key = { "after-${it.id}" }) { song ->
+                        QueueItem(
+                            song = song,
+                            isPlaying = false,
+                            onClick = null
+                        )
+                    }
                 }
             }
         }
@@ -1391,13 +1422,13 @@ private fun PlayerImmersiveLyricsSheet(
 private fun QueueItem(
     song: Song,
     isPlaying: Boolean,
-    onClick: () -> Unit
+    onClick: (() -> Unit)? = null
 ) {
     Row(
         modifier = Modifier
             .fillMaxWidth()
             .clip(RoundedCornerShape(8.dp))
-            .clickable(onClick = onClick)
+            .then(if (onClick != null) Modifier.clickable(onClick = onClick) else Modifier)
             .background(
                 if (isPlaying) MaterialTheme.colorScheme.primary.copy(alpha = 0.1f)
                 else MaterialTheme.colorScheme.surface.copy(alpha = 0.4f)
@@ -1891,4 +1922,3 @@ private fun EqualizerBandSlider(
         )
     }
 }
-

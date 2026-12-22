@@ -91,6 +91,7 @@
     <string name="queue_label_now_playing">Сейчас играет</string>
     <string name="queue_label_up_next">Далее (песен: %1$d)</string>
     <string name="queue_label_empty">В очереди больше нет песен</string>
+    <string name="queue_label_after_queue">После очереди</string>
     <string name="queue_content_description_playing">Воспроизводится</string>
 
     <!-- Audio effects / Equalizer -->
