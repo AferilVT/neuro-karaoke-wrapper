@@ -26,8 +26,7 @@ import androidx.compose.material.icons.automirrored.filled.Sort
 import androidx.compose.material.icons.automirrored.filled.VolumeUp
 import androidx.compose.material.icons.filled.Stop
 import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.DropdownMenu
-import androidx.compose.material3.DropdownMenuItem
+
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.FilterChipDefaults
@@ -58,6 +57,8 @@ import com.soul.neurokaraoke.data.api.SoundbiteApi
 import com.soul.neurokaraoke.data.model.Soundbite
 import com.soul.neurokaraoke.R
 import androidx.compose.ui.res.stringResource
+import com.soul.neurokaraoke.ui.components.AppDropdownMenu
+import com.soul.neurokaraoke.ui.components.AppDropdownMenuItem
 import com.soul.neurokaraoke.ui.components.SearchBar
 import com.soul.neurokaraoke.ui.theme.CyberLabelStyle
 import com.soul.neurokaraoke.ui.theme.EvilColor
@@ -260,26 +261,18 @@ fun SoundbiteScreen(modifier: Modifier = Modifier) {
                             tint = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.7f)
                         )
                     }
-                    DropdownMenu(
+                    AppDropdownMenu(
                         expanded = showSortMenu,
                         onDismissRequest = { showSortMenu = false }
                     ) {
                         SoundbiteSortOption.entries.forEach { option ->
-                            DropdownMenuItem(
-                                text = { Text(stringResource(option.labelRes)) },
+                            AppDropdownMenuItem(
+                                text = stringResource(option.labelRes),
                                 onClick = {
                                     sortOption = option
                                     showSortMenu = false
                                 },
-                                trailingIcon = if (sortOption == option) {
-                                    {
-                                        Icon(
-                                            Icons.Default.Check,
-                                            contentDescription = null,
-                                            tint = MaterialTheme.colorScheme.primary
-                                        )
-                                    }
-                                } else null
+                                trailingIcon = if (sortOption == option) Icons.Default.Check else null
                             )
                         }
                     }

@@ -33,8 +33,7 @@ import androidx.compose.material.icons.filled.Shuffle
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.DropdownMenu
-import androidx.compose.material3.DropdownMenuItem
+
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -64,6 +63,8 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextAlign
 import com.soul.neurokaraoke.R
 import com.soul.neurokaraoke.data.model.matchesQuery
+import com.soul.neurokaraoke.ui.components.AppDropdownMenu
+import com.soul.neurokaraoke.ui.components.AppDropdownMenuItem
 import com.soul.neurokaraoke.ui.components.SearchBar
 import com.soul.neurokaraoke.ui.components.SimpleSongListItem
 import com.soul.neurokaraoke.ui.theme.CyberLabelStyle
@@ -373,12 +374,12 @@ fun SetlistDetailScreen(
                                 )
                             }
 
-                            DropdownMenu(
+                            AppDropdownMenu(
                                 expanded = showMoreMenu,
                                 onDismissRequest = { showMoreMenu = false }
                             ) {
-                                DropdownMenuItem(
-                                    text = { Text("Share") },
+                                AppDropdownMenuItem(
+                                    text = "Share",
                                     onClick = {
                                         showMoreMenu = false
                                         val shareIntent = Intent(Intent.ACTION_SEND).apply {
@@ -393,40 +394,25 @@ fun SetlistDetailScreen(
                                         }
                                         context.startActivity(Intent.createChooser(shareIntent, "Share setlist"))
                                     },
-                                    leadingIcon = {
-                                        Icon(
-                                            imageVector = Icons.Default.Share,
-                                            contentDescription = null
-                                        )
-                                    }
+                                    icon = Icons.Default.Share
                                 )
-                                DropdownMenuItem(
-                                    text = { Text("Add all to queue") },
+                                AppDropdownMenuItem(
+                                    text = "Add all to queue",
                                     onClick = {
                                         showMoreMenu = false
                                         // Play first song which adds all to queue
                                         songs.firstOrNull()?.let { onSongClick(it.id) }
                                     },
-                                    leadingIcon = {
-                                        Icon(
-                                            imageVector = Icons.AutoMirrored.Filled.QueueMusic,
-                                            contentDescription = null
-                                        )
-                                    }
+                                    icon = Icons.AutoMirrored.Filled.QueueMusic
                                 )
-                                DropdownMenuItem(
-                                    text = { Text("Download All") },
+                                AppDropdownMenuItem(
+                                    text = "Download All",
                                     onClick = {
                                         showMoreMenu = false
                                         onDownloadAll(songs)
                                         Toast.makeText(context, "Downloading ${songs.size} songs...", Toast.LENGTH_SHORT).show()
                                     },
-                                    leadingIcon = {
-                                        Icon(
-                                            imageVector = Icons.Default.Download,
-                                            contentDescription = null
-                                        )
-                                    }
+                                    icon = Icons.Default.Download
                                 )
                             }
                         }

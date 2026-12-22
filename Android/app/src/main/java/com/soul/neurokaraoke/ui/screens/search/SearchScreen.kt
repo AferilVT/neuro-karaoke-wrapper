@@ -29,8 +29,6 @@ import androidx.compose.material.icons.filled.FilterList
 import androidx.compose.material.icons.filled.KeyboardArrowDown
 import androidx.compose.material.icons.filled.KeyboardArrowUp
 import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.DropdownMenu
-import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.Icon
@@ -54,6 +52,8 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.soul.neurokaraoke.data.model.Singer
 import com.soul.neurokaraoke.data.model.Song
+import com.soul.neurokaraoke.ui.components.AppDropdownMenu
+import com.soul.neurokaraoke.ui.components.AppDropdownMenuItem
 import com.soul.neurokaraoke.ui.components.Pagination
 import com.soul.neurokaraoke.ui.components.SearchBar
 import com.soul.neurokaraoke.ui.components.SongListItem
@@ -291,26 +291,18 @@ fun SearchScreen(
                             )
                         }
 
-                        DropdownMenu(
+                        AppDropdownMenu(
                             expanded = showSortMenu,
                             onDismissRequest = { showSortMenu = false }
                         ) {
                             SortOption.entries.forEach { option ->
-                                DropdownMenuItem(
-                                    text = { Text(stringResource(option.labelRes)) },
+                                AppDropdownMenuItem(
+                                    text = stringResource(option.labelRes),
                                     onClick = {
                                         sortOption = option
                                         showSortMenu = false
                                     },
-                                    leadingIcon = if (option == sortOption) {
-                                        {
-                                            Icon(
-                                                imageVector = Icons.Default.Check,
-                                                contentDescription = null,
-                                                tint = MaterialTheme.colorScheme.primary
-                                            )
-                                        }
-                                    } else null
+                                    trailingIcon = if (option == sortOption) Icons.Default.Check else null
                                 )
                             }
                         }
