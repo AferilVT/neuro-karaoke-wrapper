@@ -12,8 +12,6 @@ import androidx.compose.material.icons.filled.AccountCircle
 import androidx.compose.material.icons.filled.DirectionsCar
 import androidx.compose.material.icons.filled.Logout
 import androidx.compose.material3.CenterAlignedTopAppBar
-import androidx.compose.material3.DropdownMenu
-import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -87,19 +85,19 @@ fun NeuroTopBar(
                         )
                     }
                 }
-                DropdownMenu(
+                AppDropdownMenu(
                     expanded = showMenu,
                     onDismissRequest = { showMenu = false }
                 ) {
-                    DropdownMenuItem(
-                        text = { Text(stringResource(R.string.topbar_menu_pair_car)) },
-                        leadingIcon = { Icon(Icons.Default.DirectionsCar, contentDescription = null) },
-                        onClick = { showMenu = false; onPairCar() }
+                    AppDropdownMenuItem(
+                        text = stringResource(R.string.topbar_menu_pair_car),
+                        onClick = { showMenu = false; onPairCar() },
+                        icon = Icons.Default.DirectionsCar
                     )
-                    DropdownMenuItem(
-                        text = { Text(stringResource(R.string.topbar_menu_sign_out)) },
-                        leadingIcon = { Icon(Icons.Default.Logout, contentDescription = null) },
-                        onClick = { showMenu = false; onSignOut() }
+                    AppDropdownMenuItem(
+                        text = stringResource(R.string.topbar_menu_sign_out),
+                        onClick = { showMenu = false; onSignOut() },
+                        icon = Icons.Default.Logout
                     )
                 }
             }

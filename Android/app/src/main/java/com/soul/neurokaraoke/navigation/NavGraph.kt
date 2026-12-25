@@ -170,6 +170,7 @@ fun NavGraph(
                 songs = allSongs.ifEmpty { songs },
                 onBackClick = { navController.popBackStack() },
                 onSongClick = onSearchSongClick,
+                onShufflePlay = onPlaySongWithQueue,
                 onAddToPlaylist = onAddToPlaylist,
                 apiArtistImageUrl = apiArtistImageUrl
             )

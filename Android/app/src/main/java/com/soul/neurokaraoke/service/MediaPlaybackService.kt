@@ -15,6 +15,7 @@ import androidx.media3.common.util.UnstableApi
 import androidx.media3.exoplayer.DefaultLoadControl
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
+import androidx.media3.exoplayer.source.ShuffleOrder
 import androidx.media3.session.CacheBitmapLoader
 import androidx.media3.session.CommandButton
 import androidx.media3.session.LibraryResult
@@ -29,18 +30,24 @@ import com.soul.neurokaraoke.aaos.AaosRadioPoller
 import com.soul.neurokaraoke.audio.AudioCacheManager
 import com.soul.neurokaraoke.audio.EqualizerManager
 import com.soul.neurokaraoke.data.repository.DownloadRepository
+import com.soul.neurokaraoke.data.util.PlaybackShuffle
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.guava.future
 import kotlinx.coroutines.withContext
+import kotlin.random.Random
 
 @UnstableApi
 class MediaPlaybackService : MediaLibraryService() {
     private var librarySession: MediaLibrarySession? = null
     private var player: ExoPlayer? = null
     private var playerListener: Player.Listener? = null
+    private val playedShuffleIndices = mutableSetOf<Int>()
+    private var pendingShuffleOrder: IntArray? = null
+    private var suppressNextShuffleResetIndex = C.INDEX_UNSET
+    private var isApplyingShuffleOrder = false
     private lateinit var browseTree: AutoBrowseTree
     private val serviceScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
 
@@ -101,6 +108,14 @@ class MediaPlaybackService : MediaLibraryService() {
             // Wrap player to ensure all commands are always reported as available.
             // This is a "power user" approach to force system UIs to enable all controls.
             val forwardingPlayer = object : ForwardingPlayer(exoPlayer) {
+                override fun seekToNext() {
+                    handleNextCommand(wrappedPlayer)
+                }
+
+                override fun seekToNextMediaItem() {
+                    handleNextCommand(wrappedPlayer)
+                }
+
                 override fun getAvailableCommands(): Player.Commands {
                     val mediaId = wrappedPlayer.currentMediaItem?.mediaId
                     val isRadio = mediaId == "radio_live" || mediaId == "nk_radio"
@@ -181,9 +196,64 @@ class MediaPlaybackService : MediaLibraryService() {
                         s.notifyChildrenChanged("@android:queue_all@", count, null)
                         s.notifyChildrenChanged("nk_queue", count, null)
                     }
+
+                    if (!isApplyingShuffleOrder &&
+                        reason == Player.TIMELINE_CHANGE_REASON_PLAYLIST_CHANGED
+                    ) {
+                        pendingShuffleOrder = null
+                        val current = exoPlayer.currentMediaItemIndex
+                        when {
+                            !exoPlayer.shuffleModeEnabled || exoPlayer.mediaItemCount <= 1 ->
+                                playedShuffleIndices.clear()
+                            current != C.INDEX_UNSET ->
+                                if (exoPlayer.currentTimeline.getFirstWindowIndex(true) != current) {
+                                    refreshShuffleOrder()
+                                } else {
+                                    resetPlayedShuffleCycle(current)
+                                }
+                        }
+                    }
+                }
+
+                override fun onShuffleModeEnabledChanged(shuffleModeEnabled: Boolean) {
+                    if (shuffleModeEnabled) {
+                        refreshShuffleOrder()
+                        resetPlayedShuffleCycle(exoPlayer.currentMediaItemIndex)
+                    } else {
+                        pendingShuffleOrder = null
+                        playedShuffleIndices.clear()
+                    }
+                    librarySession?.setCustomLayout(getCustomLayout(exoPlayer))
+                }
+
+                override fun onRepeatModeChanged(repeatMode: Int) {
+                    if (repeatMode != Player.REPEAT_MODE_ALL) {
+                        pendingShuffleOrder = null
+                    }
                 }
 
                 override fun onMediaItemTransition(mediaItem: MediaItem?, reason: Int) {
+                    val currentIndex = exoPlayer.currentMediaItemIndex
+                    if (reason == Player.MEDIA_ITEM_TRANSITION_REASON_PLAYLIST_CHANGED) {
+                        if (exoPlayer.shuffleModeEnabled) {
+                            resetPlayedShuffleCycle(currentIndex)
+                        } else {
+                            playedShuffleIndices.clear()
+                        }
+                    } else if (exoPlayer.shuffleModeEnabled && currentIndex != C.INDEX_UNSET) {
+                        if (suppressNextShuffleResetIndex == currentIndex) {
+                            suppressNextShuffleResetIndex = C.INDEX_UNSET
+                            resetPlayedShuffleCycle(currentIndex)
+                        } else if (exoPlayer.repeatMode == Player.REPEAT_MODE_ALL &&
+                            exoPlayer.mediaItemCount > 1 &&
+                            currentIndex in playedShuffleIndices
+                        ) {
+                            applyPendingOrFreshShuffleOrder(currentIndex, exoPlayer.mediaItemCount)
+                        } else {
+                            playedShuffleIndices.add(currentIndex)
+                        }
+                    }
+
                     val mediaId = mediaItem?.mediaId
                     val isRadio = mediaId == "radio_live" || mediaId == AutoBrowseTree.RADIO_ID
                     if (isRadio) {
@@ -211,6 +281,62 @@ class MediaPlaybackService : MediaLibraryService() {
 
     override fun onGetSession(controllerInfo: MediaSession.ControllerInfo): MediaLibrarySession? {
         return librarySession
+    }
+
+    /**
+     * Installs a fresh shuffle order that starts at the current item, so every
+     * queue item is reachable and each shuffle produces a new permutation.
+     */
+    private fun refreshShuffleOrder() {
+        val p = player ?: return
+        val count = p.mediaItemCount
+        if (!p.shuffleModeEnabled || count < 2) return
+        val current = p.currentMediaItemIndex.takeIf { it in 0 until count } ?: return
+        pendingShuffleOrder = null
+        applyShuffleOrder(PlaybackShuffle.freshOrder(count, current))
+        resetPlayedShuffleCycle(current)
+    }
+
+    private fun applyPendingOrFreshShuffleOrder(currentIndex: Int, count: Int) {
+        val pending = pendingShuffleOrder
+        pendingShuffleOrder = null
+        if (pending != null && PlaybackShuffle.isPermutation(pending, count)) {
+            applyShuffleOrder(pending)
+            val first = pending[0]
+            if (first != currentIndex && first in 0 until count) {
+                suppressNextShuffleResetIndex = first
+                player?.seekTo(first, 0L)
+            }
+            resetPlayedShuffleCycleForOrder(pending, first)
+        } else {
+            refreshShuffleOrder()
+        }
+    }
+
+    private fun resetPlayedShuffleCycle(currentIndex: Int) {
+        playedShuffleIndices.clear()
+        if (currentIndex != C.INDEX_UNSET) playedShuffleIndices.add(currentIndex)
+    }
+
+    /** Marks every item before and including the current position in [order] as played. */
+    private fun resetPlayedShuffleCycleForOrder(order: IntArray, currentIndex: Int) {
+        playedShuffleIndices.clear()
+        val pos = order.indexOf(currentIndex)
+        if (pos >= 0) {
+            for (i in 0..pos) playedShuffleIndices.add(order[i])
+        } else if (currentIndex != C.INDEX_UNSET) {
+            playedShuffleIndices.add(currentIndex)
+        }
+    }
+
+    private fun applyShuffleOrder(order: IntArray) {
+        val p = player ?: return
+        isApplyingShuffleOrder = true
+        try {
+            p.setShuffleOrder(ShuffleOrder.DefaultShuffleOrder(order, Random.Default.nextLong()))
+        } finally {
+            isApplyingShuffleOrder = false
+        }
     }
 
 
@@ -264,13 +390,19 @@ class MediaPlaybackService : MediaLibraryService() {
                 saved.isAllSongs -> browseTree.cachedSongs()
                 else -> saved.songs
             }
-            val startIndex = savedQueue.indexOfFirst { it.id == lastSongId }
+            val savedIndex = prefs.getInt("last_queue_index", -1)
+            val startIndex = if (savedIndex in savedQueue.indices && savedQueue[savedIndex].id == lastSongId) {
+                savedIndex
+            } else {
+                savedQueue.indexOfFirst { it.id == lastSongId }
+            }
             val lastPosition = prefs.getLong("last_position", 0L).coerceAtLeast(0L)
             browseTree.ensureLoaded()  // resumeSong() reads the song cache
             val song = browseTree.resumeSong()
             if (lastSongId != null && startIndex >= 0 && savedQueue[startIndex].audioUrl.isNotBlank()) {
+                val entries = com.soul.neurokaraoke.data.util.PlaybackQueuePlanner.entriesFor(savedQueue)
                 MediaSession.MediaItemsWithStartPosition(
-                    savedQueue.map { it.toQueueMediaItem() },
+                    entries.map { it.song.toQueueMediaItem(it.instanceId) },
                     startIndex,
                     lastPosition
                 )
@@ -294,6 +426,8 @@ class MediaPlaybackService : MediaLibraryService() {
             val sessionCommands = MediaSession.ConnectionResult.DEFAULT_SESSION_COMMANDS.buildUpon()
                 .add(shuffleCommand)
                 .add(repeatCommand)
+                .add(SessionCommand(ACTION_SET_PENDING_SHUFFLE_ORDER, android.os.Bundle.EMPTY))
+                .add(SessionCommand(ACTION_APPLY_SHUFFLE_ORDER, android.os.Bundle.EMPTY))
                 .add(SessionCommand(SessionCommand.COMMAND_CODE_LIBRARY_GET_LIBRARY_ROOT))
                 .add(SessionCommand(SessionCommand.COMMAND_CODE_LIBRARY_GET_CHILDREN))
                 .add(SessionCommand(SessionCommand.COMMAND_CODE_LIBRARY_GET_ITEM))
@@ -321,7 +455,7 @@ class MediaPlaybackService : MediaLibraryService() {
             val action = customCommand.customAction
             if (action == "ACTION_SHUFFLE") {
                 session.player.shuffleModeEnabled = !session.player.shuffleModeEnabled
-                
+
                 // Persist change so it survives service/app restarts and stays in sync with ViewModel
                 val prefs = getSharedPreferences("playback_state", MODE_PRIVATE)
                 prefs.edit().putBoolean("shuffle_enabled", session.player.shuffleModeEnabled).apply()
@@ -334,6 +468,19 @@ class MediaPlaybackService : MediaLibraryService() {
                     s.notifyChildrenChanged("nk_root", 0, null)
                 }
                 librarySession?.setCustomLayout(getCustomLayout(session.player))
+                return Futures.immediateFuture(SessionResult(SessionResult.RESULT_SUCCESS))
+            } else if (action == ACTION_SET_PENDING_SHUFFLE_ORDER) {
+                pendingShuffleOrder = args.getIntArray(EXTRA_PENDING_SHUFFLE_ORDER)
+                return Futures.immediateFuture(SessionResult(SessionResult.RESULT_SUCCESS))
+            } else if (action == ACTION_APPLY_SHUFFLE_ORDER) {
+                val order = args.getIntArray(EXTRA_PENDING_SHUFFLE_ORDER)
+                val p = session.player
+                val current = p.currentMediaItemIndex
+                if (PlaybackShuffle.isPermutation(order, p.mediaItemCount)) {
+                    pendingShuffleOrder = null
+                    applyShuffleOrder(order!!)
+                    resetPlayedShuffleCycleForOrder(order, current)
+                }
                 return Futures.immediateFuture(SessionResult(SessionResult.RESULT_SUCCESS))
             } else if (action == "ACTION_REPEAT") {
                 session.player.repeatMode = when (session.player.repeatMode) {
@@ -412,19 +559,19 @@ class MediaPlaybackService : MediaLibraryService() {
                 val items = withContext(Dispatchers.Main) {
                     val player = session.player
                     val queueItems = mutableListOf<MediaItem>()
-                    
+
                     if (player.shuffleModeEnabled && parentId != "@android:queue_all@") {
                         // Return items in shuffled order as they will be played
                         val timeline = player.currentTimeline
                         var nextIdx = player.currentMediaItemIndex
                         val seen = mutableSetOf<Int>()
-                        
+
                         while (nextIdx != C.INDEX_UNSET && !seen.contains(nextIdx) && queueItems.size < player.mediaItemCount) {
                             queueItems.add(player.getMediaItemAt(nextIdx))
                             seen.add(nextIdx)
                             nextIdx = timeline.getNextWindowIndex(nextIdx, Player.REPEAT_MODE_OFF, true)
                         }
-                        
+
                         // If we missed some items (e.g. they were before current in shuffle order),
                         // fill them in to ensure a full list.
                         if (queueItems.size < player.mediaItemCount) {
@@ -503,7 +650,7 @@ class MediaPlaybackService : MediaLibraryService() {
             startPositionMs: Long
         ): ListenableFuture<MediaSession.MediaItemsWithStartPosition> = serviceScope.future {
             Log.d("NK_SERVICE", "onSetMediaItems: count=${mediaItems.size}, startIndex=$startIndex, ids=${mediaItems.map { it.mediaId }}")
-            
+
             var itemsToProcess = mediaItems.toMutableList()
             var finalStartIndex = startIndex
 
@@ -572,11 +719,11 @@ class MediaPlaybackService : MediaLibraryService() {
                 } else if (item.mediaId.startsWith(AutoBrowseTree.PERSONAL_SONG_PREFIX) ||
                     item.mediaId.startsWith(AutoBrowseTree.OFFICIAL_SONG_PREFIX)) {
                     val isPersonal = item.mediaId.startsWith(AutoBrowseTree.PERSONAL_SONG_PREFIX)
-                    val fullId = if (isPersonal) 
+                    val fullId = if (isPersonal)
                         item.mediaId.removePrefix(AutoBrowseTree.PERSONAL_SONG_PREFIX)
-                    else 
+                    else
                         item.mediaId.removePrefix(AutoBrowseTree.OFFICIAL_SONG_PREFIX)
-                    
+
                     val parts = fullId.split("|", limit = 2)
                     if (parts.size == 2) {
                         val parentId = parts[0]
@@ -632,7 +779,7 @@ class MediaPlaybackService : MediaLibraryService() {
                     }
                 }
             }.toMutableList()
-            
+
             Log.d("NK_SERVICE", "resolveAndExpand finished: ${finalItems.size} items")
             return finalItems
         }
@@ -664,11 +811,13 @@ class MediaPlaybackService : MediaLibraryService() {
         val mediaItem = p.currentMediaItem ?: return
         // The radio stream isn't a resumable song — keep the last real song instead
         if (mediaItem.mediaId == "radio_live" || mediaItem.mediaId == AutoBrowseTree.RADIO_ID) return
+        val songId = mediaItemSongId(mediaItem) ?: return
         val metadata = mediaItem.mediaMetadata
 
         val prefs = getSharedPreferences("playback_state", MODE_PRIVATE)
         prefs.edit()
-            .putString("last_song_id", mediaItem.mediaId)
+            .putString("last_song_id", songId)
+            .putInt("last_queue_index", p.currentMediaItemIndex)
             .putString("last_song_title", metadata.title?.toString() ?: "")
             .putString("last_song_artist", metadata.artist?.toString()?.split(" • ")?.firstOrNull() ?: "")
             .putString("last_song_cover_url", metadata.artworkUri?.toString() ?: "")
@@ -693,7 +842,20 @@ class MediaPlaybackService : MediaLibraryService() {
         super.onDestroy()
     }
 
+    private fun handleNextCommand(p: Player) {
+        val mediaId = p.currentMediaItem?.mediaId
+        if (mediaId == "radio_live" || mediaId == AutoBrowseTree.RADIO_ID) return
+        if (p.hasNextMediaItem()) {
+            p.seekToNextMediaItem()
+        } else {
+            PlaybackQueueRuntime.requestQueueEnded()
+        }
+    }
+
     companion object {
         private const val TAG = "MediaPlaybackService"
+        const val ACTION_SET_PENDING_SHUFFLE_ORDER = "ACTION_SET_PENDING_SHUFFLE_ORDER"
+        const val ACTION_APPLY_SHUFFLE_ORDER = "ACTION_APPLY_SHUFFLE_ORDER"
+        const val EXTRA_PENDING_SHUFFLE_ORDER = "pending_shuffle_order"
     }
 }

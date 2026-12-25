@@ -55,6 +55,7 @@ fun ArtistDetailScreen(
     songs: List<Song>,
     onBackClick: () -> Unit,
     onSongClick: (String) -> Unit,
+    onShufflePlay: (Song, List<Song>) -> Unit = { song, _ -> onSongClick(song.id) },
     onAddToPlaylist: (Song) -> Unit = {},
     apiArtistImageUrl: String? = null,
     modifier: Modifier = Modifier
@@ -221,7 +222,8 @@ fun ArtistDetailScreen(
                             // Shuffle button
                             IconButton(
                                 onClick = {
-                                    artistSongs.randomOrNull()?.let { onSongClick(it.id) }
+                                    val shuffled = artistSongs.shuffled()
+                                    shuffled.firstOrNull()?.let { onShufflePlay(it, shuffled) }
                                 },
                                 modifier = Modifier
                                     .size(44.dp)

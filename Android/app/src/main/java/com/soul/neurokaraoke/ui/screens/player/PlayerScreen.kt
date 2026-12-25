@@ -2,14 +2,22 @@ package com.soul.neurokaraoke.ui.screens.player
 
 import android.content.Intent
 import android.net.Uri
+import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.LinearEasing
+import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
+import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.foundation.gestures.scrollBy
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyItemScope
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
@@ -23,6 +31,8 @@ import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBars
@@ -34,9 +44,12 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Brush
+import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Download
 import androidx.compose.material.icons.filled.DownloadDone
+import androidx.compose.material.icons.filled.DragHandle
 import androidx.compose.material.icons.filled.Bedtime
 import androidx.compose.material.icons.filled.Equalizer
 import androidx.compose.material.icons.automirrored.filled.PlaylistAdd
@@ -74,23 +87,37 @@ import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.input.pointer.PointerEventPass
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.input.pointer.positionChange
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.layout.LayoutCoordinates
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.zIndex
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import coil.compose.AsyncImage
 import com.soul.neurokaraoke.audio.EqualizerManager
@@ -99,15 +126,29 @@ import com.soul.neurokaraoke.data.LyricsCache
 import com.soul.neurokaraoke.data.api.LyricsApi
 import com.soul.neurokaraoke.data.api.NeuroKaraokeApi
 import com.soul.neurokaraoke.data.model.Song
+import com.soul.neurokaraoke.data.util.AfterQueueBuffer
+import com.soul.neurokaraoke.data.util.QueueEntry
+import com.soul.neurokaraoke.ui.components.AppDropdownMenu
+import com.soul.neurokaraoke.ui.components.AppDropdownMenuItem
+import com.soul.neurokaraoke.ui.theme.AccentDivider
 import com.soul.neurokaraoke.ui.theme.NeonTheme
 import com.soul.neurokaraoke.ui.theme.CyberLabelStyle
+import com.soul.neurokaraoke.ui.theme.GradientText
 import com.soul.neurokaraoke.ui.theme.gradientBorder
 import com.soul.neurokaraoke.ui.theme.pulsingGlow
+import com.soul.neurokaraoke.ui.theme.subtleBorder
+import com.soul.neurokaraoke.viewmodel.AFTER_QUEUE_LIMIT
 import com.soul.neurokaraoke.viewmodel.PlaybackProgress
+import com.soul.neurokaraoke.viewmodel.QueueAction
 import com.soul.neurokaraoke.viewmodel.RepeatMode
 import androidx.compose.ui.res.stringResource
 import com.soul.neurokaraoke.R
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.isActive
+import kotlinx.coroutines.launch
+import kotlin.math.abs
+import kotlin.math.roundToInt
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -120,7 +161,8 @@ fun PlayerScreen(
     playbackProgressFlow: StateFlow<PlaybackProgress>? = null,
     isShuffleEnabled: Boolean = false,
     repeatMode: RepeatMode = RepeatMode.OFF,
-    queue: List<Song> = emptyList(),
+    upNext: List<QueueEntry> = emptyList(),
+    afterQueue: AfterQueueBuffer? = null,
     onPlayPauseClick: () -> Unit,
     onPreviousClick: () -> Unit,
     onNextClick: () -> Unit,
@@ -128,7 +170,11 @@ fun PlayerScreen(
     onShuffleClick: () -> Unit = {},
     onRepeatClick: () -> Unit = {},
     onCollapseClick: () -> Unit,
-    onQueueSongClick: (String) -> Unit = {},
+    onQueueSongClick: (QueueEntry, Boolean) -> Unit = { _, _ -> },
+    onQueueAction: (QueueEntry, QueueAction, Boolean) -> Unit = { _, _, _ -> },
+    onQueueMove: (String, Int, Boolean) -> Unit = { _, _, _ -> },
+    onAfterQueueMoveToUpNext: (String, Int) -> Unit = { _, _ -> },
+    onRerollAfterQueue: () -> Unit = {},
     isDownloaded: Boolean = false,
     downloadProgress: Float? = null,
     onDownloadClick: () -> Unit = {},
@@ -622,15 +668,21 @@ fun PlayerScreen(
         ModalBottomSheet(
             onDismissRequest = { showQueue = false },
             sheetState = queueSheetState,
-            containerColor = MaterialTheme.colorScheme.surface
+            containerColor = MaterialTheme.colorScheme.surface,
+            tonalElevation = 0.dp
         ) {
             QueueContent(
                 currentSong = song,
-                queue = queue,
-                onSongClick = { songId ->
-                    onQueueSongClick(songId)
+                upNext = upNext,
+                afterQueue = afterQueue,
+                onSongClick = { entry, fromAfter ->
+                    onQueueSongClick(entry, fromAfter)
                     showQueue = false
                 },
+                onQueueAction = onQueueAction,
+                onQueueMove = onQueueMove,
+                onAfterQueueMoveToUpNext = onAfterQueueMoveToUpNext,
+                onRerollAfterQueue = onRerollAfterQueue,
                 onClose = { showQueue = false }
             )
         }
@@ -1162,18 +1214,230 @@ private fun LyricsContent(
     }
 }
 
+private const val QUEUE_UP_PREFIX = "up-"
+private const val QUEUE_AFTER_PREFIX = "after-"
+private const val QUEUE_AFTER_HEADER_KEY = "queue-after-header"
+private const val QUEUE_DROP_PLACEHOLDER_KEY = "queue-drop-placeholder"
+private val QueueRowHeight = 76.dp
+
+private data class QueueDragState(
+    val entryId: String,
+    val song: Song,
+    val isAfter: Boolean,
+    val centerY: Float,
+    val heightPx: Float,
+    val targetUp: Boolean,
+    val targetIndex: Int,
+    val accumY: Float = 0f,
+    val active: Boolean = true
+)
+
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
 private fun QueueContent(
     currentSong: Song,
-    queue: List<Song>,
-    onSongClick: (String) -> Unit,
+    upNext: List<QueueEntry>,
+    afterQueue: AfterQueueBuffer?,
+    onSongClick: (QueueEntry, Boolean) -> Unit,
+    onQueueAction: (QueueEntry, QueueAction, Boolean) -> Unit,
+    onQueueMove: (String, Int, Boolean) -> Unit,
+    onAfterQueueMoveToUpNext: (String, Int) -> Unit,
+    onRerollAfterQueue: () -> Unit,
     onClose: () -> Unit
 ) {
-    val currentIndex = queue.indexOfFirst { it.id == currentSong.id }
-    val upNext = if (currentIndex >= 0 && currentIndex < queue.size - 1) {
-        queue.subList(currentIndex + 1, queue.size)
-    } else {
-        emptyList()
+    val afterSongs = afterQueue?.entries.orEmpty().take(AFTER_QUEUE_LIMIT)
+    val showAfterQueue = afterSongs.isNotEmpty()
+    val afterOnly = upNext.isEmpty() && showAfterQueue
+    val listState = rememberLazyListState()
+    val scope = rememberCoroutineScope()
+    val density = LocalDensity.current
+    val fallbackRowHeightPx = with(density) { QueueRowHeight.toPx() }
+    val edgeZonePx = with(density) { 56.dp.toPx() }
+    val maxScrollStep = with(density) { 14.dp.toPx() }
+
+    var dragState by remember { mutableStateOf<QueueDragState?>(null) }
+    var boxCoords by remember { mutableStateOf<LayoutCoordinates?>(null) }
+    var afterHeaderHeightPx by remember { mutableStateOf(0) }
+    val handleCoords = remember { mutableMapOf<String, LayoutCoordinates>() }
+    val latestUpNext = rememberUpdatedState(upNext)
+    val latestAfter = rememberUpdatedState(afterSongs)
+    val latestOnMove = rememberUpdatedState(onQueueMove)
+    val latestOnAfterToUpNext = rememberUpdatedState(onAfterQueueMoveToUpNext)
+
+    val dropPlaceholderIndex = dragState
+        ?.takeIf { it.active && it.isAfter && it.targetUp }
+        ?.let { it.targetIndex.coerceIn(0, upNext.size) }
+    val afterHeaderIndex = upNext.size + if (dropPlaceholderIndex != null) 1 else 0
+    val inAfterSection by remember(afterOnly, showAfterQueue, afterHeaderIndex) {
+        derivedStateOf {
+            if (!showAfterQueue) false
+            else if (afterOnly) true
+            else {
+                val index = listState.firstVisibleItemIndex
+                index > afterHeaderIndex ||
+                    (index == afterHeaderIndex && afterHeaderHeightPx > 0 &&
+                        listState.firstVisibleItemScrollOffset >= afterHeaderHeightPx)
+            }
+        }
+    }
+
+    // After rows dragged above the separator target an Up Next insertion slot;
+    // rows in their own section reorder in row-height steps.
+    fun processState(state: QueueDragState): QueueDragState {
+        if (!state.active) return state
+        val layout = listState.layoutInfo
+        if (state.isAfter && state.targetUp) {
+            val list = latestUpNext.value
+            val centerY = state.centerY
+            val placeholder = layout.visibleItemsInfo
+                .firstOrNull { it.key == QUEUE_DROP_PLACEHOLDER_KEY }
+            val overPlaceholder = placeholder != null &&
+                centerY >= placeholder.offset.toFloat() &&
+                centerY <= (placeholder.offset + placeholder.size).toFloat()
+            if (!overPlaceholder) {
+                val candidates = layout.visibleItemsInfo.mapNotNull { info ->
+                    val key = info.key as? String ?: return@mapNotNull null
+                    if (!key.startsWith(QUEUE_UP_PREFIX)) return@mapNotNull null
+                    val index = list.indexOfFirst { "$QUEUE_UP_PREFIX${it.instanceId}" == key }
+                    if (index < 0) null else index to (info.offset + info.size / 2f)
+                }
+                val nearest = candidates.minByOrNull { abs(it.second - centerY) }
+                val index = when {
+                    nearest == null -> if (list.isEmpty()) 0 else list.size
+                    centerY < nearest.second -> nearest.first
+                    else -> nearest.first + 1
+                }
+                val target = index.coerceIn(0, list.size)
+                if (target != state.targetIndex) return state.copy(targetIndex = target)
+            }
+            return state
+        }
+        val sectionIsAfter = state.isAfter && !state.targetUp
+        val list = if (sectionIsAfter) latestAfter.value else latestUpNext.value
+        if (list.isEmpty()) return state
+        val maxIndex = (list.size - 1).coerceAtLeast(0)
+        var accum = state.accumY
+        var targetIndex = state.targetIndex
+        val steps = (accum / state.heightPx).roundToInt()
+        if (steps != 0) {
+            val newTarget = (targetIndex + steps).coerceIn(0, maxIndex)
+            if (newTarget != targetIndex) {
+                targetIndex = newTarget
+                accum -= steps * state.heightPx
+                latestOnMove.value(state.entryId, newTarget, sectionIsAfter)
+            } else {
+                accum = accum.coerceIn(-state.heightPx / 2f, state.heightPx / 2f)
+            }
+        }
+        return state.copy(targetIndex = targetIndex, accumY = accum)
+    }
+
+    fun processDrag(state: QueueDragState, deltaY: Float): QueueDragState {
+        if (!state.active) return state
+        val layout = listState.layoutInfo
+        val viewportStart = layout.viewportStartOffset.toFloat()
+        val viewportEnd = layout.viewportEndOffset.toFloat()
+        if (viewportEnd <= viewportStart) return state
+        val margin = state.heightPx * 0.25f
+        val centerY = (state.centerY + deltaY).coerceIn(viewportStart + margin, viewportEnd - margin)
+        var next = state.copy(centerY = centerY, accumY = state.accumY + deltaY)
+        if (state.isAfter) {
+            val afterHeader = layout.visibleItemsInfo
+                .firstOrNull { it.key == QUEUE_AFTER_HEADER_KEY }
+            val boundary = afterHeader?.let { (it.offset + it.size).toFloat() }
+                ?: (layout.viewportStartOffset + edgeZonePx * 0.5f)
+            val targetUp = centerY < boundary
+            if (targetUp != state.targetUp) {
+                if (targetUp) {
+                    val list = latestUpNext.value
+                    next = next.copy(
+                        targetUp = true,
+                        targetIndex = if (list.isEmpty()) 0 else list.size,
+                        accumY = 0f
+                    )
+                } else {
+                    val list = latestAfter.value
+                    val index = list.indexOfFirst { it.instanceId == state.entryId }
+                    next = next.copy(
+                        targetUp = false,
+                        targetIndex = index.coerceAtLeast(0).coerceIn(0, (list.size - 1).coerceAtLeast(0)),
+                        accumY = 0f
+                    )
+                }
+            }
+        } else if (!state.targetUp) {
+            next = next.copy(targetUp = true)
+        }
+        return processState(next)
+    }
+
+    fun finishDrag() {
+        val current = dragState ?: return
+        if (!current.active) return
+        if (current.isAfter && current.targetUp) {
+            dragState = null
+            latestOnAfterToUpNext.value(current.entryId, current.targetIndex)
+            return
+        }
+        val key = "${if (current.isAfter) QUEUE_AFTER_PREFIX else QUEUE_UP_PREFIX}${current.entryId}"
+        val slotCenter = listState.layoutInfo.visibleItemsInfo
+            .firstOrNull { it.key == key }
+            ?.let { it.offset + it.size / 2f }
+        dragState = current.copy(active = false)
+        scope.launch {
+            if (slotCenter != null) {
+                val anim = Animatable(current.centerY)
+                anim.animateTo(
+                    targetValue = slotCenter,
+                    animationSpec = spring(
+                        dampingRatio = 0.72f,
+                        stiffness = Spring.StiffnessMediumLow
+                    )
+                ) {
+                    val settled = dragState
+                    if (settled?.entryId == current.entryId && !settled.active) {
+                        dragState = settled.copy(centerY = value)
+                    }
+                }
+            } else {
+                delay(140L)
+            }
+            val settled = dragState
+            if (settled?.entryId == current.entryId && !settled.active) {
+                dragState = null
+            }
+        }
+    }
+
+    LaunchedEffect(dragState?.entryId, dragState?.isAfter, dragState?.active) {
+        while (isActive) {
+            val current = dragState
+            if (current == null || !current.active) break
+            val layout = listState.layoutInfo
+            val topEdge = layout.viewportStartOffset + edgeZonePx
+            val bottomEdge = layout.viewportEndOffset - edgeZonePx
+            val delta = when {
+                current.centerY < topEdge ->
+                    -maxScrollStep * ((topEdge - current.centerY) / edgeZonePx).coerceIn(0f, 1f)
+                current.centerY > bottomEdge ->
+                    maxScrollStep * ((current.centerY - bottomEdge) / edgeZonePx).coerceIn(0f, 1f)
+                else -> 0f
+            }
+            if (delta != 0f) {
+                val consumed = listState.scrollBy(delta)
+                if (consumed != 0f) {
+                    val latest = dragState
+                    if (latest != null && latest.active && latest.entryId == current.entryId) {
+                        dragState = if (latest.isAfter && latest.targetUp) {
+                            processState(latest)
+                        } else {
+                            processState(latest.copy(accumY = latest.accumY + consumed))
+                        }
+                    }
+                }
+            }
+            delay(16L)
+        }
     }
 
     Column(
@@ -1201,7 +1465,7 @@ private fun QueueContent(
             }
         }
 
-        Spacer(modifier = Modifier.height(16.dp))
+        Spacer(modifier = Modifier.height(12.dp))
 
         // Now Playing
         Text(
@@ -1216,37 +1480,206 @@ private fun QueueContent(
         QueueItem(
             song = currentSong,
             isPlaying = true,
-            onClick = { }
-        )
-
-        Spacer(modifier = Modifier.height(16.dp))
-
-        // Up Next
-        Text(
-            text = stringResource(R.string.queue_label_up_next, upNext.size),
-            style = MaterialTheme.typography.titleMedium,
-            fontWeight = FontWeight.Medium,
-            color = MaterialTheme.colorScheme.onSurfaceVariant
+            onClick = null
         )
 
         Spacer(modifier = Modifier.height(8.dp))
 
-        if (upNext.isEmpty()) {
-            Text(
-                text = stringResource(R.string.queue_label_empty),
-                style = MaterialTheme.typography.bodyMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant
-            )
-        } else {
+        QueueSectionHeader(
+            title = if (inAfterSection) stringResource(R.string.queue_label_after_queue)
+                else stringResource(R.string.queue_label_up_next, upNext.size),
+            afterQueue = inAfterSection,
+            onReroll = if (inAfterSection) onRerollAfterQueue else null,
+            showDivider = false,
+            modifier = Modifier.heightIn(min = 44.dp)
+        )
+
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(300.dp)
+                .onGloballyPositioned { boxCoords = it }
+                .pointerInput(Unit) {
+                    val touchSlop = viewConfiguration.touchSlop
+                    awaitPointerEventScope {
+                        while (true) {
+                            val down = awaitFirstDown(
+                                requireUnconsumed = false,
+                                pass = PointerEventPass.Initial
+                            )
+                            val coords = boxCoords ?: continue
+                            val hitKey = handleCoords.entries.firstOrNull { (_, handle) ->
+                                handle.isAttached &&
+                                    coords.localBoundingBoxOf(handle).contains(down.position)
+                            }?.key ?: continue
+                            val isAfter = hitKey.startsWith(QUEUE_AFTER_PREFIX)
+                            val prefix = if (isAfter) QUEUE_AFTER_PREFIX else QUEUE_UP_PREFIX
+                            val entryId = hitKey.removePrefix(prefix)
+                            val source = if (isAfter) latestAfter.value else latestUpNext.value
+                            val entryIndex = source.indexOfFirst { it.instanceId == entryId }
+                            val entry = source.getOrNull(entryIndex) ?: continue
+                            val itemInfo = listState.layoutInfo.visibleItemsInfo
+                                .firstOrNull { it.key == hitKey }
+                            val startCenter = itemInfo?.let { it.offset + it.size / 2f } ?: down.position.y
+                            val rowHeight = itemInfo?.size?.toFloat() ?: fallbackRowHeightPx
+                            val startY = down.position.y
+                            val startX = down.position.x
+                            down.consume()
+                            var dragging = false
+                            try {
+                                while (true) {
+                                    val event = awaitPointerEvent(PointerEventPass.Initial)
+                                    val change = event.changes.firstOrNull { it.id == down.id } ?: break
+                                    val delta = change.positionChange()
+                                    val pressed = change.pressed
+                                    change.consume()
+                                    if (!pressed) break
+                                    if (!dragging) {
+                                        if (abs(change.position.x - startX) > touchSlop ||
+                                            abs(change.position.y - startY) > touchSlop
+                                        ) {
+                                            dragging = true
+                                            dragState = processDrag(
+                                                QueueDragState(
+                                                    entryId = entryId,
+                                                    song = entry.song,
+                                                    isAfter = isAfter,
+                                                    centerY = startCenter,
+                                                    heightPx = rowHeight,
+                                                    targetUp = !isAfter,
+                                                    targetIndex = entryIndex
+                                                ),
+                                                change.position.y - startY
+                                            )
+                                        }
+                                    } else {
+                                        val current = dragState
+                                            ?.takeIf { it.active && it.entryId == entryId }
+                                            ?: break
+                                        dragState = processDrag(current, delta.y)
+                                    }
+                                }
+                            } finally {
+                                if (dragging) finishDrag()
+                            }
+                        }
+                    }
+                }
+        ) {
             LazyColumn(
-                modifier = Modifier.height(300.dp)
+                state = listState,
+                modifier = Modifier.fillMaxSize()
             ) {
-                items(upNext, key = { it.id }) { song ->
-                    QueueItem(
-                        song = song,
-                        isPlaying = false,
-                        onClick = { onSongClick(song.id) }
+                val placeholderIndex = dropPlaceholderIndex
+                val upDisplayCount = upNext.size + if (placeholderIndex != null) 1 else 0
+                items(
+                    count = upDisplayCount,
+                    key = { displayIndex ->
+                        when {
+                            placeholderIndex == null -> "$QUEUE_UP_PREFIX${upNext[displayIndex].instanceId}"
+                            displayIndex == placeholderIndex -> QUEUE_DROP_PLACEHOLDER_KEY
+                            displayIndex > placeholderIndex ->
+                                "$QUEUE_UP_PREFIX${upNext[displayIndex - 1].instanceId}"
+                            else -> "$QUEUE_UP_PREFIX${upNext[displayIndex].instanceId}"
+                        }
+                    }
+                ) { displayIndex ->
+                    if (placeholderIndex != null && displayIndex == placeholderIndex) {
+                        QueueDropPlaceholder()
+                        return@items
+                    }
+                    val entry = if (placeholderIndex != null && displayIndex > placeholderIndex) {
+                        upNext[displayIndex - 1]
+                    } else {
+                        upNext[displayIndex]
+                    }
+                    val dragKey = "$QUEUE_UP_PREFIX${entry.instanceId}"
+                    val isDragging = dragState?.entryId == entry.instanceId && dragState?.isAfter == false
+                    DisposableEffect(dragKey) {
+                        onDispose { handleCoords.remove(dragKey) }
+                    }
+                    QueueListRow(
+                        entry = entry,
+                        fromAfterQueue = false,
+                        isDragging = isDragging,
+                        onSongClick = onSongClick,
+                        onQueueAction = onQueueAction,
+                        onDragHandlePositioned = { handleCoords[dragKey] = it }
                     )
+                }
+                if (upNext.isEmpty() && !showAfterQueue) {
+                    item(key = "queue-empty") {
+                        Text(
+                            text = stringResource(R.string.queue_label_empty),
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.padding(vertical = 8.dp)
+                        )
+                    }
+                }
+                if (showAfterQueue) {
+                    if (!afterOnly) {
+                        item(key = QUEUE_AFTER_HEADER_KEY) {
+                            QueueSectionHeader(
+                                title = stringResource(R.string.queue_label_after_queue),
+                                afterQueue = true,
+                                onReroll = onRerollAfterQueue,
+                                modifier = Modifier.onSizeChanged { afterHeaderHeightPx = it.height }
+                            )
+                        }
+                    }
+                    itemsIndexed(
+                        afterSongs,
+                        key = { _, entry -> "$QUEUE_AFTER_PREFIX${entry.instanceId}" }
+                    ) { _, entry ->
+                        val dragKey = "$QUEUE_AFTER_PREFIX${entry.instanceId}"
+                        val isDragging = dragState?.entryId == entry.instanceId && dragState?.isAfter == true
+                        DisposableEffect(dragKey) {
+                            onDispose { handleCoords.remove(dragKey) }
+                        }
+                        QueueListRow(
+                            entry = entry,
+                            fromAfterQueue = true,
+                            isDragging = isDragging,
+                            onSongClick = onSongClick,
+                            onQueueAction = onQueueAction,
+                            onDragHandlePositioned = { handleCoords[dragKey] = it }
+                        )
+                    }
+                }
+            }
+
+            dragState?.let { ds ->
+                val lift by animateFloatAsState(
+                    targetValue = if (ds.active) 1f else 0f,
+                    animationSpec = spring(
+                        dampingRatio = Spring.DampingRatioNoBouncy,
+                        stiffness = Spring.StiffnessMediumLow
+                    ),
+                    label = "queueDragLift"
+                )
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .zIndex(10f)
+                        .offset { IntOffset(0, (ds.centerY - ds.heightPx / 2f).roundToInt()) }
+                        .graphicsLayer {
+                            val scale = 1f + 0.03f * lift
+                            scaleX = scale
+                            scaleY = scale
+                            shadowElevation = 14.dp.toPx() * lift
+                            shape = RoundedCornerShape(12.dp)
+                            alpha = 0.25f + 0.75f * lift
+                        }
+                ) {
+                    Column(modifier = Modifier.fillMaxWidth()) {
+                        QueueItem(
+                            song = ds.song,
+                            isPlaying = false,
+                            isAfterQueue = ds.isAfter && !ds.targetUp,
+                            showDragHandle = true
+                        )
+                    }
                 }
             }
         }
@@ -1387,20 +1820,166 @@ private fun PlayerImmersiveLyricsSheet(
     )
 }
 
+
+@Composable
+private fun QueueRerollButton(onClick: () -> Unit) {
+    IconButton(
+        onClick = onClick,
+        modifier = Modifier.size(32.dp)
+    ) {
+        Icon(
+            imageVector = Icons.Default.Refresh,
+            contentDescription = stringResource(R.string.queue_action_reroll),
+            tint = MaterialTheme.colorScheme.primary,
+            modifier = Modifier.size(18.dp)
+        )
+    }
+}
+
+@Composable
+private fun QueueSectionHeader(
+    title: String,
+    afterQueue: Boolean,
+    onReroll: (() -> Unit)? = null,
+    showDivider: Boolean = true,
+    modifier: Modifier = Modifier
+) {
+    Column(
+        modifier = modifier
+            .fillMaxWidth()
+            .padding(top = 6.dp, bottom = 6.dp),
+        verticalArrangement = Arrangement.Center
+    ) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Box(
+                modifier = Modifier
+                    .width(3.dp)
+                    .height(16.dp)
+                    .clip(RoundedCornerShape(2.dp))
+                    .background(
+                        if (afterQueue) MaterialTheme.colorScheme.primary
+                        else MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.55f)
+                    )
+            )
+            Spacer(modifier = Modifier.width(8.dp))
+            if (afterQueue) {
+                GradientText(
+                    text = title,
+                    style = MaterialTheme.typography.titleMedium,
+                    fontWeight = FontWeight.Bold,
+                    modifier = Modifier.weight(1f)
+                )
+            } else {
+                Text(
+                    text = title,
+                    style = MaterialTheme.typography.titleMedium,
+                    fontWeight = FontWeight.Medium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.weight(1f)
+                )
+            }
+            if (afterQueue && onReroll != null) {
+                QueueRerollButton(onClick = onReroll)
+            }
+        }
+        if (afterQueue && showDivider) {
+            Spacer(modifier = Modifier.height(4.dp))
+            AccentDivider()
+        }
+    }
+}
+
+@Composable
+private fun QueueDropPlaceholder() {
+    Box(
+        modifier = Modifier
+            .fillMaxWidth()
+            .height(QueueRowHeight)
+            .padding(bottom = 4.dp)
+            .clip(RoundedCornerShape(12.dp))
+            .background(MaterialTheme.colorScheme.primary.copy(alpha = 0.08f))
+            .subtleBorder(
+                color = MaterialTheme.colorScheme.primary,
+                alpha = 0.28f,
+                cornerRadius = 12.dp
+            )
+    )
+}
+
+@OptIn(ExperimentalFoundationApi::class)
+@Composable
+private fun LazyItemScope.QueueListRow(
+    entry: QueueEntry,
+    fromAfterQueue: Boolean,
+    isDragging: Boolean,
+    onSongClick: (QueueEntry, Boolean) -> Unit,
+    onQueueAction: (QueueEntry, QueueAction, Boolean) -> Unit,
+    onDragHandlePositioned: (LayoutCoordinates) -> Unit
+) {
+    QueueItem(
+        song = entry.song,
+        isPlaying = false,
+        onClick = { onSongClick(entry, fromAfterQueue) },
+        showMenu = true,
+        onAction = { action -> onQueueAction(entry, action, fromAfterQueue) },
+        isAfterQueue = fromAfterQueue,
+        showDragHandle = true,
+        dragModifier = Modifier.onGloballyPositioned(onDragHandlePositioned),
+        modifier = Modifier
+            .zIndex(if (isDragging) 10f else 0f)
+            .then(
+                if (!isDragging) Modifier.animateItemPlacement(
+                    animationSpec = spring(
+                        dampingRatio = 0.75f,
+                        stiffness = Spring.StiffnessMediumLow
+                    )
+                ) else Modifier
+            )
+            .graphicsLayer { alpha = if (isDragging) 0f else 1f }
+    )
+}
+
 @Composable
 private fun QueueItem(
     song: Song,
     isPlaying: Boolean,
-    onClick: () -> Unit
+    onClick: (() -> Unit)? = null,
+    showMenu: Boolean = false,
+    onAction: ((QueueAction) -> Unit)? = null,
+    isAfterQueue: Boolean = false,
+    showDragHandle: Boolean = false,
+    dragModifier: Modifier = Modifier,
+    modifier: Modifier = Modifier
 ) {
     Row(
-        modifier = Modifier
+        modifier = modifier
             .fillMaxWidth()
-            .clip(RoundedCornerShape(8.dp))
-            .clickable(onClick = onClick)
+            .clip(RoundedCornerShape(12.dp))
+            .then(if (onClick != null) Modifier.clickable(onClick = onClick) else Modifier)
             .background(
-                if (isPlaying) MaterialTheme.colorScheme.primary.copy(alpha = 0.1f)
-                else MaterialTheme.colorScheme.surface.copy(alpha = 0.4f)
+                when {
+                    isPlaying -> MaterialTheme.colorScheme.primary.copy(alpha = 0.14f)
+                    isAfterQueue -> MaterialTheme.colorScheme.primary.copy(alpha = 0.05f)
+                    else -> MaterialTheme.colorScheme.surface.copy(alpha = 0.55f)
+                }
+            )
+            .then(
+                if (isPlaying) {
+                    Modifier.gradientBorder(
+                        colors = NeonTheme.colors.borderColors,
+                        borderWidth = 1.dp,
+                        cornerRadius = 12.dp
+                    )
+                } else {
+                    Modifier.subtleBorder(
+                        color = if (isAfterQueue) MaterialTheme.colorScheme.primary else Color.White,
+                        alpha = if (isAfterQueue) 0.18f else 0.06f,
+                        cornerRadius = 12.dp
+                    )
+                }
             )
             .padding(12.dp),
         verticalAlignment = Alignment.CenterVertically
@@ -1412,7 +1991,7 @@ private fun QueueItem(
             contentScale = ContentScale.Crop,
             modifier = Modifier
                 .size(48.dp)
-                .clip(RoundedCornerShape(4.dp))
+                .clip(RoundedCornerShape(8.dp))
         )
 
         Spacer(modifier = Modifier.size(12.dp))
@@ -1443,6 +2022,64 @@ private fun QueueItem(
                 tint = MaterialTheme.colorScheme.primary,
                 modifier = Modifier.size(24.dp)
             )
+        }
+
+        if (showDragHandle) {
+            Box(
+                modifier = Modifier
+                    .size(40.dp)
+                    .clip(RoundedCornerShape(10.dp))
+                    .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.55f))
+                    .then(dragModifier),
+                contentAlignment = Alignment.Center
+            ) {
+                Icon(
+                    imageVector = Icons.Default.DragHandle,
+                    contentDescription = stringResource(R.string.queue_action_reorder),
+                    tint = MaterialTheme.colorScheme.primary.copy(alpha = 0.85f),
+                    modifier = Modifier.size(20.dp)
+                )
+            }
+        }
+
+        if (showMenu && onAction != null) {
+            var menuExpanded by remember { mutableStateOf(false) }
+            Box {
+                IconButton(
+                    onClick = { menuExpanded = true },
+                    modifier = Modifier.size(36.dp)
+                ) {
+                    Icon(
+                        imageVector = Icons.Default.MoreVert,
+                        contentDescription = stringResource(R.string.queue_action_menu),
+                        tint = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+                AppDropdownMenu(
+                    expanded = menuExpanded,
+                    onDismissRequest = { menuExpanded = false },
+                    width = 196.dp
+                ) {
+                    listOf(
+                        Triple(QueueAction.PLAY_NOW, R.string.queue_action_play_now, Icons.Default.PlayArrow),
+                        Triple(QueueAction.PLAY_NEXT, R.string.queue_action_play_next, Icons.Default.SkipNext),
+                        Triple(QueueAction.ADD_TO_QUEUE, R.string.queue_action_add_to_queue, Icons.Default.Add),
+                        Triple(QueueAction.REMOVE, R.string.queue_action_remove, Icons.Default.Delete)
+                    ).forEach { (action, label, icon) ->
+                        val isRemove = action == QueueAction.REMOVE
+                        AppDropdownMenuItem(
+                            text = stringResource(label),
+                            onClick = {
+                                menuExpanded = false
+                                onAction(action)
+                            },
+                            icon = icon,
+                            iconTint = if (isRemove) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.primary,
+                            textColor = if (isRemove) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurface
+                        )
+                    }
+                }
+            }
         }
     }
 
@@ -1891,4 +2528,3 @@ private fun EqualizerBandSlider(
         )
     }
 }
-

@@ -48,15 +48,28 @@ class SongRepository(
         val entries = result.getOrThrow()
         // CPU-bound romaji mapping over the full catalog — off the main dispatcher.
         val songs = withContext(Dispatchers.Default) {
-            entries.mapIndexed { index, entry ->
-                entry.apiSong.toSong(playlistId = "all", index = index).copy(
-                    id = entry.id,
-                    duration = entry.durationSeconds * 1000L
-                )
+            entries.mapIndexed { index, entry -> entry.toSong(playlistId = "all", index = index) }
+        }
+        return Result.success(songs)
+    }
+
+    /** Fetch similar songs for [songId] via GET /api/songs/{id} (`similarSongs`). */
+    suspend fun getSimilarSongs(songId: String): Result<List<Song>> {
+        val result = api.fetchSimilarSongs(songId)
+        if (result.isFailure) return Result.failure(result.exceptionOrNull()!!)
+        val songs = withContext(Dispatchers.Default) {
+            result.getOrThrow().mapIndexed { index, entry ->
+                entry.toSong(playlistId = "similar", index = index)
             }
         }
         return Result.success(songs)
     }
+
+    private fun NeuroKaraokeApi.AllSongEntry.toSong(playlistId: String, index: Int): Song =
+        apiSong.toSong(playlistId, index).copy(
+            id = id,
+            duration = durationSeconds * 1000L
+        )
 
     /**
      * Find a specific song in a playlist

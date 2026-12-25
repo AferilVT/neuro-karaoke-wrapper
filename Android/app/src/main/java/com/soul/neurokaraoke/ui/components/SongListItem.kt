@@ -14,6 +14,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.DeleteOutline
 import androidx.compose.material.icons.filled.Download
@@ -21,10 +22,9 @@ import androidx.compose.material.icons.filled.Favorite
 import androidx.compose.material.icons.filled.FavoriteBorder
 import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.PlayArrow
+import androidx.compose.material.icons.filled.SkipNext
 import androidx.compose.material.icons.automirrored.filled.PlaylistAdd
 import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.DropdownMenu
-import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -67,6 +67,7 @@ fun SongListItem(
     modifier: Modifier = Modifier
 ) {
     var showMenu by remember { mutableStateOf(false) }
+    val queueActions = LocalQueueActions.current
 
     val singerColor = when (song.singer) {
         Singer.NEURO -> NeuroColor
@@ -189,67 +190,77 @@ fun SongListItem(
                 }
             }
 
-            DropdownMenu(
+            AppDropdownMenu(
                 expanded = showMenu,
                 onDismissRequest = { showMenu = false }
             ) {
+                if (queueActions != null) {
+                    AppDropdownMenuItem(
+                        text = stringResource(R.string.queue_action_play_now),
+                        onClick = {
+                            showMenu = false
+                            queueActions.playNow(song)
+                        },
+                        icon = Icons.Default.PlayArrow
+                    )
+                    AppDropdownMenuItem(
+                        text = stringResource(R.string.queue_action_play_next),
+                        onClick = {
+                            showMenu = false
+                            queueActions.playNext(song)
+                        },
+                        icon = Icons.Default.SkipNext
+                    )
+                    AppDropdownMenuItem(
+                        text = stringResource(R.string.queue_action_add_to_queue),
+                        onClick = {
+                            showMenu = false
+                            queueActions.addToQueue(song)
+                        },
+                        icon = Icons.Default.Add
+                    )
+                }
                 if (onAddToPlaylistClick != null) {
-                    DropdownMenuItem(
-                        text = { Text(stringResource(R.string.song_menu_add_to_playlist)) },
+                    AppDropdownMenuItem(
+                        text = stringResource(R.string.song_menu_add_to_playlist),
                         onClick = {
                             showMenu = false
                             onAddToPlaylistClick()
                         },
-                        leadingIcon = {
-                            Icon(
-                                imageVector = Icons.AutoMirrored.Filled.PlaylistAdd,
-                                contentDescription = null
-                            )
-                        }
+                        icon = Icons.AutoMirrored.Filled.PlaylistAdd
                     )
                 }
                 if (isDownloaded) {
-                    DropdownMenuItem(
-                        text = { Text(stringResource(R.string.song_menu_remove_download)) },
+                    AppDropdownMenuItem(
+                        text = stringResource(R.string.song_menu_remove_download),
                         onClick = {
                             showMenu = false
                             onRemoveDownloadClick?.invoke()
                         },
-                        leadingIcon = {
-                            Icon(
-                                imageVector = Icons.Default.DeleteOutline,
-                                contentDescription = null
-                            )
-                        }
+                        icon = Icons.Default.DeleteOutline,
+                        iconTint = MaterialTheme.colorScheme.error,
+                        textColor = MaterialTheme.colorScheme.error
                     )
                 } else if (onDownloadClick != null) {
-                    DropdownMenuItem(
-                        text = { Text("Download") },
+                    AppDropdownMenuItem(
+                        text = "Download",
                         onClick = {
                             showMenu = false
                             onDownloadClick()
                         },
-                        leadingIcon = {
-                            Icon(
-                                imageVector = Icons.Default.Download,
-                                contentDescription = null
-                            )
-                        }
+                        icon = Icons.Default.Download
                     )
                 }
                 if (onRemoveFromPlaylistClick != null) {
-                    DropdownMenuItem(
-                        text = { Text(stringResource(R.string.song_menu_remove_from_playlist)) },
+                    AppDropdownMenuItem(
+                        text = stringResource(R.string.song_menu_remove_from_playlist),
                         onClick = {
                             showMenu = false
                             onRemoveFromPlaylistClick()
                         },
-                        leadingIcon = {
-                            Icon(
-                                imageVector = Icons.Default.DeleteOutline,
-                                contentDescription = null
-                            )
-                        }
+                        icon = Icons.Default.DeleteOutline,
+                        iconTint = MaterialTheme.colorScheme.error,
+                        textColor = MaterialTheme.colorScheme.error
                     )
                 }
             }

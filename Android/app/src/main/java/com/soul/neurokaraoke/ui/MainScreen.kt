@@ -11,6 +11,7 @@ import androidx.compose.material3.Scaffold
 import androidx.compose.material3.rememberModalBottomSheetState
 import com.soul.neurokaraoke.ui.components.UsernameLoginDialog
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -27,7 +28,9 @@ import com.soul.neurokaraoke.navigation.NavGraph
 import com.soul.neurokaraoke.navigation.Screen
 import com.soul.neurokaraoke.ui.components.AddToPlaylistSheet
 import com.soul.neurokaraoke.ui.components.BottomNavBar
+import com.soul.neurokaraoke.ui.components.LocalQueueActions
 import com.soul.neurokaraoke.ui.components.MiniPlayer
+import com.soul.neurokaraoke.ui.components.QueueActions
 import com.soul.neurokaraoke.ui.components.NeuroTopBar
 import com.soul.neurokaraoke.ui.components.PairCarDialog
 import com.soul.neurokaraoke.data.model.Song
@@ -156,6 +159,13 @@ fun MainScreen(
         CinematicBackground(
             modifier = Modifier.padding(paddingValues)
         ) {
+            CompositionLocalProvider(
+                LocalQueueActions provides QueueActions(
+                    playNow = { song -> playerViewModel.playNowFromMenu(song) },
+                    playNext = { song -> playerViewModel.playNextFromMenu(song) },
+                    addToQueue = { song -> playerViewModel.addToQueueFromMenu(song) }
+                )
+            ) {
             NavGraph(
                 navController = navController,
                 songs = playerState.songs,
@@ -181,9 +191,9 @@ fun MainScreen(
                     }
                 },
                 onShuffleClick = {
-                    if (!playerState.isShuffleEnabled) { playerViewModel.toggleShuffle() }
-                    playerState.songs.randomOrNull()?.let { song ->
-                        playerViewModel.playSongById(song.id)
+                    val shuffled = playerState.songs.shuffled()
+                    shuffled.firstOrNull()?.let {
+                        playerViewModel.playSongWithQueue(it, shuffled, keepPlaylistId = true, customQueue = false)
                     }
                 },
                 downloadedSongs = downloadedSongs,
@@ -205,11 +215,8 @@ fun MainScreen(
                     }
                 },
                 onShuffleDownloads = {
-                    val dlSongs = downloadedSongs.map { it.toSong() }
-                    if (!playerState.isShuffleEnabled) { playerViewModel.toggleShuffle() }
-                    dlSongs.randomOrNull()?.let { song ->
-                        playerViewModel.playSongWithQueue(song, dlSongs)
-                    }
+                    val shuffled = downloadedSongs.map { it.toSong() }.shuffled()
+                    shuffled.firstOrNull()?.let { playerViewModel.playSongWithQueue(it, shuffled) }
                 },
                 userPlaylistRepository = userPlaylistRepository,
                 onAddToPlaylist = { song -> songToAddToPlaylist = song },
@@ -233,6 +240,7 @@ fun MainScreen(
                 onSignInClick = { context.startActivity(authViewModel.getSignInIntent()) },
                 // settingsRepository is a singleton, accessed directly by SettingsScreen
             )
+            }
         }
     }
 
@@ -257,7 +265,7 @@ fun MainScreen(
             // Fill the width on large screens so the tablet two-pane player uses
             // the full display instead of a centered ~640dp sheet.
             sheetMaxWidth = androidx.compose.ui.unit.Dp.Unspecified,
-            containerColor = MaterialTheme.colorScheme.background.copy(alpha = 0.95f)
+            containerColor = MaterialTheme.colorScheme.background
         ) {
             PlayerScreen(
                 song = currentSong,
@@ -266,7 +274,8 @@ fun MainScreen(
                 duration = playerState.duration,
                 isShuffleEnabled = playerState.isShuffleEnabled,
                 repeatMode = playerState.repeatMode,
-                queue = playerState.queue,
+                upNext = playerState.upNext,
+                afterQueue = playerState.afterQueue,
                 onPlayPauseClick = { playerViewModel.togglePlayPause() },
                 onPreviousClick = { playerViewModel.playPrevious() },
                 onNextClick = { playerViewModel.playNext() },
@@ -274,7 +283,13 @@ fun MainScreen(
                 onShuffleClick = { playerViewModel.toggleShuffle() },
                 onRepeatClick = { playerViewModel.cycleRepeatMode() },
                 onCollapseClick = { showFullPlayer = false },
-                onQueueSongClick = { songId -> playerViewModel.playSongById(songId) },
+                onQueueSongClick = { entry, fromAfter -> playerViewModel.tapQueueEntry(entry, fromAfter) },
+                onQueueAction = { entry, action, fromAfter -> playerViewModel.queueAction(entry, action, fromAfter) },
+                onQueueMove = { instanceId, toIndex, fromAfter -> playerViewModel.moveQueueEntry(instanceId, toIndex, fromAfter) },
+                onAfterQueueMoveToUpNext = { instanceId, toIndex ->
+                    playerViewModel.moveAfterQueueEntryToQueue(instanceId, toIndex)
+                },
+                onRerollAfterQueue = { playerViewModel.rerollAfterQueue() },
                 isDownloaded = downloadViewModel.isDownloaded(actionSong.id),
                 downloadProgress = downloadProgress[actionSong.id],
                 onDownloadClick = { downloadViewModel.downloadSong(actionSong) },

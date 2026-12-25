@@ -16,9 +16,8 @@ import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.Sort
+import androidx.compose.material.icons.filled.Check
 import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.DropdownMenu
-import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -38,6 +37,8 @@ import androidx.compose.ui.unit.dp
 import com.soul.neurokaraoke.data.api.ApiPublicPlaylist
 import com.soul.neurokaraoke.data.api.NeuroKaraokeApi
 import com.soul.neurokaraoke.data.model.Playlist
+import com.soul.neurokaraoke.ui.components.AppDropdownMenu
+import com.soul.neurokaraoke.ui.components.AppDropdownMenuItem
 import com.soul.neurokaraoke.ui.components.Pagination
 import com.soul.neurokaraoke.ui.components.PlaylistCard
 import com.soul.neurokaraoke.ui.components.SearchBar
@@ -166,17 +167,18 @@ fun ExploreScreen(
                         tint = MaterialTheme.colorScheme.primary
                     )
                 }
-                DropdownMenu(
+                AppDropdownMenu(
                     expanded = showSortMenu,
                     onDismissRequest = { showSortMenu = false }
                 ) {
                     ExploreSort.entries.forEach { sort ->
-                        DropdownMenuItem(
-                            text = { Text(stringResource(sort.labelRes)) },
+                        AppDropdownMenuItem(
+                            text = stringResource(sort.labelRes),
                             onClick = {
                                 currentSort = sort
                                 showSortMenu = false
-                            }
+                            },
+                            trailingIcon = if (sort == currentSort) Icons.Default.Check else null
                         )
                     }
                 }
